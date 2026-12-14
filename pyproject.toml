@@ -1,0 +1,25 @@
+[project]
+name = "shipping-mart"
+version = "0.1.0"
+description = "Modular shipping data mart across 15 world ports"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "pyspark==3.5.5",
+  "delta-spark==3.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.4",
+  "chispa==0.9.3",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
