@@ -111,6 +111,12 @@ Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Full suite < 5 
 
 ## 9. Acceptance
 
-1. `pytest` green; each transform covered, quarantine paths asserted.
-2. Contract validation passes for all 5 ODCS files.
-3. `make run` produces bronze/silver/gold Delta tables + all 3 gold tables non-empty with sane spot-checks (e.g. dwell ≥ 0, on-time % ∈ [0,100]).
+- **AC-1 Unit tests green:** `pytest tests/unit` passes; every transform (bronze ingest, silver clean, gold product) has ≥1 test on a tiny local-Spark DataFrame.
+- **AC-2 Reject paths asserted:** quarantine/reject assertions (reason codes, counts) present for each transform — not happy-paths only.
+- **AC-3 Contracts valid:** `pytest tests/contract` passes — all 5 ODCS YAMLs parse and validate against the official ODCS v3.2.0 JSON schema.
+- **AC-4 End-to-end run:** `make run` completes `generate → bronze → silver → gold` locally and produces bronze/silver/gold Delta tables.
+- **AC-5 Gold non-empty:** all 3 gold tables are non-empty after `make run`.
+- **AC-6 Gold sane:** spot-checks hold — e.g. dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0.
+- **AC-7 Fake-world run:** full pipeline executes against `MemoryStore` with zero Delta files touched.
+- **AC-8 I/O discipline:** no transform reads files, env vars, or singletons (I/O only in `io/` and `pipeline.py`).
+- **AC-9 Suite budget:** full suite runs < 5 min on a laptop; deterministic under fixed seeds.
