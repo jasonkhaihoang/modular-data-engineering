@@ -1,0 +1,40 @@
+# Shipping Mart
+
+A modular shipping data mart across 15 world ports: testable transforms, SQL-first gold, ODCS contracts on sources and products.
+
+## Language
+
+**Module**:
+Anything with an interface and an implementation: a function, class, package, or tier-spanning slice.
+_Avoid_: component, service, unit
+
+**Interface**:
+Everything a caller must know to use a module correctly: type signature plus invariants, ordering constraints, error modes, required configuration, and performance characteristics.
+_Avoid_: API, signature
+
+**Seam**:
+A place where behaviour actually varies behind an interface, with at least two adapters. A single implementation behind an interface is structure, not a seam.
+_Avoid_: boundary
+
+**Adapter**:
+A concrete implementation sitting at a real seam. `read_delta` against local Delta is a helper; it graduates to adapter when a second storage backend appears.
+_Avoid_: driver, backend
+
+**Depth**:
+Leverage at the interface: behaviour a caller can exercise per unit of interface learned. Deep is a small interface over rich behaviour.
+_Avoid_: abstraction, encapsulation
+
+**Leverage**:
+What callers get from depth: one implementation paying back across N call sites and M tests.
+
+**Locality**:
+What maintainers get from depth: change, bugs, and verification concentrated in one place.
+
+**Functional core**:
+Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session creation, trivially testable.
+
+**Thin shell**:
+`pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
+
+**Fake-world test**:
+A full `generate → bronze → silver → gold` run against `MemoryStore` with zero Delta files touched.
