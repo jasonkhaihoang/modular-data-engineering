@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** draft · complements [`docs/spec/functional-spec.md`](../spec/functional-spec.md)
+**Status:** draft · complements [`docs/functional/functional-spec.md`](../functional/functional-spec.md)
 
 ## 1. Principles
 
@@ -101,7 +101,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    S1[source_cppi.yaml] --> V[contract check<br/>CI: validate vs ODCS JSON schema]
+    S1[source_cppi.yaml] --> V[contract check<br/>CI: YAML valid vs ODCS JSON schema?<br/>format only, no data read]
     S2[source_container_events.yaml] --> V
     G1[gold_port_performance.yaml] --> V
     G2[gold_voyage_economics.yaml] --> V
@@ -112,6 +112,8 @@ flowchart LR
 ```
 
 Full ODCS v3.2.0: `fundamentals, schema, quality, sla, team, roles, support`. Source contracts pin the generator/CPPI shape; gold contracts advertise the product tables consumers may rely on.
+
+CI checks only that each YAML is well-formed against the ODCS JSON schema (format-only, no data is read). Data-vs-contract enforcement happens at runtime: bronze validates incoming raw data against the source contracts on read (ingestion gate); gold wrappers validate output frames against the product contracts before write.
 
 ## 8. Testing strategy
 
@@ -132,3 +134,10 @@ Full ODCS v3.2.0: `fundamentals, schema, quality, sla, team, roles, support`. So
 ## 10. Build order
 
 1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + wrappers + tests → 6. contracts ×5 + CI check → 7. `pipeline.py` + `make run` smoke.
+
+## 11. Locked decisions
+
+- **Stack:** Spark 3.5 + Delta 3.x, Python 3.11. Stable Delta OSS pairing, fast local tests.
+- **Contract breach:** quarantine + continue. Rows violating a source contract at the bronze gate go to `<entity>_quarantine` with a reason code; pipeline continues.
+- **Generator scales:** two presets — `tiny` (~100s rows, unit/smoke) and `small` (~10k events, demo). Same seeded code path, scale is a row-count multiplier.
+- **Build scope:** slice-by-slice per §10 build order, one slice per PR.
