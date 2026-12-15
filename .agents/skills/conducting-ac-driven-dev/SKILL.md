@@ -69,9 +69,13 @@ design element; design consumes IDs, never mints them.
 
 No plan is written for ticket creation (rung 3) — tickets come straight from
 the spec's AC-N plus the design mapping. The implementation plan gate applies
-to code only: `implement-spec` writes it before touching code (ticket order
-from blocking edges, shared scaffolding, the verification command per AC-N).
-Then one implementer per ticket, each on its own worktree named
+to code only, and it is the **implementer's build plan**, not a design for
+approval: ticket order from blocking edges, worktree + branch names, file-level
+changes per ticket, the verification command per AC-N. Scaffolding and topology
+choices that need human sign-off belong in the ticket body at rung 3 (or the
+design doc at rung 2 when master-level) — by rung 4 those decisions are made
+and the plan only says in what order the code lands and how each AC-N gets
+proven. Then one implementer per ticket, each on its own worktree named
 `<abbr>-XXXX-short-description` (`<abbr>` = project abbreviation, e.g.
 `MDE-0007-bronze-ingest`), each invoking the discipline tagged at rung 3
 (`TDD` or `eval-driven`; see
