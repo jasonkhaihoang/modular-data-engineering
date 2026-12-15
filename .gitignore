@@ -8,5 +8,6 @@ build/
 spark-warehouse/
 derby.log
 metastore_db/
+data/lake/
 *.log
 .DS_Store
