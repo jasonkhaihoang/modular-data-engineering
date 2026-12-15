@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** draft · complements [`docs/functional/functional-spec.md`](../functional/functional-spec.md)
+**Status:** draft · complements [`docs/functional/shipping-mart.md`](../functional/shipping-mart.md) + [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md)
 
 ## 1. Principles
 
@@ -41,24 +41,26 @@ flowchart TB
 | Layer | Code | Allowed to do | Forbidden |
 |-------|------|---------------|-----------|
 | generate | `generate/` | emit raw Parquet + dirty manifest | read lake, clean |
-| bronze ingest | `bronze/ingest_*.py` | read raw, add `_ingest_ts`/`_source_file`, schema-conform | dedupe, business rules |
-| silver clean | `silver/clean_*.py` | pure `df→df` + quarantine split | file I/O, SQL strings |
-| gold | `gold/queries/*.sql` + `gold/build_*.py` | one SQL query per product, thin wrapper | Python-side row logic |
-| io | `io/` | all Spark read/write | transforms |
+| bronze ingest | `bronze/ingest.py` (one shared shell) | read raw, enforce source contract, add `_ingest_ts`/`_source_file`, write bronze + quarantine | dedupe, business rules |
+| silver clean | `silver/clean_stage.py` (one shared shell) + `clean_*.py` cores | shell: read → inject core → write silver + quarantine; cores: pure `df→(clean, quarantine)` | file I/O in cores, SQL strings |
+| gold | `gold/run_product.py` (one shared shell) + `queries/*.sql` | register views → `spark.sql` file text → assert product contract → write gold | Python-side row logic |
+| contracts | `contracts/check.py` | `enforce_source(df, name)` + `assert_product(df, name)` | transforms, I/O |
+| quarantine | `quarantine.py` (top-level, shared) | single reject schema: `reason_code, rejected_at, source_table` | layer-specific logic |
+| io | `io/` (`TableStore` seam: `DeltaStore` + `MemoryStore`) | all Spark read/write behind logical table names | transforms |
 
 ## 4. Module map (repo layout)
 
 ```mermaid
 flowchart LR
-    pipe[pipeline.py<br/>orchestrates] --> IO[io/]
-    pipe --> BRZ2[bronze/]
-    pipe --> SLV2[silver/]
-    pipe --> GLD2[gold/]
+    pipe[pipeline.py<br/>orchestrates<br/>takes store] --> IO[io/<br/>TableStore seam]
+    pipe --> BRZ2[bronze/<br/>ingest shell]
+    pipe --> SLV2[silver/<br/>clean_stage shell + cores]
+    pipe --> GLD2[gold/<br/>run_product shell + SQL]
     BRZ2 --> IO
-    SLV2 -. no dep .-> IO
+    SLV2 --> IO
     GLD2 --> IO
     GEN2[generate/] --> IO
-    TST[tests/<br/>mirrors src] -. tests .-> BRZ2
+    TST[tests/<br/>unit + fake + contract] -. tests .-> BRZ2
     TST -. tests .-> SLV2
     TST -. tests .-> GLD2
 ```
@@ -66,13 +68,15 @@ flowchart LR
 ```
 src/shipping_mart/
   generate/        seeds, vessels, voyages, container_events
-  bronze/          ingest_vessels.py, ingest_voyages.py, ingest_events.py, ingest_cppi.py
-  silver/          clean_vessels.py, clean_voyages.py, clean_events.py, quarantine.py
-  gold/            queries/{port_performance,voyage_economics,container_journeys}.sql
-  gold/            build_port_performance.py, ...
-  io/              paths.py, readers.py, writers.py, spark.py
+  bronze/          ingest.py (shared shell, read_fn injected: csv vs parquet)
+  silver/          clean_stage.py (shared shell) + clean_vessels.py, clean_voyages.py, clean_events.py (pure cores)
+  gold/            run_product.py (shared shell) + queries/{port_performance,voyage_economics,container_journeys}.sql
+  contracts/       check.py (enforce_source + assert_product)
+  quarantine.py    shared reject schema
+  io/              spark.py, paths.py, readers.py, writers.py, store.py (TableStore + DeltaStore + MemoryStore)
+  pipeline.py      orchestrate generate → bronze → silver → gold against a store
 contracts/         source_*.yaml (×2), gold_*.yaml (×3)
-tests/             unit/ mirrors src  + contract/ schema validation
+tests/             unit/ (cores) + pipeline/test_fake_world.py (shells + e2e) + contract/ (schema validation)
 data/reference/    vendored CPPI csv
 ```
 
@@ -90,12 +94,32 @@ flowchart LR
 ```
 
 - Silver example: `clean_container_events(events_df, ports_df) -> (clean_df, quarantine_df)`.
-- Gold example: `build_port_performance(silver: dict[str, DataFrame]) -> DataFrame` — registers temp views, executes the `.sql` file text, returns the result. Tests feed 10-row DataFrames; no files touched.
-- `quarantine.py` owns the single reject schema: `reason_code, rejected_at, source_table`.
+- Gold example: `run_product(spark, store, "port_performance", silver_views)` — registers temp views, executes the `.sql` file text, asserts the product contract, writes gold. Tests feed 10-row DataFrames; no files touched.
+- `quarantine.py` (top-level, shared by bronze + silver) owns the single reject schema: `reason_code, rejected_at, source_table`.
+- `TableStore` seam: `pipeline.py` and all shells take a `store`, never concrete readers/writers. `DeltaStore` for the lake, `MemoryStore` (namespaced temp views) for fake-world tests.
+
+```mermaid
+flowchart TB
+    subgraph L1[unit — pure core, no store]
+        U[clean_events df] --> UU[chispa rows]
+    end
+    subgraph L2[shell — one shared shell, MemoryStore]
+        S[seed store → run shell] --> SS[routing ✓]
+    end
+    subgraph L3[e2e — run_fake, MemoryStore]
+        E[bronze → silver → gold] --> EE[wiring + invariants ✓]
+    end
+    subgraph L4[real — pipeline.py, DeltaStore]
+        P[make run] --> PP[(delta tables)]
+    end
+    L1 -. logic .-> L2
+    L2 -. same path .-> L3
+    L3 -. same path .-> L4
+```
 
 ## 6. Gold SQL pattern
 
-`gold/queries/port_performance.sql` holds the real logic (CTE per grain step); the Python wrapper is ~15 lines: create views → `spark.sql(open(query).read())` → return. Same shape for all three products, so adding product #4 = one SQL file + one wrapper + one test + one ODCS file.
+`gold/queries/port_performance.sql` holds the real logic (CTE per grain step); the shared `run_product` shell is ~15 lines: register views → `spark.sql(open(query).read(), args)` → `assert_product` → write. Same shape for all three products, so adding product #4 = one SQL file + one YAML + one test, zero new Python.
 
 ## 7. Contracts placement
 
@@ -113,13 +137,14 @@ flowchart LR
 
 Full ODCS v3.2.0: `fundamentals, schema, quality, sla, team, roles, support`. Source contracts pin the generator/CPPI shape; gold contracts advertise the product tables consumers may rely on.
 
-CI checks only that each YAML is well-formed against the ODCS JSON schema (format-only, no data is read). Data-vs-contract enforcement happens at runtime: bronze validates incoming raw data against the source contracts on read (ingestion gate); gold wrappers validate output frames against the product contracts before write.
+CI checks only that each YAML is well-formed against the ODCS JSON schema (format-only, no data is read). Data-vs-contract enforcement happens at runtime: bronze validates incoming raw data against the source contracts on read (ingestion gate); the gold shell asserts output frames against the product contracts before write.
 
 ## 8. Testing strategy
 
-- `tests/unit/bronze|silver|gold/test_<transform>.py` — one file per transform, tiny local Spark session fixture, asserts on output rows + quarantine reasons.
+- `tests/unit/bronze|silver|gold/test_<transform>.py` — pure cores on tiny hand-built frames; chispa row equality + quarantine reason assertions.
+- `tests/pipeline/test_fake_world.py` — one test per shared shell (`ingest`, `clean_stage`, `run_product`) asserting routing (tables, counts) via `MemoryStore`, plus one `run_fake(seed)` e2e asserting wiring + gold invariants. Zero Delta files touched.
 - `tests/contract/` — every `contracts/*.yaml` parses and validates against the official ODCS JSON schema.
-- `tests/pipeline/` — one smoke test: `generate --scale tiny → pipeline` ends with 3 non-empty gold tables.
+- `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables.
 
 ## 9. Decisions
 
@@ -128,12 +153,12 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 | Spark runtime | local pip + Java 17 | zero infra, fast tests |
 | Format | raw Parquet → Delta bronze/silver/gold | Parquet is universal landing; Delta gives time-travel + schema enforcement where it matters |
 | Silver API | Python DataFrames | row-level cleaning is procedural |
-| Gold API | SQL strings + wrappers | business logic stays declarative and reviewable |
+| Gold API | SQL strings + shared shell | business logic stays declarative and reviewable |
 | Generator | seeded, in-repo | reproducible dirty data, no credentials |
 
 ## 10. Build order
 
-1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + wrappers + tests → 6. contracts ×5 + CI check → 7. `pipeline.py` + `make run` smoke.
+1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
 
 ## 11. Locked decisions
 

@@ -1,4 +1,4 @@
-# Modular Data Engineering — Functional Spec
+# Shipping Mart — Functional Spec
 
 **Status:** draft · **Audience:** builder + reviewer · **Repo:** `jasonkhaihoang/modular-data-engineering` (private)
 
