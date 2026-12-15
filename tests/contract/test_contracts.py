@@ -1,6 +1,7 @@
 import pytest
 import yaml
 
+import shipping_mart.contracts.check as check_mod
 from shipping_mart.contracts.check import (
     ContractBreach,
     assert_product,
@@ -48,6 +49,55 @@ def test_enforce_source_missing_yaml_column_raises(spark):
     )
     with pytest.raises(ContractBreach, match="source_container_events.*container_events.*teu"):
         enforce_source(df.drop("teu"), "source_container_events")
+
+
+def test_yaml_drives_source_gate_without_code_change(spark, monkeypatch):
+    df = spark.createDataFrame(
+        [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2)],
+        ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"],
+    )
+    valid, _ = enforce_source(df, "source_container_events")
+    assert valid.count() == 1
+
+    real_load = check_mod.load_contract
+
+    def patched(name):
+        c = real_load(name)
+        if name == "source_container_events":
+            for entry in c["schema"]:
+                if entry["name"] == "container_events":
+                    entry["columns"].append(
+                        {"name": "new_field", "type": "string", "required": True}
+                    )
+        return c
+
+    monkeypatch.setattr(check_mod, "load_contract", patched)
+    with pytest.raises(ContractBreach, match=r"source_container_events.*new_field"):
+        enforce_source(df, "source_container_events")
+
+
+def test_yaml_drives_product_gate_without_code_change(spark, monkeypatch):
+    df = spark.createDataFrame(
+        [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
+        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+    )
+    assert_product(df, "gold_port_performance")
+
+    real_load = check_mod.load_contract
+
+    def patched(name):
+        c = real_load(name)
+        if name == "gold_port_performance":
+            for entry in c["schema"]:
+                if entry["name"] == "gold_port_performance":
+                    entry["columns"].append(
+                        {"name": "extra_metric", "type": "number", "required": True}
+                    )
+        return c
+
+    monkeypatch.setattr(check_mod, "load_contract", patched)
+    with pytest.raises(ContractBreach, match=r"gold_port_performance.*extra_metric"):
+        assert_product(df, "gold_port_performance")
 
 
 def test_enforce_source_unknown_contract(spark):
