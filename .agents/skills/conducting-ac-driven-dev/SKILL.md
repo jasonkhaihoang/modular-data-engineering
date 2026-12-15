@@ -117,7 +117,7 @@ confirms a clean tree.
 Canonical docs are the standing sources implementation refers to (system view,
 module map, seams, contracts, build order): stable paths, no dates, amended by
 deliberate edit. Everything else is an **ephemeral dated plan**
-(`docs/design/<slug>-YYYY-MM-DD.md`): AC-N → modules + tests, useful in flight,
+(`docs/plans/<slug>-YYYY-MM-DD.md`): AC-N → modules + tests, useful in flight,
 deleted once its AC-N verify green (keep a one-line pointer to the merge
 commit in the issue body). If a second feature reaches for the same ephemeral
 doc, promote the surviving insight into a canonical doc — then still delete the
