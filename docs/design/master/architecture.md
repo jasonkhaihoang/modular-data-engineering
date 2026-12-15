@@ -4,10 +4,11 @@
 
 ## 1. Principles
 
-1. Transforms are pure: `DataFrame in → DataFrame out`. I/O only at edges.
-2. One seam per transform → one unit test per transform.
+1. Cores are pure: `DataFrame in → DataFrame out`. Shells move DataFrames; only shells touch the store.
+2. One shared shell per layer → one shell-routing test per shell; one pure core per transform → one unit test per core.
 3. Python for bronze/silver mechanics, SQL for gold business logic.
-4. Contracts are code: ODCS YAML validated in CI, versioned with the tables they describe.
+4. Contracts are code: ODCS YAML validated in CI, versioned with the tables they describe; enforced at runtime by `contracts/check.py`.
+5. Pipeline and shells take a `store`, never concrete readers/writers — `DeltaStore` for the lake, `MemoryStore` for fake-world tests.
 
 ## 2. System view
 
@@ -17,23 +18,42 @@ flowchart TB
         CPPI[CPPI CSV<br/>real, vendored]
         GEN[generator<br/>seeded synthetic]
     end
-    subgraph LAKE[Local lakehouse]
+    subgraph LAKE[Local lakehouse — DeltaStore]
         RAW[(raw/ parquet)]
         BRZ[(bronze/ delta)]
+        QBRZ[(bronze quarantine)]
         SLV[(silver/ delta)]
+        QSLV[(silver quarantine)]
         GLD[(gold/ delta)]
     end
-    subgraph CTR[Contracts]
-        SC[source ODCS ×2]
-        GC[product ODCS ×3]
+    subgraph CTR[Contracts — check.py]
+        SC[source ODCS ×2<br/>enforce_source]
+        GC[product ODCS ×3<br/>assert_product]
     end
     CPPI --> RAW
     GEN --> RAW
-    RAW --> BRZ --> SLV --> GLD
-    SC -. describes .-> RAW
-    GC -. describes .-> GLD
-    TEST([pytest +<br/>contract check]) -. guards .-> LAKE
-    TEST -. guards .-> CTR
+    RAW --> BRZ
+    BRZ --> SLV --> GLD
+    BRZ -. rejects .-> QBRZ
+    SLV -. rejects .-> QSLV
+    SC -. gates .-> BRZ
+    GC -. asserts .-> GLD
+    subgraph TST[Tests]
+        U[unit<br/>cores]
+        SH[shell routing<br/>MemoryStore]
+        E2E[run_fake e2e<br/>MemoryStore]
+        SMK[make run smoke<br/>DeltaStore]
+        CC[contract check<br/>YAML vs ODCS schema]
+    end
+    U -. rows .-> BRZ
+    U -. rows .-> SLV
+    U -. rows .-> GLD
+    SH -. routing .-> BRZ
+    SH -. routing .-> SLV
+    SH -. routing .-> GLD
+    E2E -. wiring + invariants .-> GLD
+    SMK -. tables on disk .-> GLD
+    CC -. format only .-> CTR
 ```
 
 ## 3. Layer responsibilities
@@ -56,13 +76,19 @@ flowchart LR
     pipe --> BRZ2[bronze/<br/>ingest shell]
     pipe --> SLV2[silver/<br/>clean_stage shell + cores]
     pipe --> GLD2[gold/<br/>run_product shell + SQL]
+    pipe --> CHK[contracts/check.py<br/>enforce + assert]
     BRZ2 --> IO
     SLV2 --> IO
     GLD2 --> IO
+    BRZ2 --> CHK
+    GLD2 --> CHK
+    BRZ2 --> Q[quarantine.py<br/>shared reject schema]
+    SLV2 --> Q
     GEN2[generate/] --> IO
     TST[tests/<br/>unit + fake + contract] -. tests .-> BRZ2
     TST -. tests .-> SLV2
     TST -. tests .-> GLD2
+    TST -. tests .-> CHK
 ```
 
 ```
@@ -82,14 +108,14 @@ data/reference/    vendored CPPI csv
 
 ## 5. I/O seams (the testability design)
 
-Each transform is a pure function; the pipeline wires I/O around it:
+Each core is a pure function; the shared shell per layer wires the store around it:
 
 ```mermaid
 flowchart LR
-    READ([io.readers]) --> T["transform(df) — pure,<br/>unit-tested"]
+    READ([store.read<br/>Delta or Memory]) --> T["core(df) — pure,<br/>unit-tested"]
     T --> OK([clean df])
     T --> Q([quarantine df + reason])
-    OK --> WRITE([io.writers])
+    OK --> WRITE([store.write])
     Q --> WRITE
 ```
 
