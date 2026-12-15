@@ -1,3 +1,5 @@
+"""AC-7: TableStore seam (Delta + Memory adapters, namespace isolation)."""
+
 import pytest
 from chispa import assert_df_equality
 

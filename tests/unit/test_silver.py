@@ -1,3 +1,5 @@
+"""AC-1, AC-2: silver clean shell via MemoryStore; all reject paths with reason codes."""
+
 import pytest
 from chispa import assert_df_equality
 

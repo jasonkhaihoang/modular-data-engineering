@@ -66,6 +66,21 @@ def run_gold(spark, store: TableStore) -> dict[str, DataFrame]:
     return out
 
 
+def run_verify(store: TableStore) -> dict[str, int | bool]:
+    perf = store.read("gold_port_performance")
+    journeys = store.read("gold_container_journeys")
+    result: dict[str, int | bool] = {
+        "port_performance_rows": perf.count(),
+        "voyage_economics_rows": store.read("gold_voyage_economics").count(),
+        "container_journeys_rows": journeys.count(),
+    }
+    result["dwell_ok"] = perf.filter("avg_dwell_hrs < 0").count() == 0
+    result["on_time_ok"] = perf.filter("on_time_pct < 0 OR on_time_pct > 100").count() == 0
+    result["teu_ok"] = perf.filter("total_teu <= 0").count() == 0
+    result["journeys_ok"] = journeys.filter("total_dwell_hrs < 0 OR transship_count < 0").count() == 0
+    return result
+
+
 def run_fake(
     spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
 ) -> dict[str, DataFrame]:

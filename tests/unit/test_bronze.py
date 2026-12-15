@@ -1,3 +1,5 @@
+"""AC-1, AC-2: bronze ingest shell via MemoryStore; quarantine reason codes."""
+
 import pytest
 from chispa import assert_df_equality
 

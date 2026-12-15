@@ -1,3 +1,5 @@
+"""AC-3: ODCS YAMLs parse, validate, and drive enforcement (mutation-proven)."""
+
 import pytest
 import yaml
 

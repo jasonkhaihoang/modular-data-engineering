@@ -179,6 +179,7 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 - `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables. Defends AC-4, AC-5, AC-6.
 - I/O discipline is structural: cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
 - Suite wall-time (~25s on a laptop) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9.
+- Airflow DAG shape is asserted by `tests/unit/test_dag.py` (five ordered tasks mapped to pipeline callables). Defends AC-10; `run_verify` parity run defends AC-11.
 
 ## 9. Decisions
 

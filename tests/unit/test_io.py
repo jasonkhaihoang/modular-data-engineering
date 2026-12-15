@@ -1,3 +1,5 @@
+"""AC-7, AC-8: io seam primitives (Delta roundtrip, parameterized SQL)."""
+
 from shipping_mart.io import readers, writers
 
 
