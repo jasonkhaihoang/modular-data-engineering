@@ -1,4 +1,8 @@
+from datetime import datetime, timezone
+
 from shipping_mart.pipeline import run_fake
+
+FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
 
 def test_fake_world_end_to_end(spark):
@@ -18,20 +22,17 @@ def test_fake_world_gold_invariants(spark):
     assert journeys.filter("transship_count < 0").count() == 0
 
 
-TIMESTAMP_COLS = {"_ingest_ts", "rejected_at"}
-
-
 def _comparable(df):
-    keep = [c for c in df.columns if c not in TIMESTAMP_COLS]
     return sorted(
         repr(sorted((k, str(v)) for k, v in r.asDict().items()))
-        for r in df.select(*keep).collect()
+        for r in df.collect()
     )
 
 
 def test_fake_world_deterministic(spark):
-    one = {k: _comparable(v) for k, v in run_fake(spark, seed=7).items()}
-    two = {k: _comparable(v) for k, v in run_fake(spark, seed=7).items()}
+    kwargs = {"seed": 7, "scale": "tiny", "now": FIXED_NOW}
+    one = {k: _comparable(v) for k, v in run_fake(spark, **kwargs).items()}
+    two = {k: _comparable(v) for k, v in run_fake(spark, **kwargs).items()}
     assert one.keys() == two.keys()
     for k in one:
         assert one[k] == two[k], k

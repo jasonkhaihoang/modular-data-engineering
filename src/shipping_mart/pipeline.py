@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 
 from pyspark.sql import DataFrame
 
@@ -35,21 +36,22 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
         store.write(f"raw_{entity}", df)
 
 
-def run_bronze(store: TableStore, entities: list[str]) -> None:
+def run_bronze(store: TableStore, entities: list[str], now: datetime | None = None) -> None:
     for entity in entities:
         ingest(
             store,
             entity,
             lambda e=entity: store.read(f"raw_{e}"),
             ENTITY_CONTRACTS[entity],
+            now=now,
         )
 
 
-def run_silver(store: TableStore) -> None:
+def run_silver(store: TableStore, now: datetime | None = None) -> None:
     locodes = sorted(LOCODE_SET)
-    clean_stage(store, "vessels", clean_vessels)
-    clean_stage(store, "voyages", clean_voyages, locodes)
-    clean_stage(store, "container_events", clean_events, locodes)
+    clean_stage(store, "vessels", clean_vessels, now=now)
+    clean_stage(store, "voyages", clean_voyages, locodes, now=now)
+    clean_stage(store, "container_events", clean_events, locodes, now=now)
 
 
 def run_gold(spark, store: TableStore) -> dict[str, DataFrame]:
@@ -64,12 +66,14 @@ def run_gold(spark, store: TableStore) -> dict[str, DataFrame]:
     return out
 
 
-def run_fake(spark, seed: int = 7, scale: str = "tiny") -> dict[str, DataFrame]:
+def run_fake(
+    spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
+) -> dict[str, DataFrame]:
     store = MemoryStore(spark, namespace=f"fake_{seed}_{scale}")
     try:
         seed_store(spark, store, seed, scale)
-        run_bronze(store, ["vessels", "voyages", "container_events", "cppi"])
-        run_silver(store)
+        run_bronze(store, ["vessels", "voyages", "container_events", "cppi"], now=now)
+        run_silver(store, now=now)
         gold = run_gold(spark, store)
         result = {t: store.read(t) for t in ("bronze_vessels", "silver_vessels")}
         result.update(gold)

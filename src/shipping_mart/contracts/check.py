@@ -38,10 +38,34 @@ KNOWN_SOURCES = ("source_cppi", "source_container_events")
 def enforce_source(df: DataFrame, name: str) -> tuple[DataFrame, DataFrame]:
     if name not in KNOWN_SOURCES:
         raise ValueError(f"unknown source contract: {name}")
-    _ = load_contract(name)
+    contract = load_contract(name)
+    _require_columns(df, contract, _table_for(df))
     if name == "source_cppi":
         return _enforce_cppi(df)
     return _enforce_events(df)
+
+
+def _table_for(df: DataFrame) -> str:
+    pk = _pk(df)
+    return {"locode": "cppi", "vessel_id": "vessels", "voyage_id": "voyages"}.get(
+        pk, "container_events"
+    )
+
+
+def _require_columns(df: DataFrame, contract: dict, table: str) -> None:
+    required = _required_columns(contract, table)
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ContractBreach(f"{contract.get('id')}: {table} missing columns {missing}")
+
+
+def _required_columns(contract: dict, table: str) -> list[str]:
+    for entry in contract.get("schema", []):
+        if entry.get("name") == table:
+            return [
+                c["name"] for c in entry.get("columns", []) if c.get("required", False)
+            ]
+    return []
 
 
 def _enforce_cppi(df: DataFrame) -> tuple[DataFrame, DataFrame]:
@@ -87,20 +111,11 @@ def _bad_teu(df: DataFrame):
     return cond
 
 
-GOLD_CHECKS = {
-    "gold_port_performance": ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
-    "gold_voyage_economics": ["voyage_id", "vessel_id", "lane", "utilization_pct", "delay_hrs", "teu_proxy"],
-    "gold_container_journeys": ["container_id", "origin", "dest", "transship_count", "total_dwell_hrs"],
-}
-
-
 def assert_product(df: DataFrame, name: str) -> None:
-    if name not in GOLD_CHECKS:
+    try:
+        contract = load_contract(name)
+    except FileNotFoundError:
         raise ValueError(f"unknown product contract: {name}")
-    _ = load_contract(name)
-    required = GOLD_CHECKS[name]
-    missing = [c for c in required if c not in df.columns]
-    if missing:
-        raise ContractBreach(f"{name}: missing columns {missing}")
+    _require_columns(df, contract, name)
     if "total_teu" in df.columns and df.filter(F.col("total_teu") < 0).count():
         raise ContractBreach(f"{name}: negative total_teu")

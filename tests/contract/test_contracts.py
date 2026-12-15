@@ -41,10 +41,25 @@ def test_enforce_source_quarantines_bad_locode(spark):
     assert q.filter("reason_code = 'invalid_locode'").count() == 1
 
 
+def test_enforce_source_missing_yaml_column_raises(spark):
+    df = spark.createDataFrame(
+        [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2)],
+        ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"],
+    )
+    with pytest.raises(ContractBreach, match="source_container_events.*container_events.*teu"):
+        enforce_source(df.drop("teu"), "source_container_events")
+
+
 def test_enforce_source_unknown_contract(spark):
     df = spark.createDataFrame([("a",)], ["x"])
     with pytest.raises(ValueError, match="unknown source contract"):
         enforce_source(df, "source_nope")
+
+
+def test_assert_product_unknown_contract(spark):
+    df = spark.createDataFrame([("a",)], ["x"])
+    with pytest.raises(ValueError, match="unknown product contract"):
+        assert_product(df, "gold_nope")
 
 
 def test_assert_product_ok_and_missing_column(spark):

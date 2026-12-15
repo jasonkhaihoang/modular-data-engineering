@@ -14,22 +14,18 @@ SOURCE_FILE = "_source_file"
 INGEST_TS = "_ingest_ts"
 
 
-def _stamp(df: DataFrame, source: str) -> DataFrame:
-    return df.withColumn(INGEST_TS, F.lit(datetime.now(timezone.utc))).withColumn(
-        SOURCE_FILE, F.lit(source)
-    )
-
-
 def ingest(
     store: TableStore,
     name: str,
     read_fn: Callable[[], DataFrame],
     contract: str,
+    now: datetime | None = None,
 ) -> tuple[DataFrame, DataFrame]:
     raw = read_fn()
     valid, rejected = enforce_source(raw, contract)
-    bronze = _stamp(valid, name)
-    quarantine = quarantine_frame(rejected, name)
+    stamp = now or datetime.now(timezone.utc)
+    bronze = valid.withColumn(INGEST_TS, F.lit(stamp)).withColumn(SOURCE_FILE, F.lit(name))
+    quarantine = quarantine_frame(rejected, name, now=stamp)
     store.write(f"bronze_{name}", bronze)
     store.write(f"bronze_{name}_quarantine", quarantine)
     return bronze, quarantine
