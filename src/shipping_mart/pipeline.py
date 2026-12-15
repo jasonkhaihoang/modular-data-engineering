@@ -5,7 +5,7 @@ import argparse
 from pyspark.sql import DataFrame
 
 from shipping_mart.bronze.ingest import ingest
-from shipping_mart.generate import EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
+from shipping_mart.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
 from shipping_mart.generate.generator import generate_all
 from shipping_mart.gold.runner import QUERIES, run_product
 from shipping_mart.io.spark import get_spark
@@ -20,13 +20,6 @@ ENTITY_CONTRACTS = {
     "cppi": "source_cppi",
 }
 
-ENTITY_PKS = {
-    "vessels": "vessel_id",
-    "voyages": "voyage_id",
-    "container_events": "event_id",
-    "cppi": "locode",
-}
-
 
 def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
     data = generate_all(seed, scale)
@@ -35,7 +28,7 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
         "vessels": VESSEL_COLUMNS,
         "voyages": VOYAGE_COLUMNS,
         "container_events": EVENT_COLUMNS,
-        "cppi": ["locode", "year", "rank", "score"],
+        "cppi": CPPI_COLUMNS,
     }
     for entity, rows in data.items():
         df = spark.createDataFrame(rows).select(*columns[entity])
@@ -47,7 +40,6 @@ def run_bronze(store: TableStore, entities: list[str]) -> None:
         ingest(
             store,
             entity,
-            ENTITY_PKS[entity],
             lambda e=entity: store.read(f"raw_{e}"),
             ENTITY_CONTRACTS[entity],
         )

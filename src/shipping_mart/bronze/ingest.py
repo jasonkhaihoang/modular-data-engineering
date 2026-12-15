@@ -23,7 +23,6 @@ def _stamp(df: DataFrame, source: str) -> DataFrame:
 def ingest(
     store: TableStore,
     name: str,
-    pk: str,
     read_fn: Callable[[], DataFrame],
     contract: str,
 ) -> tuple[DataFrame, DataFrame]:

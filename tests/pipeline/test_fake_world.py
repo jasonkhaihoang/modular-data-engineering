@@ -39,6 +39,9 @@ def test_fake_world_deterministic(spark):
 
 def test_fake_world_wiring_schemas_line_up(spark):
     out = run_fake(spark, seed=7, scale="tiny")
-    assert "locode" in out["bronze_vessels"].columns or "vessel_id" in out["bronze_vessels"].columns
+    bronze_cols = set(out["bronze_vessels"].columns)
+    assert {"vessel_id", "imo", "capacity_teu", "_ingest_ts", "_source_file"} <= bronze_cols
+    silver_cols = set(out["silver_vessels"].columns)
+    assert {"vessel_id", "imo", "capacity_teu"} <= silver_cols
     perf_cols = set(out["gold_port_performance"].columns)
     assert {"locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"} <= perf_cols

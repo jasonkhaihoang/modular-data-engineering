@@ -2,15 +2,27 @@ from __future__ import annotations
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
+from pyspark.sql.window import Window
 
 
 def _dedupe(df: DataFrame, pk: str) -> tuple[DataFrame, DataFrame]:
-    dupes = df.groupBy(pk).count().filter("count > 1").select(pk)
-    dup_rows = df.join(F.broadcast(dupes), pk, "left_semi").withColumn(
+    w = Window.partitionBy(pk).orderBy(F.lit(1))
+    ranked = df.withColumn("_rn", F.row_number().over(w))
+    dupes = ranked.filter("_rn > 1").drop("_rn").withColumn(
         "reason_code", F.lit("duplicate")
     )
-    deduped = df.dropDuplicates([pk])
-    return deduped, dup_rows
+    deduped = ranked.filter("_rn = 1").drop("_rn")
+    return deduped, dupes
+
+
+def _positive(df: DataFrame, col: str) -> DataFrame:
+    return df.filter(F.col(col).isNotNull() & (F.col(col) > 0))
+
+
+def _bad_number(df: DataFrame, col: str, reason: str) -> DataFrame:
+    return df.filter(F.col(col).isNull() | (F.col(col) <= 0)).withColumn(
+        "reason_code", F.lit(reason)
+    )
 
 
 def clean_vessels(df: DataFrame) -> tuple[DataFrame, DataFrame]:
@@ -18,10 +30,8 @@ def clean_vessels(df: DataFrame) -> tuple[DataFrame, DataFrame]:
         "reason_code", F.lit("null_key")
     )
     non_null = df.filter(F.col("vessel_id").isNotNull())
-    bad_teu = non_null.filter((F.col("capacity_teu").isNull()) | (F.col("capacity_teu") <= 0)).withColumn(
-        "reason_code", F.lit("bad_teu")
-    )
-    ok = non_null.filter(F.col("capacity_teu") > 0)
+    bad_teu = _bad_number(non_null, "capacity_teu", "bad_teu")
+    ok = _positive(non_null, "capacity_teu")
     ok, dupes = _dedupe(ok, "vessel_id")
     quarantine = nulls.unionByName(bad_teu, allowMissingColumns=True).unionByName(
         dupes, allowMissingColumns=True
@@ -30,10 +40,12 @@ def clean_vessels(df: DataFrame) -> tuple[DataFrame, DataFrame]:
 
 
 def clean_voyages(df: DataFrame, valid_locodes: list[str]) -> tuple[DataFrame, DataFrame]:
-    nulls = df.filter(F.col("voyage_id").isNull()).withColumn(
-        "reason_code", F.lit("null_key")
+    nulls = df.filter(
+        F.col("voyage_id").isNull() | F.col("vessel_id").isNull()
+    ).withColumn("reason_code", F.lit("null_key"))
+    non_null = df.filter(
+        F.col("voyage_id").isNotNull() & F.col("vessel_id").isNotNull()
     )
-    non_null = df.filter(F.col("voyage_id").isNotNull())
     bad_loc = non_null.filter(
         (~F.col("origin").isin(valid_locodes)) | (~F.col("dest").isin(valid_locodes))
     ).withColumn("reason_code", F.lit("invalid_locode"))
@@ -54,21 +66,26 @@ def clean_voyages(df: DataFrame, valid_locodes: list[str]) -> tuple[DataFrame, D
 
 
 def clean_events(df: DataFrame, valid_locodes: list[str]) -> tuple[DataFrame, DataFrame]:
-    nulls = df.filter(F.col("event_id").isNull()).withColumn(
-        "reason_code", F.lit("null_key")
+    nulls = df.filter(
+        F.col("event_id").isNull() | F.col("voyage_id").isNull()
+    ).withColumn("reason_code", F.lit("null_key"))
+    non_null = df.filter(
+        F.col("event_id").isNotNull() & F.col("voyage_id").isNotNull()
     )
-    non_null = df.filter(F.col("event_id").isNotNull())
-    bad_loc = non_null.filter(~F.col("port").isin(valid_locodes)).withColumn(
+    bad_ts = non_null.filter(F.to_timestamp("event_time").isNull()).withColumn(
+        "reason_code", F.lit("bad_timestamp")
+    )
+    ok_ts = non_null.filter(F.to_timestamp("event_time").isNotNull())
+    bad_loc = ok_ts.filter(~F.col("port").isin(valid_locodes)).withColumn(
         "reason_code", F.lit("invalid_locode")
     )
-    ok_loc = non_null.filter(F.col("port").isin(valid_locodes))
-    bad_teu = ok_loc.filter((F.col("teu").isNull()) | (F.col("teu") <= 0)).withColumn(
-        "reason_code", F.lit("bad_teu")
-    )
-    ok = ok_loc.filter(F.col("teu") > 0)
+    ok_loc = ok_ts.filter(F.col("port").isin(valid_locodes))
+    bad_teu = _bad_number(ok_loc, "teu", "bad_teu")
+    ok = _positive(ok_loc, "teu")
     ok, dupes = _dedupe(ok, "event_id")
     quarantine = (
-        nulls.unionByName(bad_loc, allowMissingColumns=True)
+        nulls.unionByName(bad_ts, allowMissingColumns=True)
+        .unionByName(bad_loc, allowMissingColumns=True)
         .unionByName(bad_teu, allowMissingColumns=True)
         .unionByName(dupes, allowMissingColumns=True)
     )

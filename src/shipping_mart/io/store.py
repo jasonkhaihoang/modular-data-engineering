@@ -15,7 +15,9 @@ _LAYERS = {
 
 
 def delta_path(table: str):
-    layer, _, entity = table.partition("_")
+    layer, sep, entity = table.partition("_")
+    if not sep or layer not in _LAYERS or not entity:
+        raise ValueError(f"unknown logical table: {table!r}")
     return _LAYERS[layer] / entity
 
 

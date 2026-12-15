@@ -34,10 +34,10 @@ def generate_voyages(rng: random.Random, vessel_ids: list[str], per_vessel: int)
     for vessel_id in vessel_ids:
         for _ in range(per_vessel):
             origin, dest = rng.sample(locodes, 2)
-            dep = _ts(rng)
-            arr = (_EPOCH + timedelta(hours=rng.randint(0, 24 * 400) + 24)).strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
+            dep_dt = _EPOCH + timedelta(hours=rng.randint(0, 24 * 400))
+            arr_dt = dep_dt + timedelta(hours=rng.randint(24, 24 * 30))
+            dep = dep_dt.strftime("%Y-%m-%dT%H:%M:%S")
+            arr = arr_dt.strftime("%Y-%m-%dT%H:%M:%S")
             voyages.append(
                 {
                     "voyage_id": f"Y{vid:06d}",
@@ -83,8 +83,8 @@ def generate_cppi(rng: random.Random) -> list[dict]:
                 {
                     "locode": locode,
                     "year": year,
-                    "rank": rank + rng.randint(-5, 5),
-                    "score": round(rng.uniform(0, 100), 2),
+                    "rank": min(350, max(1, rank + rng.randint(-5, 5))),
+                    "score": round(min(100, max(0, rng.uniform(0, 100))), 2),
                 }
             )
     return rows

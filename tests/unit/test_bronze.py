@@ -23,21 +23,21 @@ CONTRACT = "source_container_events"
 
 
 def test_ingest_splits_valid_and_quarantine(spark, mem_store):
-    bronze, quarantine = ingest(mem_store, "vessels", "vessel_id", lambda: _raw(spark), CONTRACT)
+    bronze, quarantine = ingest(mem_store, "vessels", lambda: _raw(spark), CONTRACT)
     assert bronze.count() == 1
     assert quarantine.count() == 1
     assert quarantine.filter("reason_code = 'null_key'").count() == 1
 
 
 def test_ingest_stamps_lineage(spark, mem_store):
-    bronze, _ = ingest(mem_store, "vessels", "vessel_id", lambda: _raw(spark), CONTRACT)
+    bronze, _ = ingest(mem_store, "vessels", lambda: _raw(spark), CONTRACT)
     assert "_ingest_ts" in bronze.columns
     assert "_source_file" in bronze.columns
     assert bronze.filter("_source_file = 'vessels'").count() == 1
 
 
 def test_ingest_routing_via_store(spark, mem_store):
-    ingest(mem_store, "vessels", "vessel_id", lambda: _raw(spark), CONTRACT)
+    ingest(mem_store, "vessels", lambda: _raw(spark), CONTRACT)
     stored = mem_store.read("bronze_vessels")
     stored_q = mem_store.read("bronze_vessels_quarantine")
     assert stored.count() == 1
@@ -47,7 +47,7 @@ def test_ingest_routing_via_store(spark, mem_store):
 
 
 def test_ingest_df_equality(spark, mem_store):
-    bronze, _ = ingest(mem_store, "vessels", "vessel_id", lambda: _raw(spark), CONTRACT)
+    bronze, _ = ingest(mem_store, "vessels", lambda: _raw(spark), CONTRACT)
     expected = spark.createDataFrame(
         [("V00001", "9123456", 5000)], ["vessel_id", "imo", "capacity_teu"]
     )

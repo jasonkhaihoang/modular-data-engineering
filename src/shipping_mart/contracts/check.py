@@ -22,6 +22,16 @@ def _reject(df: DataFrame, condition, reason: str) -> DataFrame:
     return df.filter(condition).withColumn("reason_code", F.lit(reason))
 
 
+KNOWN_PKS = ("event_id", "voyage_id", "vessel_id", "locode")
+
+
+def _pk(df: DataFrame) -> str:
+    for c in KNOWN_PKS:
+        if c in df.columns:
+            return c
+    raise ValueError(f"no known primary key in columns {df.columns}")
+
+
 KNOWN_SOURCES = ("source_cppi", "source_container_events")
 
 
@@ -44,7 +54,7 @@ def _enforce_cppi(df: DataFrame) -> tuple[DataFrame, DataFrame]:
 
 
 def _enforce_events(df: DataFrame) -> tuple[DataFrame, DataFrame]:
-    pk = next(c for c in ("event_id", "voyage_id", "vessel_id") if c in df.columns)
+    pk = _pk(df)
     nulls = _reject(df, F.col(pk).isNull(), "null_key")
     non_null = df.filter(F.col(pk).isNotNull())
     bad_loc = _reject(non_null, _bad_locode(non_null), "invalid_locode")
@@ -92,5 +102,5 @@ def assert_product(df: DataFrame, name: str) -> None:
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ContractBreach(f"{name}: missing columns {missing}")
-    if df.filter("total_teu < 0" if "total_teu" in df.columns else "1 = 0").count():
+    if "total_teu" in df.columns and df.filter(F.col("total_teu") < 0).count():
         raise ContractBreach(f"{name}: negative total_teu")

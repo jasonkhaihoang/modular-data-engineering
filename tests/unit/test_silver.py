@@ -29,7 +29,7 @@ def test_clean_vessels_dedupes_and_quarantines_bad_teu(spark):
     )
     clean, q = clean_vessels(df)
     assert clean.count() == 2
-    assert q.filter("reason_code = 'duplicate'").count() == 2
+    assert q.filter("reason_code = 'duplicate'").count() == 1
     assert q.filter("reason_code = 'bad_teu'").count() == 2
 
 
@@ -56,13 +56,29 @@ def test_clean_events_rejects_all_faults(spark):
             ("E2", "C2", "Y1", "XXXXX", "LOAD", "2024-01-01T00:00:00", 2),
             ("E3", "C3", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", -1),
             (None, "C4", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2),
+            ("E5", "C5", None, "SGSIN", "LOAD", "2024-01-01T00:00:00", 2),
+            ("E6", "C6", "Y1", "SGSIN", "LOAD", "not-a-timestamp", 2),
+            ("E7", "C7", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", None),
         ],
         ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"],
     )
     clean, q = clean_events(df, LOCODES)
     assert clean.count() == 1
     reasons = {r.reason_code for r in q.select("reason_code").distinct().collect()}
-    assert {"duplicate", "invalid_locode", "bad_teu", "null_key"} <= reasons
+    assert {"duplicate", "invalid_locode", "bad_teu", "null_key", "bad_timestamp"} <= reasons
+    assert q.filter("reason_code = 'duplicate'").count() == 1
+    assert q.filter("reason_code = 'null_key'").count() == 2
+    assert q.filter("reason_code = 'bad_timestamp'").count() == 1
+
+
+def test_clean_vessels_null_teu_quarantined(spark):
+    df = spark.createDataFrame(
+        [("V1", "9111111", 5000), ("V2", "9222222", None)],
+        ["vessel_id", "imo", "capacity_teu"],
+    )
+    clean, q = clean_vessels(df)
+    assert clean.count() == 1
+    assert q.filter("reason_code = 'bad_teu'").count() == 1
 
 
 def test_clean_stage_routes_via_store(spark, mem_store):
