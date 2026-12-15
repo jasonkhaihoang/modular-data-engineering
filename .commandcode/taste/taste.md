@@ -1,0 +1,3 @@
+- Prefers concise, simple explanations with concrete examples and intuitive visual diagrams to aid understanding. Confidence: 0.85
+- Prefers tool-agnostic workflows where Codex is optional rather than required. Confidence: 0.8
+- Prefers AGENTS.md over CLAUDE.md as the canonical home for repo doctrine and agent instructions. Confidence: 0.8
