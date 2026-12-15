@@ -1,13 +1,15 @@
 .PHONY: run test install clean
 
+PY ?= .venv/bin/python
+
 install:
 	pip install -e ".[dev]"
 
 test:
-	pytest
+	$(PY) -m pytest
 
 run:
-	python -m shipping_mart.pipeline
+	$(PY) -m shipping_mart.pipeline --scale tiny
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

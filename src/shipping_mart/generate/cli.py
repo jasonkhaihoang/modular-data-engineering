@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
     }
     counts: dict[str, int] = {}
     for entity, rows in data.items():
-        df = spark.createDataFrame(rows, columns[entity])
+        df = spark.createDataFrame(rows).select(*columns[entity])
         writers.write_parquet(df, args.raw_dir / entity)
         counts[entity] = len(rows)
 
