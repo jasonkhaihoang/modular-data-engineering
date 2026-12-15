@@ -1,4 +1,5 @@
 - Prefers concise, simple explanations with concrete examples and intuitive visual diagrams to aid understanding. Confidence: 0.85
 - Prefers tool-agnostic workflows where Codex is optional rather than required. Confidence: 0.8
 - Prefers AGENTS.md over CLAUDE.md as the canonical home for repo doctrine and agent instructions. Confidence: 0.8
-- Requires implementation plans for code implementation only, not for ticket creation. Confidence: 0.85
+- Requires implementation plans for code implementation only as implementer's build plan (build order, worktrees, per-AC verification), with approval-relevant scaffolding/topology decisions in the ticket body/design doc rather than the plan. Confidence: 0.9
+- Keeps ephemeral implementation plans separate from canonical design docs (dedicated plans folder, not docs/design). Confidence: 0.85
