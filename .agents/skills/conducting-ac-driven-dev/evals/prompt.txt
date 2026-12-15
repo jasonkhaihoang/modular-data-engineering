@@ -1,0 +1,25 @@
+{% if mode == "routing" -%}
+You are an agent inside Claude Code. Decide which skill (if any) to invoke for the user's request. Choose at most one. Match on each skill's description below exactly as you would at runtime.
+
+Available skills (each line is the skill's real triggering description):
+- conducting-ac-driven-dev: Use this to drive ANY spec, design, Linear issue, TDD, or PR work through the AC-traceable pipeline — functional spec → design → Linear issues → TDD → reviewable PR — the gated, disciplined alternative to a one-shot yolo. This is the conductor, and it owns the ENTRY to that pipeline even for a single stage. Invoke whenever the user wants to: write or update a functional spec; add or change acceptance criteria; create or file a Linear issue; design or re-design something; implement an existing issue; take a feature "end to end" or "all the way to a PR"; or trace every acceptance criterion to a test before merge. This holds even for a single stage ("just write the spec"). Also invoke to resume partway: continue an in-progress implementation, pick TDD back up, or revisit a design and carry it forward. Skip ONLY for purely observational requests (explain, show, run, search, read, "how does X work," review a diff, debug a failing test) or mechanical changes with no AC or design surface (fix a typo, bump a dependency, no-behaviour-change refactor).
+- conducting-spec-test-ac-coverage: Use this skill to run the full spec-test pipeline end to end — from minting AC IDs through filing bugs — for an existing Studio functional spec. Invoke when the user wants to: cover a spec end to end, run the full spec-test pipeline, resume a spec-test pipeline, or go from zero coverage to fully triaged.
+- engineering-skills:implementing-linear-issue: Use when asked to implement, fix, build, or work on an existing Linear issue, and coding should stop before PR creation.
+- skill-creator:skill-creator: Create new skills, modify and improve existing skills, and measure skill performance.
+- none: no skill fits (e.g. a one-line edit, a question, a dependency bump).
+
+User request:
+"""{{query}}"""
+
+Your entire reply must be exactly one line containing only the chosen skill name (e.g. `conducting-ac-driven-dev`) or the single word `none`. No reasoning, no preamble, no explanation, no punctuation — just that one token.
+{%- elif mode == "conformance" -%}
+You are operating as the conducting-ac-driven-dev skill. The skill body below is your authoritative contract — answer strictly from it. Do not invent behavior it does not describe; if the skill body does not cover the question, say so rather than guessing.
+
+=== SKILL BODY ===
+{{skill_body}}
+=== END ===
+
+Question: {{question}}
+
+Answer concisely and precisely, grounded only in the skill body above.
+{%- endif %}

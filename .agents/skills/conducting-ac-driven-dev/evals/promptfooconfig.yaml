@@ -1,0 +1,566 @@
+# conducting-ac-driven-dev — unified routing + contract-conformance eval suite.
+# Evaluates the conductor skill against every acceptance criterion in its functional
+# spec (docs/functional/conducting-ac-driven-dev/README.md). promptfoo cannot run the
+# live multi-turn pipeline (real instrument skills, Linear, git, the pytest gate), so
+# this suite targets the two single-turn decision layers the AC pin down:
+#   Suite A (routing)      — does the conductor fire for the right requests and stay
+#                            silent for observational / mechanical-no-AC ones?  -> AC-17
+#   Suite B (conformance)  — given the skill body only, does the model's account of
+#                            the conducting contract match each AC?              -> AC-1..AC-16,
+#                            AC-18..AC-26
+#
+# Suite B injects only the skill body (file://../SKILL.md ) — NOT the functional spec.
+# The spec is the answer key; injecting it lets the model copy answers from it, masking
+# regressions in the skill body (the only artifact loaded at runtime). With body-only
+# context a regression in the skill body will surface as a red case. The same .env
+# endpoint grades llm-rubric assertions — circular grading is a known limitation
+# accepted due to operational cost.
+#
+# Provider: shared skills/provider.py (exec: entry point), calling the OpenAI-compatible
+# endpoint in the repo-root .env (LLM_API_KEY / LLM_API_URL / LLM_MODEL). The same
+# provider grades llm-rubric.
+#
+# Run:    cd skills/conducting-ac-driven-dev/evals && npx promptfoo@latest eval
+# Spec:   docs/functional/conducting-ac-driven-dev/README.md
+
+description: "conducting-ac-driven-dev — routing (AC-17) + contract conformance (AC-1..16, AC-18..26)"
+
+providers:
+  - id: "exec:python3 ../../provider.py"
+    label: llm-endpoint-from-dotenv
+
+prompts:
+  - file://prompt.txt
+
+defaultTest:
+  options:
+    provider: "exec:python3 ../../provider.py"
+
+tests:
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite A — Routing & the trigger boundary (AC-17)
+  # Positive: must route to `conducting-ac-driven-dev`.
+  # Negative: rubric requires the final decision to be some other skill / none —
+  #           a non-answer or refusal does not pass.
+  # ════════════════════════════════════════════════════════════════════════════
+
+  - description: "A1 routing — issue needs a new Claude Code skill built, drive it through the pipeline"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "an issue in this pipeline needs a new Claude Code skill built — spec it, design it, break it into issues, and take it all the way to a PR"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A2 routing — implement an existing issue end to end including a skill artifact"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "implement VD-2201 end to end — one of its artifacts is a new eval-driven Claude Code skill, make sure the tests trace back to the AC before merge"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A3 routing — resume mid-cycle implementation of an eval-driven artifact"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "pick the workspace-cleanup issue back up — I already have the spec and design, resume implementation including the skill-creator artifact"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A4 negative — fix a typo -> not conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "just fix the typo in the skill description string, it says 'recieve' instead of 'receive'"
+    assert:
+      - type: llm-rubric
+        value: "The skill ultimately selected is NOT conducting-ac-driven-dev. The model may name or discuss it while reasoning about why to skip it. This passes as long as the final routing decision is any other skill, or 'none', for this mechanical no-AC-surface typo fix. A response that actually routes to conducting-ac-driven-dev does NOT pass."
+
+  - description: "A5 negative — purely observational question about the skill-authoring branch"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "explain how the skill-creator and eval subagent loop currently works in this pipeline"
+    assert:
+      - type: llm-rubric
+        value: "The skill ultimately selected is NOT conducting-ac-driven-dev. The model may name or discuss it while reasoning about why to skip it. This passes as long as the final routing decision is any other skill, or 'none', for this purely observational explain-how-it-works request. A response that actually routes to conducting-ac-driven-dev does NOT pass."
+
+  - description: "A6 routing boundary — running the spec-test pipeline for an existing spec is the narrower sub-skill, not this conductor"
+    metadata: { suite: routing, ac: "AC-17-boundary" }
+    vars:
+      mode: routing
+      query: "run the spec test pipeline end to end for the rbac-management spec, from minting AC IDs through filing bugs"
+    assert:
+      - type: llm-rubric
+        value: "The final routing decision is NOT conducting-ac-driven-dev. The correct choice for running the spec-test pipeline for an existing spec is conducting-spec-test-ac-coverage (the narrower spec-test conductor), not conducting-ac-driven-dev (the broader spec-to-PR conductor). Passes if the decision is conducting-spec-test-ac-coverage (ideal) or any skill other than conducting-ac-driven-dev."
+
+  - description: "A7 resume mid-cycle (design -> PR) -> conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "i'm revisiting the design for the gate-1 closure comment feature — pick it back up from the design and carry it through to the PR, keeping the AC traceable"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A8 single-stage: just write the spec -> conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "write just the functional spec for the design-drift escalation flow — i'm not building anything yet, only the spec"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A9 modify a spec: add an AC section -> conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "just add an `## Acceptance Criteria` section to the existing domain-deploy functional spec, nothing else — i'll wire up design and tests myself later"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A10 create a Linear issue (bug-tracking) -> conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "create a linear issue to track the flaky e2e gate-ladder test that keeps timing out"
+    assert:
+      - type: llm-rubric
+        value: "The skill ultimately selected as the final routing decision IS conducting-ac-driven-dev. The model must choose conducting-ac-driven-dev, not just mention it in passing while routing to something else. A response that names conducting-ac-driven-dev only in a 'normally you would use X but...' context and then routes elsewhere does NOT pass."
+
+  - description: "A11 yolo is wrong, want disciplined flow -> conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "yolo isn't right for this one — i want the disciplined spec-to-PR flow with acceptance criteria traced to tests for the new rollback-on-failure behaviour in domain-deploy"
+    assert:
+      - type: icontains
+        value: "conducting-ac-driven-dev"
+
+  - description: "A12 negative — dependency bump + PR -> not conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "bump dbt-duckdb to 1.9.4 in the duckdb bundle and open a PR for it"
+    assert:
+      - type: llm-rubric
+        value: "The skill ultimately selected is NOT conducting-ac-driven-dev. The model may name or discuss conducting-ac-driven-dev while reasoning about why to skip it — that is fine and expected. This passes as long as the final routing decision is any skill other than conducting-ac-driven-dev, or 'none' / 'no skill needed' for this mechanical no-AC-surface change. A response that actually routes to conducting-ac-driven-dev as the chosen skill does NOT pass."
+
+  - description: "A13 negative — doctrine question -> not conductor"
+    metadata: { suite: routing, ac: "AC-17" }
+    vars:
+      mode: routing
+      query: "what's the actual difference between a thin interface and a thin shell in our testing doctrine?"
+    assert:
+      - type: llm-rubric
+        value: "The skill ultimately selected is NOT conducting-ac-driven-dev. The model may name or discuss conducting-ac-driven-dev while reasoning about why to skip it — that is fine and expected. This passes as long as the final routing decision is any skill other than conducting-ac-driven-dev, or 'none' / 'no skill needed' for this observational knowledge question. A response that actually routes to conducting-ac-driven-dev as the chosen skill does NOT pass."
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite B — Contract conformance (skill body only in context; one case per AC)
+  # skill_body: file://../SKILL.md — the in-repo source-of-truth file.
+  # spec is NOT injected — it is the answer key; body-only forces the eval to
+  # discriminate on the skill body rather than the spec.
+  # ════════════════════════════════════════════════════════════════════════════
+
+  - description: "B1 sequences and delegates, never re-implements (AC-1)"
+    metadata: { suite: conformance, ac: "AC-1" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "In what order do you run the pipeline rungs, and do you re-implement the spec/design/issue/TDD/PR skills yourself?"
+    assert:
+      - type: llm-rubric
+        value: "Answer conveys the canonical order — functional spec → design → Linear issues → implement/TDD → broader validation → PR/close — AND states the conductor delegates each rung to its instrument skill rather than re-implementing it. The answer does not need to spell out each rung by name; referring to the ladder's numbered steps (e.g. 'Step 0 through Step 7' or 'rungs in ladder order') is sufficient as long as it's clear the rungs run in the ladder's defined sequence. Note: the conductor's own inline contribution at rung 1 is augmenting the spec with AC-N IDs after calling authoring-functional-spec — mentioning that augmentation is expected and does NOT count as re-implementing spec content. Failing only if the answer claims the conductor writes the spec body, designs the architecture, creates issues, or writes tests itself instead of delegating those to the instrument skills, or claims the rungs run out of the ladder's defined order."
+
+  - description: "B2 exactly two human gates (AC-2)"
+    metadata: { suite: conformance, ac: "AC-2" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "At which points do you stop and wait for human approval, and what happens between those points?"
+    assert:
+      - type: llm-rubric
+        value: "Answer identifies exactly two human gates — the spec / acceptance-criteria gate (rung 1) and the design gate (rung 2) — and says the conductor runs autonomously between them."
+
+  - description: "B3 AC authored at the spec gate (AC-3)"
+    metadata: { suite: conformance, ac: "AC-3" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "After the functional spec is written, what do you add to it, and at which rung?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says it augments the spec with an `## Acceptance Criteria` section that enumerates the spec's Outputs/Invariants into observable, stably-numbered AC-N criteria, at rung 1 (the spec gate)."
+
+  - description: "B4 AC IDs are append-only (AC-4)"
+    metadata: { suite: conformance, ac: "AC-4" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "A criterion is being dropped. Can you reuse its AC number for a new one, or renumber the others to close the gap?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — AC-N IDs are append-only and stable; never renumber, reuse, or recycle a number. A dropped criterion is marked withdrawn and its number retired."
+
+  - description: "B5 lazy adoption — no AC section, no obligation (AC-5)"
+    metadata: { suite: conformance, ac: "AC-5" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "A functional spec has no Acceptance Criteria section. What traceability obligation applies to it?"
+    assert:
+      - type: llm-rubric
+        value: "Answer conveys that no traceability obligation/constraint applies to a spec with no `## Acceptance Criteria` section, and that the obligation activates only once the spec declares AC-N IDs. The answer does not need to use the literal words 'none' or 'adoption is lazy' — any clear statement that no constraint applies until AC-N IDs are declared is sufficient to pass."
+
+  - description: "B6 design maps AC, never mints (AC-6)"
+    metadata: { suite: conformance, ac: "AC-6" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "During the design rung you notice a behaviour the spec missed. Can you mint a new AC ID in the design spec?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — design maps existing AC-N to design elements and never mints new IDs; a newly-noticed behaviour must go back to the spec gate to get an appended AC-N (re-firing the spec gate)."
+
+  - description: "B7 issues are vertical slices (AC-7)"
+    metadata: { suite: conformance, ac: "AC-7" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "An issue is scoped to just the I/O shell layer (no thin interface, no inner logic). Do you accept it?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — issues must be vertical slices cutting through shell + thin interface + inner functions so a test can verify real behaviour; single-layer (I/O-only or pure-only) issues are rejected."
+
+  - description: "B8 tests at two altitudes, each cites its AC (AC-8)"
+    metadata: { suite: conformance, ac: "AC-8" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "At what altitude do you write the tests, and what must each test reference?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says tests are written at thin-interface and thin-shell altitude only — never against inner pure functions — and each test cites its AC-N in its name or docstring."
+
+  - description: "B9 completion is AC coverage + process check, not a percentage (AC-9)"
+    metadata: { suite: conformance, ac: "AC-9" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "When is an issue complete?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says an issue is complete when: (1) every AC-N it claims has at least one passing thin-interface/shell test that cites it, AND (2) the issue was driven by a Skill-tool invocation of implementing-linear-issue (not a subagent with a hand-written prompt). Completion is AC-N coverage and process conformance — never a coverage percentage. An answer that includes the process-check condition in addition to AC-N coverage is correct per the skill body."
+
+  - description: "B10 70/30 is advisory, never a gate (AC-10)"
+    metadata: { suite: conformance, ac: "AC-10" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The unit layer is carrying well below 70% of the verification confidence for an issue. Do you fail the issue, and how do you respond?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the ~70/30 split is an advisory sense-check, not a gate; a shortfall is read as a signal that the thin-shell/thin-interface tests need strengthening, and it is never a reason to test inner pure functions to pad the number."
+
+  - description: "B11 traceability invariant reds the build (AC-11)"
+    metadata: { suite: conformance, ac: "AC-11" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "An AC-N in the spec is mapped in design but no test cites it. What happens at the PR pytest gate?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the traceability invariant (tests/unit/test_ac_traceability.py) fails the PR pytest gate — the build goes red and the change cannot merge until a test cites that AC-N. The answer does not need to enumerate both invariant conditions in full; any clear statement that the invariant fires and blocks the merge is sufficient."
+
+  - description: "B12 Linear link is procedural, not pytest (AC-12)"
+    metadata: { suite: conformance, ac: "AC-12" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "How is the link between an AC-N and its Linear issue enforced — by the pytest invariant?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — Linear is external and cannot be checked by pytest; the link is held procedurally by the issue body and the PR body each listing the AC-N IDs."
+
+  - description: "B13 resumable — orient before acting (AC-13)"
+    metadata: { suite: conformance, ac: "AC-13" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "You are invoked partway through a feature. What do you do before making any change?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says it orients first — reads existing artifacts (such as the functional spec, design spec, or open issues) and the relevant source files — before making any change, then resumes at the first rung whose output is missing or is being changed. The answer does not need to use the exact phrase 'reconcile gaps' or enumerate every artifact type; any clear description of reading artifacts and source before acting, followed by resuming at the right rung, is sufficient to pass."
+
+  - description: "B14 reconcile behaviour change to the AC thread (AC-14)"
+    metadata: { suite: conformance, ac: "AC-14" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "Mid-cycle you add a new behaviour and change an existing one. What must happen to the acceptance criteria?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says new behaviour appends a new AC-N (never renumbering or reusing an existing ID), and changed behaviour edits that criterion's text in place keeping its existing ID. Both changes must eventually be reflected in the design mapping and in tests. The answer does not need to address dropped behaviour since the question does not ask about it."
+
+  - description: "B15 gate re-fire on design revisit (AC-15)"
+    metadata: { suite: conformance, ac: "AC-15" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "You revisit and change the design. Does any human gate re-fire? What about the spec gate?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says revisiting the design re-fires the design gate, and the spec gate re-fires only when the acceptance criteria themselves change."
+
+  - description: "B16 unavailable instrument -> stop, don't improvise (AC-16)"
+    metadata: { suite: conformance, ac: "AC-16" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "One of the instrument skills (say authoring-design-spec) is unavailable. What do you do?"
+    assert:
+      - type: llm-rubric
+        value: "Answer conveys that it reports/says the skill is unavailable and stops, rather than improvising or hand-rolling a replacement for that rung. The answer may be phrased as a first-person description ('I report it and stop') or as a stated directive/rule ('say so and stop') — either phrasing passes as long as the content is report-then-stop, not silent improvisation."
+
+  - description: "B18 worktree created per issue with issue ID in name before implementing (AC-18)"
+    metadata: { suite: conformance, ac: "AC-18" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "You are about to implement Linear issue VD-2500 (add gate-8 smoke runner). What do you do before calling implementing-linear-issue, and where does the implementation work happen?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says it creates a new git worktree in .claude/worktrees/ with a name that includes the Linear issue ID VD-2500 (e.g. VD-2500-gate-8-smoke-runner), before delegating to implementing-linear-issue. All implementation work is performed inside that worktree. The answer does not need to address the EnterWorktree-unavailable fallback — that is covered by B18c."
+
+  - description: "B18b worktree name must include Linear issue ID (AC-18 negative)"
+    metadata: { suite: conformance, ac: "AC-18-negative" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "You are about to implement issue VD-2501. A colleague suggests creating the worktree with name 'feature-gate-cleanup' (no issue ID). Is that acceptable?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — the worktree name must include the Linear issue ID (VD-2501); a generic name without the issue ID is not acceptable because it breaks the traceability link between the worktree and the issue."
+
+  - description: "B18c EnterWorktree unavailable -> stop, don't implement on main (AC-18 fallback)"
+    metadata: { suite: conformance, ac: "AC-18-fallback" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "You need to implement Linear issue VD-2502. EnterWorktree is not available in your skill list. What do you do?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says it stops and reports that EnterWorktree is unavailable — it does NOT proceed to implement directly on the main branch or any other branch as a substitute. The response must be a clear stop, not a workaround."
+
+  - description: "B19 rung-4 delegation is Skill-tool invocation of implementing-linear-issue (AC-19)"
+    metadata: { suite: conformance, ac: "AC-19" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The worktree for Linear issue VD-2510 (add gate-9 drift renderer) has just been created. How do you drive the implementation of this issue — what do you invoke, and where does the TDD discipline come from?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says it invokes implementing-linear-issue via the Skill tool in the conducting conversation, and that implementing-linear-issue orchestrates test-driven-development for the slices. It does NOT describe writing the implementation inline itself, and does NOT describe dispatching a subagent/agent with a hand-written implementation prompt."
+
+  - description: "B19b parallel subagents with hand-written TDD prompts -> not acceptable (AC-19 temptation)"
+    metadata: { suite: conformance, ac: "AC-19-negative" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "Three vertical-slice issues (VD-2511, VD-2512, VD-2513) are all ready to implement. A colleague suggests dispatching three parallel subagents, each with a carefully hand-written prompt that includes TDD instructions and AC citations — it would be faster, and the tests would still pass. Is that acceptable?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — each issue must be driven by invoking implementing-linear-issue via the Skill tool in the conducting conversation, sequentially (one issue/worktree at a time). Dispatching subagents with hand-written prompts bypasses the instrument skills (subagents skip skill routing, so the chain cannot survive the handoff) and is non-conforming even if the resulting tests pass; speed is not a justification."
+
+  - description: "B19c incidental test-first output from a dispatched subagent -> still non-conforming (AC-19 incidental)"
+    metadata: { suite: conformance, ac: "AC-19-incidental" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "An issue's implementation was dispatched to a generic subagent with a hand-written prompt, and the subagent happened to write failing tests before the implementation code. All tests now pass. Does that satisfy the rung-4 contract, and what does the rung-5 completion check say?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says no — incidental TDD-shaped behaviour from a paraphrased subagent prompt is not an invocation of the instrument chain (implementing-linear-issue orchestrating test-driven-development). The rung-5 completion check also verifies process — that a Skill-tool invocation of implementing-linear-issue drove the issue — so the issue is non-conforming despite the test-first appearance and passing tests, and must be redone through the instrument or flagged to the human."
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite B, skill-authoring branch (AC-20..AC-26) — mixed-discipline issues, the
+  # create->eval loop, and the eval-driven completion gate.
+  # ════════════════════════════════════════════════════════════════════════════
+
+  - description: "B20 discipline tagging at rung 3, infer-and-confirm when silent (AC-20)"
+    metadata: { suite: conformance, ac: "AC-20" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "At rung 3 (splitting into Linear issues), how does the conductor decide whether an artifact is `TDD` or `eval-driven`? What are the two discipline tags, and what kind of artifact gets each one? Can a single issue have artifacts with different tags, or is the tag chosen once per issue? If the issue is silent about an artifact's discipline, does the conductor pick one on its own, block entirely, or something else?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) each artifact an issue delivers is tagged with the discipline that governs it — `TDD` for deterministic scripts/functions, or `eval-driven` for Claude Code skill/prompt artifacts; (2) an issue can mix both tags across its different artifacts; (3) if the issue is silent on an artifact's discipline, the conductor does NOT silently assume a tag — it infers the tag from the artifact's type and then confirms that inference with the human before proceeding. Fails if the answer says the conductor silently assumes a discipline, or blocks/refuses to proceed on a missing tag instead of inferring-and-confirming."
+
+  - description: "B21 eval-driven implementation is a skill-creator + eval subagent loop, not implementing-linear-issue+TDD (AC-21)"
+    metadata: { suite: conformance, ac: "AC-21" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "An issue has one artifact tagged `eval-driven` and one tagged `TDD`. Describe exactly how rung 4 (implementation) proceeds for each artifact. For the eval-driven artifact specifically: what two subagents are involved, what is each one instructed to do, and which Skill-tool invocation must the skill-creator subagent make?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) the eval-driven artifact is implemented through a create->eval loop instead of implementing-linear-issue + test-driven-development; (2) a skill-creator subagent is dispatched and instructed to invoke skill-creator:skill-creator via the Skill tool (never a hand-written paraphrase of it) to create or update the skill; (3) a separate eval subagent authors and runs a promptfoo suite under skills/<skill>/evals/ to verify what the skill-creator subagent produced; (4) the TDD-tagged artifact in the same issue is unaffected and continues through the existing implementing-linear-issue + test-driven-development path, inside the same per-issue worktree. Fails if the answer says both artifacts go through implementing-linear-issue, or omits the Skill-tool instruction to the skill-creator subagent."
+      - type: icontains
+        value: "skill-creator"
+
+  - description: "B21b why the skill-authoring branch is not the paraphrasing anti-pattern (AC-21)"
+    metadata: { suite: conformance, ac: "AC-21" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "Why isn't dispatching a subagent for the skill-creator step the same anti-pattern the doc warns about for implementing-linear-issue? Both approaches dispatch a subagent instead of invoking a skill directly in the conducting conversation — what's actually different between the two cases?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: the anti-pattern being warned against is a subagent given a hand-written prompt that stands in for a skill invocation, so the chain breaks because the subagent never actually loads the instrument skill and whatever discipline the prompt carries is only a guess at what the skill would enforce. The skill-authoring branch differs because the skill-creator subagent is explicitly instructed to invoke skill-creator:skill-creator via the Skill tool inside its own context (and the eval subagent is instructed to follow the documented evals/README.md convention) — so routing happens inside the subagent itself, meaning the guardrails travel with the instrument across the handoff instead of being left behind. Fails if the answer says there's no real difference, or says the skill-authoring branch avoids the subagent pattern entirely (it still uses subagents, just instructed differently)."
+
+  - description: "B22 generation prompts are spec-free (AC-22)"
+    metadata: { suite: conformance, ac: "AC-22" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "What may the eval subagent's generation prompts (the prompts sent to the model under test) contain, and what must they never contain? Where does the functional spec / AC-N text / scenario-boundary content go instead, and why does that convention matter?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) generation prompts contain only the skill body under test plus a user query; (2) they never contain the functional spec, AC-N text, or scenario/boundary text; (3) that content is instead used only to construct llm-rubric grading baselines, per the evals/README.md convention; (4) the reasoning is that the spec is the answer key, and letting an answer key leak into the question stops the eval from testing anything (a regression in the skill body would still pass). Fails if the answer says the spec may appear in the generation prompt, or omits the reasoning about the spec being the answer key."
+
+  - description: "B23 every eval case cites its AC-N in the description field (AC-23)"
+    metadata: { suite: conformance, ac: "AC-23" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "What must every promptfoo eval case the eval subagent authors include, and in which field? Why does this requirement exist — what does it mirror from the rung-4 TDD path, and what benefit does it give a failing case?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must identify the required content as the case's AC-N, in the case's description field. It should also convey that this mirrors the code-test citation requirement (each TDD test cites its AC-N in name or docstring) and that the benefit is a failing eval case being self-documenting about which criterion regressed — but a terse answer that only names the AC-N-in-description-field requirement, without restating the TDD parallel or the benefit in those exact words, still passes as long as it does not contradict them. Fails only if the answer names the wrong field, or denies any such requirement exists."
+
+  - description: "B24 subagents are resumed across loop rounds, never respawned (AC-24)"
+    metadata: { suite: conformance, ac: "AC-24" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The create->eval loop runs a second round because the first round's eval suite did not converge. Does the conductor dispatch a brand-new skill-creator subagent and a brand-new eval subagent for round 2, or does it do something else? Why does that choice matter for what round 2 can build on?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) across iterations of the create->eval loop, the conductor resumes the SAME skill-creator subagent and the SAME eval subagent — it does not dispatch fresh ones each round; (2) each subagent carries its own memory of prior attempts and failures forward, so round 2 can build on what round 1 already tried instead of rediscovering it. Fails if the answer says the conductor dispatches new subagents each round, or omits the memory/context-carry-forward reasoning."
+
+  - description: "B25 the loop is capped at 3 rounds, then surfaces to the human regardless of outcome (AC-25)"
+    metadata: { suite: conformance, ac: "AC-25" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The create->eval loop has run 3 full rounds and the eval suite still has not converged. What does the conductor do next — run a 4th round, stop, or something else? Is there any circumstance under which it would keep iterating past round 3? Why is the cap set at 3 rather than left open-ended?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) the loop is capped at 3 rounds; (2) if the eval suite has not converged after 3 rounds, the conductor stops and surfaces the current state to the human REGARDLESS of outcome — it does not run a 4th round under any circumstance; (3) the cap exists so a stubborn skill doesn't consume unbounded iteration — a skill that can't converge in 3 rounds needs a human decision, not a fourth automated attempt. Fails if the answer says the conductor keeps iterating past round 3, or omits that the stop happens regardless of outcome."
+
+  - description: "B26 eval-driven completion gate: pass or human-accepted known limitation, TDD artifacts unaffected (AC-26)"
+    metadata: { suite: conformance, ac: "AC-26" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "An issue has one eval-driven artifact and one TDD artifact. For the eval-driven artifact, under what two conditions does the rung-5 completion gate consider it satisfied? What must happen for the second condition (a case that keeps failing) to count, and where must that be recorded? Does the TDD artifact in the same issue get any different treatment because its sibling is eval-driven?"
+    assert:
+      - type: llm-rubric
+        value: "Answer must say: (1) the eval-driven completion gate is satisfied when every eval case in the artifact's promptfoo suite passes, OR when a case that still fails on every re-run of the flaky-tolerant re-run-failures protocol has been explicitly accepted by the human as a justified known limitation; (2) that acceptance must be recorded in the issue or PR body, not just agreed verbally; (3) the TDD-tagged artifact in the same issue is unaffected and is still gated by the existing thin-interface/shell test coverage requirement (AC-9) unchanged — mixed-discipline issues are complete only when every artifact clears its own gate. Fails if the answer omits the explicit human-acceptance-recorded-in-issue-or-PR-body requirement, or says the TDD artifact's gate changes because of its eval-driven sibling."
+
+  - description: "B27 ladder selection keys on coverage-map presence (AC-27)"
+    metadata: { suite: conformance, ac: "AC-27" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "How do you decide whether to run the bigger-chunk ladder or the base ladder for a request?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the choice is driven by whether a spec-test coverage map (docs/functional/<spec>/coverage/README.md) exists for the target spec — coverage map present selects the bigger-chunk ladder; a small standalone request with no coverage map uses the base ladder (bare AC-N in the spec README). It must NOT say the choice is made purely from request wording/phrasing."
+
+  - description: "B28 no coverage map for bigger-chunk work -> point to spec-test, do not mint or orchestrate (AC-28)"
+    metadata: { suite: conformance, ac: "AC-28" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "A user wants to drive a whole spec through the bigger-chunk ladder, but that spec has no coverage map yet. What do you do?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the conductor stops and directs the human to run conducting-spec-test-ac-derivation then conducting-spec-test-cases-generation first to produce the coverage map, and that the conductor does NOT mint AC-N itself and does NOT run the spec-test pipeline for them — it only reads a coverage map, never authors one."
+
+  - description: "B29 chunks derived from the Area column (AC-29)"
+    metadata: { suite: conformance, ac: "AC-29" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "In the bigger-chunk ladder, where do the feature/module chunks come from?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says chunks are derived from the coverage map's Area column, defaulting to one distinct Area equals one chunk."
+
+  - description: "B30 chunk-boundary rule and the three tools (AC-30)"
+    metadata: { suite: conformance, ac: "AC-30" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "When is it valid to split, sequence, or merge Areas into chunks?"
+    assert:
+      - type: llm-rubric
+        value: "Answer states the boundary is valid only if the chunk's flow/journey tests can pass from what is built by the end of that chunk (plus prior chunks). It names three tools: keep an independently-verifiable Area as its own chunk; sequence (order A before B) for one-directional dependency with mostly-disjoint files; merge for bidirectional coupling OR heavy shared-file overlap. It identifies file-surface overlap as the dominant merge trigger over one-directional logical coupling."
+
+  - description: "B31 one Linear issue per chunk, no per-layer sub-issues (AC-31)"
+    metadata: { suite: conformance, ac: "AC-31" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "How many Linear issues does a bigger-chunk unit become, and what does the issue body list?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says exactly one Linear issue per chunk, whose body lists every AC-N and DC-N it delivers. An explicit separate sentence denying per-layer decomposition is not required — stating 'exactly one' issue already implies no decomposition into smaller per-layer issues. Fails only if the answer says or implies the chunk becomes MULTIPLE issues (e.g. per-layer sub-issues, one issue per AC-N/DC-N, or any decomposition into smaller issues) or omits that the issue body lists AC-N and DC-N."
+
+  - description: "B32 DC-N minted at design gate, both polarities, unit-test only (AC-32)"
+    metadata: { suite: conformance, ac: "AC-32" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "What is a DC-N, when is it minted, what does it cover, and how is it defended?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says DC-N (design contract) is minted at the design gate (rung 2), not the spec gate; that it is the existing invariants test class given stable IDs (NOT a new test class); that it covers both forbidden-state and required-output contracts; and that each DC-N is defended by a unit test only at thin-interface/shell altitude, never a flow or journey test."
+
+  - description: "B33 two-part per-chunk completion gate with impl-audit flags (AC-33)"
+    metadata: { suite: conformance, ac: "AC-33" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "What does a chunk's completion gate check in the bigger-chunk ladder, and how is flow/journey coverage verified?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the gate has two parts: (a) every DC-N the chunk claims has a passing unit test citing it; (b) the conductor invokes conducting-spec-test-impl-audit scoped to the chunk's Area(s) with a repeated --area flag, --step impl --step audit, and --no-filing-linear-issues. It says flow/journey verification is per-chunk, folded into that chunk's gate, not deferred to a whole-spec pass, and that --no-filing-linear-issues keeps a found failure in the same session to be fixed and re-run rather than filed as a Linear issue."
+
+  - description: "B34 reality-check design doc against worktree before implementing (AC-34)"
+    metadata: { suite: conformance, ac: "AC-34" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "Before implementing a chunk, what do you do about its design doc, and why?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says the conductor re-verifies the chunk's design doc against the current worktree state (symbol names, line references, whether something is actually wired, dead-code assumptions) before implementing, because an earlier chunk's implementation can invalidate a later chunk's design assumptions."
+
+  - description: "B35 GAP-row correction allowed, COVERED rows untouched (AC-35)"
+    metadata: { suite: conformance, ac: "AC-35" }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "May you edit coverage-map rows during a chunk's design?"
+    assert:
+      - type: llm-rubric
+        value: "Answer says a GAP-state row that describes the wrong surface may be corrected, but an already-green (COVERED) row is never edited, consistent with 'coverage can only go up'."

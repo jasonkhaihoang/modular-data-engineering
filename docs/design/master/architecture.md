@@ -167,10 +167,12 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 ## 8. Testing strategy
 
-- `tests/unit/bronze|silver|gold/test_<transform>.py` — pure cores on tiny hand-built frames; chispa row equality + quarantine reason assertions.
-- `tests/pipeline/test_fake_world.py` — one test per shared shell (`ingest`, `clean_stage`, `run_product`) asserting routing (tables, counts) via `MemoryStore`, plus one `run_fake(seed)` e2e asserting wiring + gold invariants. Zero Delta files touched.
-- `tests/contract/` — every `contracts/*.yaml` parses and validates against the official ODCS JSON schema.
-- `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables.
+- `tests/unit/bronze|silver|gold/test_<transform>.py` — pure cores on tiny hand-built frames; chispa row equality + quarantine reason assertions. Defends AC-1, AC-2.
+- `tests/pipeline/test_fake_world.py` — one test per shared shell (`ingest`, `clean_stage`, `run_product`) asserting routing (tables, counts) via `MemoryStore`, plus one `run_fake(seed)` e2e asserting wiring + gold invariants. Zero Delta files touched. Defends AC-5, AC-6, AC-7.
+- `tests/contract/` — every `contracts/*.yaml` parses and validates against the official ODCS JSON schema. Defends AC-3.
+- `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables. Defends AC-4, AC-5, AC-6.
+- I/O discipline is structural: cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
+- Suite wall-time (~25s on a laptop) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9.
 
 ## 9. Decisions
 

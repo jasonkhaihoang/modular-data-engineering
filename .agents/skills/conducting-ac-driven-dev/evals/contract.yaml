@@ -1,0 +1,18 @@
+description: Codex conductor deterministic contract
+providers:
+  - id: file://echo_skill.py
+prompts:
+  - '{{skill_body}}'
+tests:
+  - description: AC-36 Codex discoverable metadata
+    vars: { skill_body: file://../SKILL.md }
+    assert: [{ type: contains, value: 'name: conducting-ac-driven-dev' }]
+  - description: AC-37 no Claude-only execution dependency
+    vars: { skill_body: file://../SKILL.md }
+    assert: [{ type: not-contains, value: 'EnterWorktree' }, { type: not-contains, value: 'Claude Code' }]
+  - description: AC-38 isolated Git worktree
+    vars: { skill_body: file://../SKILL.md }
+    assert: [{ type: contains, value: 'git worktree' }]
+  - description: AC-39 and AC-40 capability-aware instruments
+    vars: { skill_body: file://../SKILL.md }
+    assert: [{ type: contains, value: 'available' }, { type: contains, value: 'Linear MCP' }]
