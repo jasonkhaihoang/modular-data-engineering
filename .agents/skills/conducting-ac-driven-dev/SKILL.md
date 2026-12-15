@@ -67,9 +67,11 @@ design element; design consumes IDs, never mints them.
 
 ## Rung 4: plan, then implement
 
-`implement-spec` writes the implementation plan before touching code: ticket
-order from blocking edges, shared scaffolding, the verification command per
-AC-N. Then one implementer per ticket, each on its own worktree named
+No plan is written for ticket creation (rung 3) — tickets come straight from
+the spec's AC-N plus the design mapping. The implementation plan gate applies
+to code only: `implement-spec` writes it before touching code (ticket order
+from blocking edges, shared scaffolding, the verification command per AC-N).
+Then one implementer per ticket, each on its own worktree named
 `<abbr>-XXXX-short-description` (`<abbr>` = project abbreviation, e.g.
 `MDE-0007-bronze-ingest`), each invoking the discipline tagged at rung 3
 (`TDD` or `eval-driven`; see
