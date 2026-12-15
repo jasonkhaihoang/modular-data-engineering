@@ -49,7 +49,7 @@ Delete what existed only to carry the work in flight:
 - Per-issue worktrees and their branches (`git worktree remove`, `git branch
   -d`); refuse to force-delete a worktree with uncommitted changes — surface it
   instead.
-- The ephemeral dated design doc (`docs/design/<slug>-YYYY-MM-DD.md`), if one
+- The ephemeral dated plan (`docs/plans/<slug>-YYYY-MM-DD.md`), if one
   was written for the feature. Leave a one-line pointer to the merge commit in
   the closed issue body first, so the reasoning stays reachable after deletion.
 - Scratch files under the session scratchpad tied to this feature.
