@@ -32,7 +32,6 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
         df = spark.createDataFrame(rows, columns[entity])
         writers.write_parquet(df, args.raw_dir / entity)
         counts[entity] = len(rows)
-    spark.stop()
 
     manifest_path = args.raw_dir / "dirty_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
