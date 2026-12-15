@@ -12,7 +12,7 @@ Build a small, modular shipping data mart across **15 world ports** that demonst
 - Synthetic + real hybrid sources, bronze/silver in PySpark (Python), gold in PySpark SQL, 3 gold products, 5 ODCS contracts, unit test per transform, one-command local run.
 - Storage: raw Parquet landing → Delta Lake for bronze/silver/gold.
 
-**Out:** streaming, orchestration (Airflow/Dagster), BI dashboards, PII, production deploy.
+**Out:** streaming, BI dashboards, PII, production deploy.
 
 ## 3. The 15 ports
 
@@ -104,6 +104,7 @@ erDiagram
 - **FR-6 Tests:** every transform gets ≥1 unit test on a tiny local-Spark DataFrame; quarantine/reject paths asserted, not just happy paths.
 - **FR-7 Pipeline:** one command (`make run` / `python -m shipping_mart.pipeline`) runs generate → bronze → silver → gold end to end locally.
 - **FR-8 I/O seams:** transforms are pure `DataFrame → DataFrame` (or `dict[str, DataFrame] → DataFrame` for gold). No transform reads files, env vars, or singletons — I/O lives only in `io/` and `pipeline.py`.
+- **FR-9 Orchestration (Airflow):** one DAG (`shipping_mart`) with one task per stage (generate → bronze → silver → gold → verify). Each task invokes the corresponding `pipeline.py` stage callable against `DeltaStore` with local in-process Spark. Airflow handles scheduling and retries; it never executes Spark itself. Local deploy via Docker Compose (scheduler + webserver + metadata DB), repo `src/` mounted so DAGs import `shipping_mart` directly.
 
 ## 8. Non-functional
 
@@ -120,3 +121,5 @@ Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Full suite < 5 
 - **AC-7 Fake-world run:** full pipeline executes against `MemoryStore` with zero Delta files touched.
 - **AC-8 I/O discipline:** no transform reads files, env vars, or singletons (I/O only in `io/` and `pipeline.py`).
 - **AC-9 Suite budget:** full suite runs < 5 min on a laptop; deterministic under fixed seeds.
+- **AC-10 Airflow DAG green:** `docker compose up` + triggered DAG run completes generate → bronze → silver → gold → verify with all tasks successful.
+- **AC-11 DAG parity:** gold tables produced by the DAG run match `make run` output (same seed, same row counts, same sanity bounds).

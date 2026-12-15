@@ -9,6 +9,7 @@
 3. Python for bronze/silver mechanics, SQL for gold business logic.
 4. Contracts are code: ODCS YAML validated in CI, versioned with the tables they describe; enforced at runtime by `contracts/check.py`.
 5. Pipeline and shells take a `store`, never concrete readers/writers — `DeltaStore` for the lake, `MemoryStore` for fake-world tests.
+6. Airflow orchestrates, never executes: one DAG, one task per stage; each task invokes a `pipeline.py` stage callable with local in-process Spark. Scheduling and retries belong to Airflow; data logic stays in the shells.
 
 ## 2. System view
 
@@ -44,6 +45,7 @@ flowchart TB
         E2E[run_fake e2e<br/>MemoryStore]
         SMK[make run smoke<br/>DeltaStore]
         CC[contract check<br/>YAML vs ODCS schema]
+        DAG[shipping_mart DAG<br/>generate→bronze→silver→gold→verify]
     end
     U -. rows .-> BRZ
     U -. rows .-> SLV
@@ -54,6 +56,10 @@ flowchart TB
     E2E -. wiring + invariants .-> GLD
     SMK -. tables on disk .-> GLD
     CC -. format only .-> CTR
+    DAG -. invokes stages .-> BRZ
+    DAG -. invokes stages .-> SLV
+    DAG -. invokes stages .-> GLD
+    DAG -. parity vs make run .-> GLD
 ```
 
 ## 3. Layer responsibilities
@@ -186,7 +192,7 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 ## 10. Build order
 
-1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
+1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
 
 ## 11. Locked decisions
 
