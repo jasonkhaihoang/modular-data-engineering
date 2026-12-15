@@ -1,3 +1,5 @@
+"""AC-4, AC-5, AC-6, AC-7, AC-9: full fake-world e2e; wiring, invariants, determinism."""
+
 from datetime import datetime, timezone
 
 from shipping_mart.pipeline import run_fake

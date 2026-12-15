@@ -1,3 +1,5 @@
+"""AC-1, AC-9: generator determinism and fault injection via store + CLI."""
+
 import json
 
 import pytest

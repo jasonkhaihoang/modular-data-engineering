@@ -1,3 +1,5 @@
+"""AC-1, AC-2, AC-5, AC-6: gold run_product shell; sane spot-checks on products."""
+
 import pytest
 from chispa import assert_df_equality
 
