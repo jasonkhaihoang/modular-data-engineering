@@ -1,0 +1,85 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: source_container_events
+name: Synthetic container events source
+version: 1.0.0
+status: active
+description: Seeded generator output, grain event_id, with deliberate dirty data.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: vessels
+    columns:
+      - name: vessel_id
+        type: string
+        required: true
+      - name: imo
+        type: string
+        required: true
+      - name: capacity_teu
+        type: integer
+        required: true
+  - name: voyages
+    columns:
+      - name: voyage_id
+        type: string
+        required: true
+      - name: vessel_id
+        type: string
+        required: true
+      - name: origin
+        type: string
+        required: true
+      - name: dest
+        type: string
+        required: true
+      - name: dep_planned
+        type: string
+        required: true
+      - name: dep_actual
+        type: string
+        required: true
+      - name: arr_planned
+        type: string
+        required: true
+      - name: arr_actual
+        type: string
+        required: true
+  - name: container_events
+    columns:
+      - name: event_id
+        type: string
+        required: true
+      - name: container_id
+        type: string
+        required: true
+      - name: voyage_id
+        type: string
+        required: true
+      - name: port
+        type: string
+        required: true
+      - name: event_type
+        type: string
+        required: true
+      - name: event_time
+        type: string
+        required: true
+      - name: teu
+        type: integer
+        required: true
+quality:
+  - rule: port in 15-port dimension
+    severity: error
+  - rule: teu greater than 0
+    severity: error
+sla:
+  freshness: generated per run
+team:
+  - data-platform
+roles:
+  - producer: shipping-mart generator
+  - consumer: shipping-mart bronze
+support:
+  channel: data-platform@example.com

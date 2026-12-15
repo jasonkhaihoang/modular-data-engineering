@@ -1,0 +1,43 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_voyage_economics
+name: Voyage economics product
+version: 1.0.0
+status: active
+description: Per-voyage lane, utilization, delay metrics.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_voyage_economics
+    columns:
+      - name: voyage_id
+        type: string
+        required: true
+      - name: vessel_id
+        type: string
+        required: true
+      - name: lane
+        type: string
+        required: true
+      - name: utilization_pct
+        type: number
+        required: false
+      - name: delay_hrs
+        type: number
+        required: false
+      - name: teu_proxy
+        type: integer
+        required: true
+quality:
+  - rule: teu_proxy non-negative
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: shipping-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com

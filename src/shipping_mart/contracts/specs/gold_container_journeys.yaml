@@ -1,0 +1,42 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_container_journeys
+name: Container journeys product
+version: 1.0.0
+status: active
+description: Per-container origin, destination, transshipments, dwell.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_container_journeys
+    columns:
+      - name: container_id
+        type: string
+        required: true
+      - name: origin
+        type: string
+        required: true
+      - name: dest
+        type: string
+        required: true
+      - name: transship_count
+        type: integer
+        required: true
+      - name: total_dwell_hrs
+        type: number
+        required: false
+quality:
+  - rule: total_dwell_hrs non-negative
+    severity: error
+  - rule: transship_count non-negative
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: shipping-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com

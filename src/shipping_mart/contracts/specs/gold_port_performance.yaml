@@ -1,0 +1,45 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_port_performance
+name: Port performance product
+version: 1.0.0
+status: active
+description: Port x month aggregates for consumers.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_port_performance
+    columns:
+      - name: locode
+        type: string
+        required: true
+      - name: month
+        type: timestamp
+        required: true
+      - name: vessel_calls
+        type: integer
+        required: true
+      - name: total_teu
+        type: integer
+        required: true
+      - name: avg_dwell_hrs
+        type: number
+        required: false
+      - name: on_time_pct
+        type: number
+        required: true
+quality:
+  - rule: avg_dwell_hrs non-negative
+    severity: error
+  - rule: on_time_pct between 0 and 100
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: shipping-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com

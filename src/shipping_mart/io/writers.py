@@ -6,7 +6,10 @@ from pyspark.sql import DataFrame
 
 
 def write_delta(df: DataFrame, path: str | Path, mode: str = "overwrite") -> None:
-    df.write.format("delta").mode(mode).save(str(path))
+    writer = df.write.format("delta").mode(mode)
+    if mode == "overwrite":
+        writer = writer.option("overwriteSchema", "true")
+    writer.save(str(path))
 
 
 def write_parquet(df: DataFrame, path: str | Path, mode: str = "overwrite") -> None:

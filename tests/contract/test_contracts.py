@@ -1,0 +1,66 @@
+import pytest
+import yaml
+
+from shipping_mart.contracts.check import (
+    ContractBreach,
+    assert_product,
+    enforce_source,
+    load_contract,
+)
+
+CONTRACTS = [
+    "source_cppi",
+    "source_container_events",
+    "gold_port_performance",
+    "gold_voyage_economics",
+    "gold_container_journeys",
+]
+
+
+@pytest.mark.parametrize("name", CONTRACTS)
+def test_contract_parses_with_required_sections(name):
+    c = load_contract(name)
+    assert c["apiVersion"].startswith("v3.2")
+    assert c["kind"] == "DataContract"
+    for section in ("fundamentals", "schema", "quality", "sla", "team", "roles", "support"):
+        assert section in c, f"{name} missing {section}"
+
+
+def test_contract_ids_unique():
+    ids = [load_contract(n)["id"] for n in CONTRACTS]
+    assert len(set(ids)) == len(CONTRACTS)
+
+
+def test_enforce_source_quarantines_bad_locode(spark):
+    df = spark.createDataFrame(
+        [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2), ("E2", "C2", "Y1", "XXXXX", "LOAD", "2024-01-01T00:00:00", 2)],
+        ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"],
+    )
+    valid, q = enforce_source(df, "source_container_events")
+    assert valid.count() == 1
+    assert q.filter("reason_code = 'invalid_locode'").count() == 1
+
+
+def test_enforce_source_unknown_contract(spark):
+    df = spark.createDataFrame([("a",)], ["x"])
+    with pytest.raises(ValueError, match="unknown source contract"):
+        enforce_source(df, "source_nope")
+
+
+def test_assert_product_ok_and_missing_column(spark):
+    df = spark.createDataFrame(
+        [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
+        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+    )
+    assert_product(df, "gold_port_performance")
+    with pytest.raises(ContractBreach, match="missing columns"):
+        assert_product(df.drop("total_teu"), "gold_port_performance")
+
+
+def test_assert_product_rejects_negative_teu(spark):
+    df = spark.createDataFrame(
+        [("SGSIN", "2024-01-01", 1, -5, 5.0, 100.0)],
+        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+    )
+    with pytest.raises(ContractBreach, match="negative total_teu"):
+        assert_product(df, "gold_port_performance")
