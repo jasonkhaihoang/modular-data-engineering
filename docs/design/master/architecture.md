@@ -31,6 +31,11 @@ flowchart TB
         SC[source ODCS ×2<br/>enforce_source]
         GC[product ODCS ×3<br/>assert_product]
     end
+    subgraph CAT[Catalog + query]
+        UC[(Unity Catalog<br/>unity.bronze/silver/gold.*)]
+        TR[Trino + Delta connector<br/>localhost:8081]
+        DB[(DBeaver)]
+    end
     CPPI --> RAW
     GEN --> RAW
     RAW --> BRZ
@@ -60,6 +65,11 @@ flowchart TB
     DAG -. invokes stages .-> SLV
     DAG -. invokes stages .-> GLD
     DAG -. parity vs make run .-> GLD
+    UC -. registers .-> BRZ
+    UC -. registers .-> SLV
+    UC -. registers .-> GLD
+    TR -. reads .-> GLD
+    DB -. SQL via Trino .-> TR
 ```
 
 ## 3. Layer responsibilities
@@ -105,7 +115,7 @@ src/shipping_mart/
   gold/            run_product.py (shared shell) + queries/{port_performance,voyage_economics,container_journeys}.sql
   contracts/       check.py (enforce_source + assert_product)
   quarantine.py    shared reject schema
-  io/              spark.py, paths.py, readers.py, writers.py, store.py (TableStore + DeltaStore + MemoryStore)
+  io/              spark.py (UC catalog config), uc.py (UC client), paths.py, readers.py, writers.py, store.py (TableStore + UC-backed DeltaStore + MemoryStore)
   pipeline.py      orchestrate generate → bronze → silver → gold against a store
 contracts/         source_*.yaml (×2), gold_*.yaml (×3)
 tests/             unit/ (cores) + pipeline/test_fake_world.py (shells + e2e) + contract/ (schema validation)
@@ -193,7 +203,7 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 ## 10. Build order
 
-1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
+1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check → 9. UC service + UC-backed store + Trino + DBeaver path. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
 
 ## 11. Locked decisions
 
