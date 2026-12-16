@@ -2,7 +2,7 @@
 
 ## Testing doctrine
 
-Test only the thin interface, imperative shell, and invariants. Three altitudes, and only three.
+Test only the thin interface, imperative shell, and invariants. Four altitudes, and only four.
 
 - **Thin interface**: the seam's contract (`TableStore.read/write`, `enforce_source`,
   `assert_product`). Test that the contract holds: routing, schemas, breach behaviour.
@@ -10,7 +10,13 @@ Test only the thin interface, imperative shell, and invariants. Three altitudes,
   Test through the store: seed `MemoryStore` → run the shell → read the tables back
   → assert rows, counts, reason codes with chispa. No hand-built frames passed
   straight into cores.
-- **Invariants**: cross-cutting truths asserted wherever they surface (gold sanity
+- **Fake-world e2e**: full `generate → bronze → silver → gold` against `MemoryStore`
+  (`run_fake`). Asserts stage wiring, schemas line up, gold invariants hold, zero Delta
+  files touched, deterministic under fixed seed.
+- **Real smoke e2e**: `make run` against `DeltaStore` plus the Airflow DAG run. Asserts
+  the real lake path works end to end: Delta tables written, 3 gold products non-empty,
+  DAG tasks green, DAG output matches local run.
+- **Invariants**: cross-cutting truths asserted at every altitude above (gold sanity
   bounds, determinism under fixed seed, AC traceability).
 
 Inner pure functions (`clean_events`, `clean_vessels`, `generate_all`, …) ride
