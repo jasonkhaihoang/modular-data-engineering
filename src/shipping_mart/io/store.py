@@ -4,7 +4,7 @@ from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
 
-from shipping_mart.io import paths, readers, writers
+from shipping_mart.io import paths, readers, uc, writers
 
 _LAYERS = {
     "raw": paths.RAW,
@@ -27,16 +27,27 @@ class TableStore(Protocol):
 
 
 class DeltaStore:
-    def __init__(self, spark: SparkSession):
+    def __init__(self, spark: SparkSession, catalog_url: str | None = None):
         self._spark = spark
+        self._catalog_url = catalog_url
 
     def read(self, table: str) -> DataFrame:
+        if self._catalog_url:
+            return self._spark.table(uc.uc_name(table))
         path = delta_path(table)
         if table.startswith("raw_"):
             return readers.read_parquet(self._spark, path)
         return readers.read_delta(self._spark, path)
 
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
+        if self._catalog_url:
+            name = uc.uc_name(table)
+            _, schema, _ = name.split(".")
+            self._spark.sql(f"CREATE SCHEMA IF NOT EXISTS unity.{schema}")
+            df.write.format("delta").mode(mode).option(
+                "overwriteSchema", "true"
+            ).saveAsTable(name)
+            return
         path = delta_path(table)
         if table.startswith("raw_"):
             writers.write_parquet(df, path, mode)
