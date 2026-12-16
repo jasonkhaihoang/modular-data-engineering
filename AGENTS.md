@@ -26,7 +26,7 @@ along inside shell tests; testing them directly couples tests to implementation
 and makes refactors fragile. If a shell test cannot reach some behaviour, the
 shell is missing a seam — fix the seam, not the test altitude.
 
-Full rules: `docs/design/master/testing.md`.
+Full rules: `docs/design/standard/testing.md`.
 
 ## Module vocabulary
 
@@ -48,4 +48,4 @@ Bronze append, silver merge-after-audit, gold merge-on-keys. See
 
 ## Plans and workflow
 
-See `docs/workflow/plans.md`.
+See `docs/design/standard/plans.md`.
