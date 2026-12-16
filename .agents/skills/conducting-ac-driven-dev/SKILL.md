@@ -18,7 +18,7 @@ The one thread: **every acceptance criterion the spec promises must be provably
 delivered by a test.** Without it the pipeline is disconnected steps and an
 orphaned criterion falls on the floor. With it, an orphan turns the build red.
 
-Doctrine: `AGENTS.md` (thin interface, thin shell, invariants) says what to
+Doctrine: `AGENTS.md` (thin interface, imperative shell, invariants) says what to
 test; `codebase-design` supplies the module vocabulary. This skill says in what
 order and how to prove it.
 

@@ -156,7 +156,7 @@ tests:
     metadata: { suite: routing, ac: "AC-17" }
     vars:
       mode: routing
-      query: "what's the actual difference between a thin interface and a thin shell in our testing doctrine?"
+      query: "what's the actual difference between a thin interface and the imperative shell in our testing doctrine?"
     assert:
       - type: llm-rubric
         value: "The skill ultimately selected is NOT conducting-ac-driven-dev. The model may name or discuss conducting-ac-driven-dev while reasoning about why to skip it — that is fine and expected. This passes as long as the final routing decision is any skill other than conducting-ac-driven-dev, or 'none' / 'no skill needed' for this observational knowledge question. A response that actually routes to conducting-ac-driven-dev as the chosen skill does NOT pass."
@@ -246,7 +246,7 @@ tests:
       question: "At what altitude do you write the tests, and what must each test reference?"
     assert:
       - type: llm-rubric
-        value: "Answer says tests are written at thin-interface and thin-shell altitude only — never against inner pure functions — and each test cites its AC-N in its name or docstring."
+        value: "Answer says tests are written at thin-interface and imperative-shell altitude only — never against inner pure functions — and each test cites its AC-N in its name or docstring."
 
   - description: "B9 completion is AC coverage + process check, not a percentage (AC-9)"
     metadata: { suite: conformance, ac: "AC-9" }
@@ -266,7 +266,7 @@ tests:
       question: "The unit layer is carrying well below 70% of the verification confidence for an issue. Do you fail the issue, and how do you respond?"
     assert:
       - type: llm-rubric
-        value: "Answer says the ~70/30 split is an advisory sense-check, not a gate; a shortfall is read as a signal that the thin-shell/thin-interface tests need strengthening, and it is never a reason to test inner pure functions to pad the number."
+        value: "Answer says the ~70/30 split is an advisory sense-check, not a gate; a shortfall is read as a signal that the imperative-shell/thin-interface tests need strengthening, and it is never a reason to test inner pure functions to pad the number."
 
   - description: "B11 traceability invariant reds the build (AC-11)"
     metadata: { suite: conformance, ac: "AC-11" }

@@ -2,11 +2,11 @@
 
 ## Testing doctrine
 
-Test only the thin interface, thin shell, and invariants. Three altitudes, and only three.
+Test only the thin interface, imperative shell, and invariants. Three altitudes, and only three.
 
 - **Thin interface**: the seam's contract (`TableStore.read/write`, `enforce_source`,
   `assert_product`). Test that the contract holds: routing, schemas, breach behaviour.
-- **Thin shell**: one shared shell per layer (`ingest`, `clean_stage`, `run_product`).
+- **Imperative shell**: one shared shell per layer (`ingest`, `clean_stage`, `run_product`).
   Test through the store: seed `MemoryStore` → run the shell → read the tables back
   → assert rows, counts, reason codes with chispa. No hand-built frames passed
   straight into cores.

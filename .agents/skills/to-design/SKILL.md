@@ -2,7 +2,7 @@
 name: to-design
 description: >-
   Author or amend the master architecture design from a functional spec: map
-  each AC-N to a design element, place functional cores behind thin shells at
+  each AC-N to a design element, place functional cores behind imperative shells at
   real I/O seams using the codebase-design vocabulary, and write the canonical
   design doc. Invoke when a spec is approved and needs its architecture, when
   the conductor reaches rung 2, when a feature changes seams layers or contract
@@ -44,7 +44,7 @@ applies it to a spec and writes the doc down.
 3. **Place the modules.** For master-level work, apply the `codebase-design`
    lens to every new or changed module:
    - Separate **functional core** (pure input→output, no I/O, no session
-     creation) from **thin shell** (reads store, calls core, writes store,
+      creation) from **imperative shell** (reads store, calls core, writes store,
      computes nothing).
    - Put each **seam** where behaviour actually varies (two adapters minimum —
      one adapter is structure, not a seam). Name the adapters on each side.
@@ -70,7 +70,7 @@ applies it to a spec and writes the doc down.
    - *Contract placement*: which contract gates which stage, format-only vs
      runtime enforcement.
    - *Testing strategy*: the three altitudes per `AGENTS.md` testing doctrine
-     (thin interface, thin shell, invariants — never inner pure functions
+     (thin interface, imperative shell, invariants — never inner pure functions
      directly) plus what each asserts.
    - *Decisions*: choice + why, one row per locked decision.
    - *Build order*: slice sequence with the harness spec linked.
