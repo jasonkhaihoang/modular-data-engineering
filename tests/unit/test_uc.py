@@ -5,7 +5,6 @@ import os
 import pytest
 
 from shipping_mart.io import uc
-from shipping_mart.io.spark import get_spark
 from shipping_mart.io.store import DeltaStore
 
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
@@ -22,29 +21,47 @@ def _uc_up() -> bool:
 
 
 @pytest.fixture(scope="module")
-def uc_store():
+def uc_store(spark):
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    spark = get_spark("shipping-mart-uc-test", catalog_url=CATALOG_URL)
-    yield DeltaStore(spark, catalog_url=CATALOG_URL)
-    spark.stop()
+    # NOTE: uses the shared plain session deliberately. UC reads/writes go
+    # through REST + Delta files, never through a UC-configured Spark
+    # session, so no session cycling is needed and ordering is safe.
+    store = DeltaStore(spark, catalog_url=CATALOG_URL)
+    df = spark.createDataFrame(
+        [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
+        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+    )
+    store.write("gold_port_performance", df)
+    vessels = spark.createDataFrame(
+        [("V1", "9111111", 5000)], ["vessel_id", "imo", "capacity_teu"])
+    store.write("bronze_vessels", vessels)
+    store.write("silver_vessels", vessels)
+    yield store
 
 
 def test_uc_tables_registered_with_managed_locations(uc_store):
     tables = uc.list_tables(CATALOG_URL)
-    names = {f"unity.{t}" if "." not in t else t for t in tables}
-    for expected in (
-        "unity.bronze.vessels",
-        "unity.silver.vessels",
-        "unity.gold.port_performance",
-    ):
-        assert expected in tables or expected in names, f"missing {expected}"
+    assert "unity.gold.port_performance" in tables
+    assert "unity.bronze.vessels" in tables
+    assert "unity.silver.vessels" in tables
 
 
-def test_uc_three_part_read(spark, uc_store):
-    df = uc_store._spark.table("unity.gold.port_performance")
-    assert df.count() > 0
+def test_uc_three_part_read(uc_store):
+    df = uc_store.read("gold_port_performance")
+    assert df.count() == 1
     assert "locode" in df.columns
+
+
+def test_uc_column_defs_have_positions():
+    col = uc.column_def("teu", "LongType", 3)
+    assert col == {
+        "name": "teu",
+        "type_text": "long",
+        "type_name": "LONG",
+        "position": 3,
+        "type_json": '{"name": "teu", "type": "long", "nullable": true, "metadata": {}}',
+    }
 
 
 def test_uc_name_mapping():

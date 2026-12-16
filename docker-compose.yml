@@ -1,10 +1,12 @@
 services:
   unitycatalog:
     image: unitycatalog/unitycatalog:v0.2.1
+    hostname: unitycatalog
     ports:
       - "8082:8080"
     volumes:
       - ucdata:/opt/unitycatalog/etc/conf
+      - ./data:/opt/uc-data
     environment:
       UNITY_CATALOG_SERVER_ENV: dev
     healthcheck:
