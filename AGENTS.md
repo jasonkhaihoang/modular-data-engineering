@@ -1,5 +1,7 @@
 # AGENTS.md — modular-data-engineering
 
+Start here: `docs/REPO_MAP.md` (layout, which doc first, commands).
+
 ## Testing doctrine
 
 Test only the thin interface, imperative shell, and invariants. Four altitudes, and only four.
@@ -24,6 +26,8 @@ along inside shell tests; testing them directly couples tests to implementation
 and makes refactors fragile. If a shell test cannot reach some behaviour, the
 shell is missing a seam — fix the seam, not the test altitude.
 
+Full rules: `docs/design/master/testing.md`.
+
 ## Module vocabulary
 
 See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
@@ -44,6 +48,4 @@ Bronze append, silver merge-after-audit, gold merge-on-keys. See
 
 ## Plans and workflow
 
-- Keep workflows tool-agnostic; any specific tool is optional, never required.
-- Implementation plans are the implementer's build plan (build order, worktrees, per-AC verification). Scaffolding/topology decisions go in the ticket body or design doc, not the plan.
-- Keep ephemeral implementation plans in a dedicated plans folder, separate from canonical docs under `docs/design`.
+See `docs/workflow/plans.md`.
