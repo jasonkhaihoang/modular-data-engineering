@@ -49,3 +49,34 @@ def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("bronze_vessels", df)
     assert_df_equality(store.read("bronze_vessels"), df, ignore_row_order=True)
+
+
+def test_memory_merge_insert_update(spark, memory):
+    one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
+    memory.merge("silver_vessels", one, ["id"])
+    assert memory.read("silver_vessels").count() == 2
+    two = spark.createDataFrame([(2, "B"), (3, "c")], ["id", "v"])
+    memory.merge("silver_vessels", two, ["id"])
+    out = {r["id"]: r["v"] for r in memory.read("silver_vessels").collect()}
+    assert out == {1: "a", 2: "B", 3: "c"}
+
+
+def test_memory_merge_rejects_dup_keys(spark, memory):
+    import pytest as _pytest
+
+    dup = spark.createDataFrame([(1, "a"), (1, "b")], ["id", "v"])
+    with _pytest.raises(ValueError, match="not unique"):
+        memory.merge("silver_vessels", dup, ["id"])
+
+
+def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
+    import shipping_mart.io.paths as paths
+
+    monkeypatch.setattr(paths, "SILVER", tmp_path / "silver")
+    store = DeltaStore(spark)
+    one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
+    store.merge("silver_vessels", one, ["id"])
+    two = spark.createDataFrame([(2, "B"), (3, "c")], ["id", "v"])
+    store.merge("silver_vessels", two, ["id"])
+    out = {r["id"]: r["v"] for r in store.read("silver_vessels").collect()}
+    assert out == {1: "a", 2: "B", 3: "c"}

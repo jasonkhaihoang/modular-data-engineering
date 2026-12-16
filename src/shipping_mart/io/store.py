@@ -6,6 +6,10 @@ from pyspark.sql import DataFrame, SparkSession
 
 from shipping_mart.io import paths, readers, uc, writers
 
+
+def _merge_condition(keys: list[str]) -> str:
+    return " AND ".join(f"t.{k} = s.{k}" for k in keys)
+
 _LAYERS = {
     "raw": paths.RAW,
     "bronze": paths.BRONZE,
@@ -24,6 +28,7 @@ def delta_path(table: str):
 class TableStore(Protocol):
     def read(self, table: str) -> DataFrame: ...
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None: ...
+    def merge(self, table: str, df: DataFrame, keys: list[str]) -> None: ...
 
 
 class DeltaStore:
@@ -54,6 +59,32 @@ class DeltaStore:
         else:
             writers.write_delta(df, path, mode)
 
+    def merge(self, table: str, df: DataFrame, keys: list[str]) -> None:
+        from delta.tables import DeltaTable
+
+        if self._catalog_url:
+            name = uc.uc_name(table)
+            try:
+                target = DeltaTable.forName(self._spark, name)
+            except Exception:
+                self.write(table, df, mode="overwrite")
+                return
+        else:
+            import os
+
+            path = str(delta_path(table))
+            if not os.path.exists(os.path.join(path, "_delta_log")):
+                writers.write_delta(df, path, "overwrite")
+                return
+            target = DeltaTable.forPath(self._spark, path)
+        (
+            target.alias("t")
+            .merge(df.alias("s"), _merge_condition(keys))
+            .whenMatchedUpdateAll()
+            .whenNotMatchedInsertAll()
+            .execute()
+        )
+
 
 class MemoryStore:
     def __init__(self, spark: SparkSession, namespace: str):
@@ -74,6 +105,21 @@ class MemoryStore:
         df.createOrReplaceTempView(view)
         if view not in self._views:
             self._views.append(view)
+
+    def merge(self, table: str, df: DataFrame, keys: list[str]) -> None:
+        view = self._view(table)
+        if df.dropDuplicates(keys).count() != df.count():
+            raise ValueError(f"merge keys {keys} not unique in {table}")
+        if view not in self._views:
+            df.createOrReplaceTempView(view)
+            self._views.append(view)
+            return
+        existing = self._spark.table(view)
+        if existing.dropDuplicates(keys).count() != existing.count():
+            raise ValueError(f"merge keys {keys} not unique in {table}")
+        kept = existing.join(df.select(*keys).distinct(), on=keys, how="left_anti")
+        merged = kept.unionByName(df, allowMissingColumns=True)
+        merged.createOrReplaceTempView(view)
 
     def drop_namespace(self) -> None:
         for view in self._views:

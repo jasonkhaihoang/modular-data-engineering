@@ -10,6 +10,12 @@ from shipping_mart.io.store import TableStore
 
 QUERIES = ("port_performance", "voyage_economics", "container_journeys")
 
+GOLD_KEYS = {
+    "port_performance": ["locode", "month"],
+    "voyage_economics": ["voyage_id"],
+    "container_journeys": ["container_id"],
+}
+
 
 def _load_sql(name: str) -> str:
     return (resources.files("shipping_mart.gold.queries") / f"{name}.sql").read_text()
@@ -32,7 +38,7 @@ def run_product(
             df.createOrReplaceTempView(view_name)
         df = spark.sql(_load_sql(name), args=args or {})
         _assert_product(df, f"gold_{name}")
-        store.write(f"gold_{name}", df)
+        store.merge(f"gold_{name}", df, GOLD_KEYS[name])
         return df
     finally:
         for view in created:
