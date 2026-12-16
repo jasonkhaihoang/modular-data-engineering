@@ -2,8 +2,7 @@
 
 ## Testing doctrine
 
-Three altitudes, and only three. Test the **thin interface** and the **thin shell**;
-never the inner pure functions directly.
+Test only the thin interface, thin shell, and invariants. Three altitudes, and only three.
 
 - **Thin interface**: the seam's contract (`TableStore.read/write`, `enforce_source`,
   `assert_product`). Test that the contract holds: routing, schemas, breach behaviour.
@@ -14,13 +13,31 @@ never the inner pure functions directly.
 - **Invariants**: cross-cutting truths asserted wherever they surface (gold sanity
   bounds, determinism under fixed seed, AC traceability).
 
-Inner pure functions (`clean_events`, `clean_vessels`, `generate_all`, …) are
-implementation detail. They ride along inside shell tests; testing them directly
-couples tests to implementation and makes refactors fragile. If a shell test
-cannot reach some behaviour, the shell is missing a seam — fix the seam, not the
-test altitude.
+Inner pure functions (`clean_events`, `clean_vessels`, `generate_all`, …) ride
+along inside shell tests; testing them directly couples tests to implementation
+and makes refactors fragile. If a shell test cannot reach some behaviour, the
+shell is missing a seam — fix the seam, not the test altitude.
 
 ## Module vocabulary
 
 See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
 minimum). One shared shell per layer, never per entity.
+
+## Mental model: ETL
+
+Functional core + imperative shell, stated as plain ETL:
+
+- Extract + Load (seam): `TableStore.read/write`. No logic.
+- Transform (core): pure `DataFrame in → DataFrame out` (SQL for gold). No I/O, no session creation.
+- Shell (orchestrator): `pipeline.py`, per-layer shells, Airflow DAG. Reads → transforms → checks → writes. No business if/else.
+
+## Layer write rules
+
+Bronze append, silver merge-after-audit, gold merge-on-keys. See
+`docs/design/master/architecture.md` §11 for the full rules.
+
+## Plans and workflow
+
+- Keep workflows tool-agnostic; any specific tool is optional, never required.
+- Implementation plans are the implementer's build plan (build order, worktrees, per-AC verification). Scaffolding/topology decisions go in the ticket body or design doc, not the plan.
+- Keep ephemeral implementation plans in a dedicated plans folder, separate from canonical docs under `docs/design`.

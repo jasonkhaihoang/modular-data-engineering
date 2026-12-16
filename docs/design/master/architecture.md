@@ -77,9 +77,9 @@ flowchart TB
 | Layer | Code | Allowed to do | Forbidden |
 |-------|------|---------------|-----------|
 | generate | `generate/` | emit raw Parquet + dirty manifest | read lake, clean |
-| bronze ingest | `bronze/ingest.py` (one shared shell) | read raw, enforce source contract, add `_ingest_ts`/`_source_file`, write bronze + quarantine | dedupe, business rules |
-| silver clean | `silver/clean_stage.py` (one shared shell) + `clean_*.py` cores | shell: read → inject core → write silver + quarantine; cores: pure `df→(clean, quarantine)` | file I/O in cores, SQL strings |
-| gold | `gold/run_product.py` (one shared shell) + `queries/*.sql` | register views → `spark.sql` file text → assert product contract → write gold | Python-side row logic |
+| bronze ingest | `bronze/ingest.py` (one shared shell) | read raw, enforce source contract, add `_ingest_ts`/`_source_file`, append bronze + quarantine (immutable batch history, never overwrite) | dedupe, business rules |
+| silver clean | `silver/clean_stage.py` (one shared shell) + `clean_*.py` cores | shell: stage batch → audit (uniqueness, nulls, types, values) → atomic MERGE into silver + append quarantine; cores: pure `df→(clean, quarantine)` | file I/O in cores, SQL strings |
+| gold | `gold/run_product.py` (one shared shell) + `queries/*.sql` | register views → `spark.sql` file text → assert product contract → atomic rebuild/MERGE on natural keys (even snapshot gold upserts on the snapshot key for late data) | Python-side row logic |
 | contracts | `contracts/check.py` | `enforce_source(df, name)` + `assert_product(df, name)` | transforms, I/O |
 | quarantine | `quarantine.py` (top-level, shared) | single reject schema: `reason_code, rejected_at, source_table` | layer-specific logic |
 | io | `io/` (`TableStore` seam: `DeltaStore` + `MemoryStore`) | all Spark read/write behind logical table names | transforms |
@@ -209,5 +209,8 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 - **Stack:** Spark 3.5 + Delta 3.x, Python 3.11. Stable Delta OSS pairing, fast local tests.
 - **Contract breach:** quarantine + continue. Rows violating a source contract at the bronze gate go to `<entity>_quarantine` with a reason code; pipeline continues.
+- **Bronze writes:** check-then-append, never overwrite; quarantine tables append-only (reject history preserved).
+- **Silver WAP:** pre-merge batch audit on the staged batch, then ACID-atomic MERGE. Full clone/swap only for stateful tables (SCD2, cross-batch validation).
+- **Gold writes:** atomic rebuild or MERGE on natural keys (e.g. port × month) + post-build reconciliation tests. Even snapshot-history gold MERGEs: late-arriving data can still change the current/last month, so append-only ever is wrong — upsert on the snapshot key.
 - **Generator scales:** two presets — `tiny` (~100s rows, unit/smoke) and `small` (~10k events, demo). Same seeded code path, scale is a row-count multiplier.
 - **Build scope:** slice-by-slice per §10 build order, one slice per PR.
