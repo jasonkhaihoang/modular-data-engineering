@@ -33,7 +33,7 @@ What maintainers get from depth: change, bugs, and verification concentrated in 
 **Functional core**:
 Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session creation, trivially testable.
 
-**Thin shell**:
+**Imperative shell**:
 `pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
 
 **Fake-world test**:
