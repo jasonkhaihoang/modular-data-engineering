@@ -37,8 +37,6 @@ class DeltaStore:
         self._catalog_url = catalog_url
 
     def read(self, table: str) -> DataFrame:
-        if self._catalog_url:
-            return self._spark.table(uc.uc_name(table))
         path = delta_path(table)
         if table.startswith("raw_"):
             return readers.read_parquet(self._spark, path)
@@ -47,11 +45,24 @@ class DeltaStore:
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
         if self._catalog_url:
             name = uc.uc_name(table)
-            _, schema, _ = name.split(".")
-            self._spark.sql(f"CREATE SCHEMA IF NOT EXISTS unity.{schema}")
-            df.write.format("delta").mode(mode).option(
-                "overwriteSchema", "true"
-            ).saveAsTable(name)
+            _, schema, entity = name.split(".")
+            path = delta_path(table)
+            if table.startswith("raw_"):
+                writers.write_parquet(df, path, mode)
+                return
+            writers.write_delta(df, path, mode)
+            uc.ensure_catalog(self._catalog_url)
+            uc.ensure_schema(self._catalog_url, schema)
+            uc.register_external(
+                self._catalog_url,
+                schema,
+                entity,
+                columns=[
+                    uc.column_def(f.name, type(f.dataType).__name__, i)
+                    for i, f in enumerate(df.schema.fields)
+                ],
+                location=f"file:///opt/uc-data/lake/{schema}/{entity}",
+            )
             return
         path = delta_path(table)
         if table.startswith("raw_"):

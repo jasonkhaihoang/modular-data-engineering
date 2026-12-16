@@ -38,6 +38,31 @@ def ensure_schema(base_url: str, schema: str, catalog: str = CATALOG) -> None:
     )
 
 
+_TYPE_NAMES = {
+    "StringType": ("string", "STRING"),
+    "LongType": ("long", "LONG"),
+    "IntegerType": ("int", "INT"),
+    "DoubleType": ("double", "DOUBLE"),
+    "FloatType": ("float", "FLOAT"),
+    "BooleanType": ("boolean", "BOOLEAN"),
+    "TimestampType": ("timestamp", "TIMESTAMP"),
+    "DateType": ("date", "DATE"),
+}
+
+
+def column_def(name: str, spark_type_name: str, position: int) -> dict:
+    text, type_name = _TYPE_NAMES.get(spark_type_name, ("string", "STRING"))
+    return {
+        "name": name,
+        "type_text": text,
+        "type_name": type_name,
+        "position": position,
+        "type_json": json.dumps(
+            {"name": name, "type": text, "nullable": True, "metadata": {}}
+        ),
+    }
+
+
 def ensure_table_exists(base_url: str, full_name: str) -> bool:
     try:
         _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}")
@@ -48,11 +73,54 @@ def ensure_table_exists(base_url: str, full_name: str) -> bool:
         raise
 
 
+def register_external(
+    base_url: str,
+    schema: str,
+    table: str,
+    columns: list[dict],
+    location: str,
+    catalog: str = CATALOG,
+) -> None:
+    full_name = f"{catalog}.{schema}.{table}"
+    if ensure_table_exists(base_url, full_name):
+        return
+    _req(
+        base_url,
+        "POST",
+        "/api/2.1/unity-catalog/tables",
+        {
+            "name": table,
+            "catalog_name": catalog,
+            "schema_name": schema,
+            "table_type": "EXTERNAL",
+            "data_source_format": "DELTA",
+            "storage_location": location,
+            "columns": columns,
+        },
+    )
+
+
 def list_tables(base_url: str, catalog: str = CATALOG, schema: str = "") -> list[str]:
-    path = f"/api/2.1/unity-catalog/tables?catalog_name={catalog}"
     if schema:
-        path += f"&schema_name={schema}"
-    return [t["name"] for t in _req(base_url, "GET", path).get("tables", [])]
+        paths = [f"/api/2.1/unity-catalog/tables?catalog_name={catalog}&schema_name={schema}"]
+    else:
+        schemas = [
+            s["name"]
+            for s in _req(
+                base_url, "GET", f"/api/2.1/unity-catalog/schemas?catalog_name={catalog}"
+            ).get("schemas", [])
+        ]
+        paths = [
+            f"/api/2.1/unity-catalog/tables?catalog_name={catalog}&schema_name={s}"
+            for s in schemas
+        ]
+    names = []
+    for path in paths:
+        names += [
+            f"{catalog}.{t['schema_name']}.{t['name']}"
+            for t in _req(base_url, "GET", path).get("tables", [])
+        ]
+    return names
 
 
 def uc_name(logical_table: str) -> str:
