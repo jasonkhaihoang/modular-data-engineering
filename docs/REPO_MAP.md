@@ -32,8 +32,8 @@ data/reference/        vendored CPPI csv
 | What are the rules? | `AGENTS.md` (pointers, 30 lines) |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
 | How does the system fit together? | `docs/design/master/architecture.md` (standing truth) |
-| How do we test? | `docs/design/master/testing.md` (4 altitudes, fixtures) |
-| How do we plan/land work? | `docs/workflow/plans.md` (build plan, tickets, slices) |
+| How do we test? | `docs/design/standard/testing.md` (4 altitudes, fixtures) |
+| How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | What should the system do? | `docs/functional/shipping-mart.md` (FR/AC) + `fake-world-harness.md` |
 
 ## Commands
