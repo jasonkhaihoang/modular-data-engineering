@@ -38,3 +38,6 @@ Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session 
 
 **Fake-world test**:
 A full `generate → bronze → silver → gold` run against `MemoryStore` with zero Delta files touched.
+
+**ETL**:
+Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.

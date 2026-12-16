@@ -3,3 +3,7 @@
 - Prefers AGENTS.md over CLAUDE.md as the canonical home for repo doctrine and agent instructions. Confidence: 0.8
 - Requires implementation plans for code implementation only as implementer's build plan (build order, worktrees, per-AC verification), with approval-relevant scaffolding/topology decisions in the ticket body/design doc rather than the plan. Confidence: 0.9
 - Keeps ephemeral implementation plans separate from canonical design docs (dedicated plans folder, not docs/design). Confidence: 0.85
+- Prefers bronze layer in medallion pipelines to be check-then-append (immutable batch history) rather than overwrite. Confidence: 0.85
+- Prefers persisting durable team-shareable learnings in AGENTS.md / shared repo docs rather than keeping them only in private taste files. Confidence: 0.9
+- Prefers framing functional core + imperative shell as simple ETL — extract (seam) + transform (core) + load (seam) wrapped in an imperative-shell orchestrator. Confidence: 0.85
+- Prefers MERGE/upsert over append-only-ever for gold tables, including snapshot-history gold, upserting on snapshot/natural key to handle late-arriving changes to current/prior snapshots. Confidence: 0.85
