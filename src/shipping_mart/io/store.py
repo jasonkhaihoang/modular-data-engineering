@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
@@ -43,51 +44,35 @@ class DeltaStore:
         return readers.read_delta(self._spark, path)
 
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
-        if self._catalog_url:
-            name = uc.uc_name(table)
-            _, schema, entity = name.split(".")
-            path = delta_path(table)
-            if table.startswith("raw_"):
-                writers.write_parquet(df, path, mode)
-                return
-            writers.write_delta(df, path, mode)
-            uc.ensure_catalog(self._catalog_url)
-            uc.ensure_schema(self._catalog_url, schema)
-            uc.register_external(
-                self._catalog_url,
-                schema,
-                entity,
-                columns=[
-                    uc.column_def(f.name, type(f.dataType).__name__, i)
-                    for i, f in enumerate(df.schema.fields)
-                ],
-                location=f"file:///opt/uc-data/lake/{schema}/{entity}",
-            )
-            return
         path = delta_path(table)
         if table.startswith("raw_"):
             writers.write_parquet(df, path, mode)
-        else:
-            writers.write_delta(df, path, mode)
+            return
+        writers.write_delta(df, path, mode)
+        if not self._catalog_url:
+            return
+        _, schema, entity = uc.uc_name(table).split(".")
+        uc.ensure_catalog(self._catalog_url)
+        uc.ensure_schema(self._catalog_url, schema)
+        uc.register_external(
+            self._catalog_url,
+            schema,
+            entity,
+            columns=[
+                uc.column_def(f.name, type(f.dataType).__name__, i)
+                for i, f in enumerate(df.schema.fields)
+            ],
+            location=path.resolve().as_uri(),
+        )
 
     def merge(self, table: str, df: DataFrame, keys: list[str]) -> None:
         from delta.tables import DeltaTable
 
-        if self._catalog_url:
-            name = uc.uc_name(table)
-            try:
-                target = DeltaTable.forName(self._spark, name)
-            except Exception:
-                self.write(table, df, mode="overwrite")
-                return
-        else:
-            import os
-
-            path = str(delta_path(table))
-            if not os.path.exists(os.path.join(path, "_delta_log")):
-                writers.write_delta(df, path, "overwrite")
-                return
-            target = DeltaTable.forPath(self._spark, path)
+        path = str(delta_path(table))
+        if not os.path.exists(os.path.join(path, "_delta_log")):
+            self.write(table, df, mode="overwrite")
+            return
+        target = DeltaTable.forPath(self._spark, path)
         (
             target.alias("t")
             .merge(df.alias("s"), _merge_condition(keys))

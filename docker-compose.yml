@@ -10,10 +10,19 @@ services:
     environment:
       UNITY_CATALOG_SERVER_ENV: dev
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/api/2.1/unity-catalog/catalogs || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:8080/api/2.1/unity-catalog/catalogs || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
+
+  trino:
+    image: trinodb/trino:484
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./trino/catalog:/etc/trino/catalog:ro
+      - ./trino/metastore:/var/trino/metastore
+      - ./data:/opt/uc-data:ro
 
   postgres:
     image: postgres:16

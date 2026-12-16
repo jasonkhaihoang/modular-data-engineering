@@ -115,11 +115,12 @@ src/shipping_mart/
   gold/            run_product.py (shared shell) + queries/{port_performance,voyage_economics,container_journeys}.sql
   contracts/       check.py (enforce_source + assert_product)
   quarantine.py    shared reject schema
-  io/              spark.py (UC catalog config), uc.py (UC client), paths.py, readers.py, writers.py, store.py (TableStore + UC-backed DeltaStore + MemoryStore)
+  io/              spark.py (UC catalog config), uc.py (UC client), trino.py (Trino HTTP client), paths.py, readers.py, writers.py, store.py (TableStore + UC-backed DeltaStore + MemoryStore)
   pipeline.py      orchestrate generate → bronze → silver → gold against a store
 contracts/         source_*.yaml (×2), gold_*.yaml (×3)
 tests/             unit/ (cores) + pipeline/test_fake_world.py (shells + e2e) + contract/ (schema validation)
 data/reference/    vendored CPPI csv
+trino/             catalog/unity.properties + metastore/ (local file metastore, gitignored)
 ```
 
 ## 5. I/O seams (the testability design)
@@ -190,6 +191,7 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 - I/O discipline is structural: cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
 - Suite wall-time (~25s on a laptop) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9.
 - Airflow DAG shape is asserted by `tests/unit/test_dag.py` (five ordered tasks mapped to pipeline callables). Defends AC-10; `run_verify` parity run defends AC-11.
+- Live catalog/query checks: `tests/unit/test_uc.py` (UC registration + three-part Spark reads) and `tests/unit/test_trino.py` (Trino counts match lake counts, gold bounds hold); both skip unless the Compose services are up and `make run` has produced gold. Defends AC-12, AC-13.
 
 ## 9. Decisions
 
@@ -213,4 +215,5 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 - **Silver WAP:** pre-merge batch audit on the staged batch, then ACID-atomic MERGE. Full clone/swap only for stateful tables (SCD2, cross-batch validation).
 - **Gold writes:** atomic rebuild or MERGE on natural keys (e.g. port × month) + post-build reconciliation tests. Even snapshot-history gold MERGEs: late-arriving data can still change the current/last month, so append-only ever is wrong — upsert on the snapshot key.
 - **Generator scales:** two presets — `tiny` (~100s rows, unit/smoke) and `small` (~10k events, demo). Same seeded code path, scale is a row-count multiplier.
+- **Query layer:** Trino Delta Lake connector on `localhost:8081`, catalog `unity`. OSS Unity Catalog exposes no Hive-metastore API, so Trino uses a local file metastore and `make trino-register` registers the gold Delta tables under `unity.gold.*` (same files UC registers). Keeps three-part names aligned without a second metastore service.
 - **Build scope:** slice-by-slice per §10 build order, one slice per PR.

@@ -23,10 +23,6 @@ def get_spark(app_name: str = "shipping-mart", catalog_url: str | None = None) -
     if catalog_url:
         builder = (
             builder.config(
-                "spark.sql.extensions",
-                "io.delta.sql.DeltaSparkSessionExtension,io.unitycatalog.spark.UCSingleCatalogExtension",
-            )
-            .config(
                 "spark.sql.catalog.unity",
                 "io.unitycatalog.spark.UCSingleCatalog",
             )
