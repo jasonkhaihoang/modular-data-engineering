@@ -26,6 +26,6 @@ def ingest(
     stamp = now or datetime.now(timezone.utc)
     bronze = valid.withColumn(INGEST_TS, F.lit(stamp)).withColumn(SOURCE_FILE, F.lit(name))
     quarantine = quarantine_frame(rejected, name, now=stamp)
-    store.write(f"bronze_{name}", bronze)
-    store.write(f"bronze_{name}_quarantine", quarantine)
+    store.write(f"bronze_{name}", bronze, mode="append")
+    store.write(f"bronze_{name}_quarantine", quarantine, mode="append")
     return bronze, quarantine
