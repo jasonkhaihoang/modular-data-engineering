@@ -1,56 +1,81 @@
-"""AC-12: UC-registered tables readable by three-part name. Needs UC server."""
+"""AC-12: UC-registered tables readable by three-part name (live, needs Compose)."""
 
 import os
+import subprocess
+import sys
+import urllib.request
 
 import pytest
 
+from shipping_mart.io import store as store_mod
 from shipping_mart.io import uc
 from shipping_mart.io.store import DeltaStore
 
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
+PROBE_TABLES = ("bronze_uc_probe", "silver_uc_probe", "gold_uc_probe")
 
 
 def _uc_up() -> bool:
-    import urllib.request
-
     try:
-        with urllib.request.urlopen(CATALOG_URL + "/api/2.1/unity-catalog/catalogs", timeout=5):
-            return True
+        urllib.request.urlopen(CATALOG_URL + "/api/2.1/unity-catalog/catalogs", timeout=5)
+        return True
     except Exception:
         return False
 
 
 @pytest.fixture(scope="module")
-def uc_store(spark):
+def uc_store(spark, tmp_path_factory):
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    # NOTE: uses the shared plain session deliberately. UC reads/writes go
-    # through REST + Delta files, never through a UC-configured Spark
-    # session, so no session cycling is needed and ordering is safe.
-    store = DeltaStore(spark, catalog_url=CATALOG_URL)
-    df = spark.createDataFrame(
-        [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
-        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
-    )
-    store.write("gold_port_performance", df)
-    vessels = spark.createDataFrame(
-        [("V1", "9111111", 5000)], ["vessel_id", "imo", "capacity_teu"])
-    store.write("bronze_vessels", vessels)
-    store.write("silver_vessels", vessels)
-    yield store
+    saved = dict(store_mod._LAYERS)
+    root = tmp_path_factory.mktemp("uc_lake")
+    store_mod._LAYERS = {layer: root / layer for layer in saved}
+    try:
+        for table in PROBE_TABLES:
+            uc.delete_table(CATALOG_URL, uc.uc_name(table))
+        store = DeltaStore(spark, catalog_url=CATALOG_URL)
+        df = spark.createDataFrame(
+            [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
+            ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+        )
+        for table in PROBE_TABLES:
+            store.write(table, df)
+        yield store
+    finally:
+        store_mod._LAYERS = saved
+        for table in PROBE_TABLES:
+            uc.delete_table(CATALOG_URL, uc.uc_name(table))
 
 
 def test_uc_tables_registered_with_managed_locations(uc_store):
     tables = uc.list_tables(CATALOG_URL)
-    assert "unity.gold.port_performance" in tables
-    assert "unity.bronze.vessels" in tables
-    assert "unity.silver.vessels" in tables
+    for table in PROBE_TABLES:
+        assert uc.uc_name(table) in tables
+    info = uc.get_table(CATALOG_URL, "unity.gold.uc_probe")
+    assert info["data_source_format"] == "DELTA"
+    assert info["storage_location"].startswith("file:///")
 
 
-def test_uc_three_part_read(uc_store):
-    df = uc_store.read("gold_port_performance")
-    assert df.count() == 1
-    assert "locode" in df.columns
+def test_uc_spark_reads_three_part_name(uc_store):
+    # The UC catalog is static Spark config, so read in a fresh JVM rather than
+    # disturbing the shared plain session used by the rest of the suite.
+    script = (
+        "import os\n"
+        "from shipping_mart.io.spark import get_spark\n"
+        "spark = get_spark('uc-three-part', catalog_url=os.environ['UNITY_CATALOG_URL'])\n"
+        "print('COUNT=' + str(spark.table('unity.gold.uc_probe').count()))\n"
+        "spark.stop()\n"
+    )
+    env = dict(os.environ, UNITY_CATALOG_URL=CATALOG_URL)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
+    counts = [line for line in result.stdout.splitlines() if line.startswith("COUNT=")]
+    assert counts and counts[-1] == "COUNT=1"
 
 
 def test_uc_column_defs_have_positions():

@@ -42,9 +42,9 @@ def test_memory_overwrite_and_append(spark, memory):
 
 
 def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
-    import shipping_mart.io.paths as paths
+    from shipping_mart.io import store as store_mod
 
-    monkeypatch.setattr(paths, "BRONZE", tmp_path / "bronze")
+    monkeypatch.setitem(store_mod._LAYERS, "bronze", tmp_path / "bronze")
     store = DeltaStore(spark)
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("bronze_vessels", df)
@@ -70,9 +70,9 @@ def test_memory_merge_rejects_dup_keys(spark, memory):
 
 
 def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
-    import shipping_mart.io.paths as paths
+    from shipping_mart.io import store as store_mod
 
-    monkeypatch.setattr(paths, "SILVER", tmp_path / "silver")
+    monkeypatch.setitem(store_mod._LAYERS, "silver", tmp_path / "silver")
     store = DeltaStore(spark)
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])

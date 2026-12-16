@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from datetime import datetime
 
 from pyspark.sql import DataFrame
@@ -97,9 +98,11 @@ def run_fake(
         store.drop_namespace()
 
 
-def run_real(seed: int = 7, scale: str = "tiny") -> None:
-    spark = get_spark("shipping-mart-pipeline")
-    store = DeltaStore(spark)
+def run_real(
+    seed: int = 7, scale: str = "tiny", catalog_url: str | None = None
+) -> None:
+    spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url)
+    store = DeltaStore(spark, catalog_url=catalog_url)
     entities = ["vessels", "voyages", "container_events", "cppi"]
     seed_store(spark, store, seed, scale)
     run_bronze(store, entities)
@@ -112,8 +115,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="shipping-mart")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
+    parser.add_argument(
+        "--catalog-url", default=os.environ.get("UNITY_CATALOG_URL")
+    )
     args = parser.parse_args(argv)
-    run_real(args.seed, args.scale)
+    run_real(args.seed, args.scale, args.catalog_url)
 
 
 if __name__ == "__main__":

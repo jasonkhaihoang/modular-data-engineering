@@ -73,6 +73,10 @@ def ensure_table_exists(base_url: str, full_name: str) -> bool:
         raise
 
 
+def get_table(base_url: str, full_name: str) -> dict:
+    return _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}")
+
+
 def register_external(
     base_url: str,
     schema: str,
@@ -126,3 +130,15 @@ def list_tables(base_url: str, catalog: str = CATALOG, schema: str = "") -> list
 def uc_name(logical_table: str) -> str:
     layer, _, entity = logical_table.partition("_")
     return f"{CATALOG}.{layer}.{entity}"
+
+
+def delete_table(base_url: str, full_name: str) -> None:
+    request = urllib.request.Request(
+        base_url.rstrip("/") + f"/api/2.1/unity-catalog/tables/{full_name}",
+        method="DELETE",
+    )
+    try:
+        urllib.request.urlopen(request, timeout=30).read()
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise

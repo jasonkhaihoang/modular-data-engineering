@@ -25,6 +25,8 @@ on-time % ∈ [0,100], TEU > 0), determinism under fixed seed, AC traceability.
 - Session `spark` in `tests/conftest.py` (real local Spark, `get_spark`).
 - Function-scoped `mem_store` per test file (fresh namespace, auto-dropped).
   Shared-fixture migration is pending — see plan.
+- Live catalog/query tests (`test_uc.py`, `test_trino.py`) skip unless Unity
+  Catalog (`8082`) / Trino (`8081`) are up and `make run` has produced gold.
 
 ## Conventions
 

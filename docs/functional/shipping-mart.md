@@ -105,6 +105,7 @@ erDiagram
 - **FR-7 Pipeline:** one command (`make run` / `python -m shipping_mart.pipeline`) runs generate → bronze → silver → gold end to end locally.
 - **FR-8 I/O seams:** transforms are pure `DataFrame → DataFrame` (or `dict[str, DataFrame] → DataFrame` for gold). No transform reads files, env vars, or singletons — I/O lives only in `io/` and `pipeline.py`.
 - **FR-9 Orchestration (Airflow):** one DAG (`shipping_mart`) with one task per stage (generate → bronze → silver → gold → verify). Each task invokes the corresponding `pipeline.py` stage callable against `DeltaStore` with local in-process Spark. Airflow handles scheduling and retries; it never executes Spark itself. Local deploy via Docker Compose (scheduler + webserver + metadata DB), repo `src/` mounted so DAGs import `shipping_mart` directly.
+- **FR-10 Shared catalog + query layer:** Unity Catalog OSS holds every bronze/silver/gold table as `unity.<layer>.<entity>`; Trino (Delta Lake connector on `localhost:8081`) serves the gold Delta tables under the same `unity.gold.*` names for SQL and DBeaver.
 
 ## 8. Non-functional
 
@@ -123,3 +124,5 @@ Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Full suite < 5 
 - **AC-9 Suite budget:** full suite runs < 5 min on a laptop; deterministic under fixed seeds.
 - **AC-10 Airflow DAG green:** `docker compose up` + triggered DAG run completes generate → bronze → silver → gold → verify with all tasks successful.
 - **AC-11 DAG parity:** gold tables produced by the DAG run match `make run` output (same seed, same row counts, same sanity bounds).
+- **AC-12 UC catalog:** `make run` registers all bronze/silver/gold tables in Unity Catalog as `unity.bronze|silver|gold.*` with file locations; Spark reads every table back by three-part name.
+- **AC-13 Trino query path:** `SELECT count(*) FROM unity.gold.port_performance` via Trino matches the `make run` gold row count; spot-checks return sane bounds (dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0).

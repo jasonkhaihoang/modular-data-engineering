@@ -13,12 +13,13 @@ src/shipping_mart/     pipeline code (ETL: transforms + TableStore seam + shells
   gold/runner.py       shared shell: views → spark.sql → assert_product → MERGE on keys
   gold/queries/*.sql   the real gold logic (3 products), reviewable as SQL
   contracts/           check.py (enforce/assert/audit gates) + specs/*.yaml (ODCS)
-  io/                  TableStore seam: DeltaStore (real) + MemoryStore (fake)
+  io/                  TableStore seam: DeltaStore (real) + MemoryStore (fake); uc.py UC client; trino.py Trino HTTP client
   pipeline.py          orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_fake/run_real
   quarantine.py        shared reject schema (reason_code, rejected_at, source_table)
+trino/                 catalog/unity.properties (Delta Lake connector, file metastore) + gitignored metastore/
 dags/shipping_mart.py  Airflow DAG: generate → bronze → silver → gold → verify
 tests/
-  unit/                thin-interface + imperative-shell tests (MemoryStore)
+  unit/                thin-interface + imperative-shell tests (MemoryStore) + live UC/Trino checks
   contract/            ODCS YAML validity
   pipeline/            fake-world e2e (run_fake) + determinism
 data/lake/             Delta lake (raw/bronze/silver/gold) — written by make run only
@@ -39,8 +40,19 @@ data/reference/        vendored CPPI csv
 ## Commands
 
 - `.venv/bin/python -m pytest tests/` — full suite (needs `JAVA_HOME` → Java 17)
-- `.venv/bin/python -m shipping_mart.pipeline --scale tiny` — real run (`make run`)
-- `make run` / `make test` / `make clean` — same via Makefile
+- `make run` — real run (`python -m shipping_mart.pipeline --scale tiny`); registers UC tables at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip)
+- `make test` / `make clean` — suite / cleanup
+- `make trino-register` — after `make run` + `docker compose up -d trino`, registers `unity.gold.*` in Trino
+
+## Query with Trino / DBeaver
+
+- Trino HTTP: `http://localhost:8081` (catalog `unity`, schema `gold`).
+- `docker compose up -d unitycatalog trino`, `make run`, `make trino-register`, then:
+  `SELECT count(*) FROM unity.gold.port_performance;`
+- DBeaver: new **Trino** connection, driver `io.trino:trino-jdbc`, URL
+  `jdbc:trino://localhost:8081/unity/gold`, user `shipping-mart`, password empty.
+  Three-part names: `unity.gold.port_performance`, `unity.gold.voyage_economics`,
+  `unity.gold.container_journeys`.
 
 ## Environment
 
