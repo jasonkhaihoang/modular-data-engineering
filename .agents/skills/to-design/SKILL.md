@@ -69,9 +69,9 @@ applies it to a spec and writes the doc down.
    - *Seams*: the store/seam interface, what each adapter is, what varies.
    - *Contract placement*: which contract gates which stage, format-only vs
      runtime enforcement.
-   - *Testing strategy*: the three altitudes per `AGENTS.md` testing doctrine
-     (thin interface, imperative shell, invariants — never inner pure functions
-     directly) plus what each asserts.
+   - *Testing strategy*: the four altitudes per `AGENTS.md` testing doctrine
+     (thin interface, imperative shell, fake-world e2e, real smoke e2e —
+     never inner pure functions directly) plus what each asserts.
    - *Decisions*: choice + why, one row per locked decision.
    - *Build order*: slice sequence with the harness spec linked.
    
