@@ -1,11 +1,11 @@
-"""AC-10, TC-22, TC-23: the shipping_mart DAG exists with the five ordered stage tasks."""
+"""AC-10, TC-22, TC-23: the shipping DAG exists with the five ordered stage tasks."""
 
 import ast
 from pathlib import Path
 
 
 def _dag_source():
-    return (Path(__file__).parent.parent.parent / "dags" / "shipping_mart.py").read_text()
+    return (Path(__file__).parent.parent.parent / "dags" / "shipping.py").read_text()
 
 
 def test_dag_defines_five_ordered_tasks():
@@ -24,6 +24,6 @@ def test_dag_tasks_map_to_pipeline_callables():
     tree = ast.parse(_dag_source())
     imported = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "shipping_mart.pipeline":
+        if isinstance(node, ast.ImportFrom) and node.module == "shipping.pipeline":
             imported.update(a.asname or a.name for a in node.names)
     assert {"run_bronze", "run_silver", "run_gold", "run_verify", "seed_store"} <= imported

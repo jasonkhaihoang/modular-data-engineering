@@ -6,14 +6,14 @@ from datetime import datetime
 
 from pyspark.sql import DataFrame
 
-from shipping_mart.bronze.ingest import ingest
-from shipping_mart.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
-from shipping_mart.generate.generator import generate_all
-from shipping_mart.gold.runner import QUERIES, run_product
-from shipping_mart.io.spark import get_spark
-from shipping_mart.io.store import DeltaStore, MemoryStore, TableStore
-from shipping_mart.silver.clean import clean_events, clean_vessels, clean_voyages
-from shipping_mart.silver.stage import clean_stage
+from shipping.bronze.ingest import ingest
+from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
+from shipping.generate.generator import generate_all
+from shipping.gold.runner import QUERIES, run_product
+from data_platform.io.spark import get_spark
+from data_platform.io.store import DeltaStore, MemoryStore, TableStore
+from shipping.silver.clean import clean_events, clean_vessels, clean_voyages
+from shipping.silver.stage import clean_stage
 
 ENTITY_CONTRACTS = {
     "vessels": "source_container_events",
@@ -99,10 +99,12 @@ def run_fake(
 
 
 def run_real(
-    seed: int = 7, scale: str = "tiny", catalog_url: str | None = None
+    seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
 ) -> None:
-    spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url)
-    store = DeltaStore(spark, catalog_url=catalog_url)
+    env = env or os.environ.get("ENV", "dev")
+    catalog = f"shipping_{env}"
+    spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
+    store = DeltaStore(spark, domain="shipping", env=env, catalog_url=catalog_url)
     entities = ["vessels", "voyages", "container_events", "cppi"]
     seed_store(spark, store, seed, scale)
     run_bronze(store, entities)
@@ -118,8 +120,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--catalog-url", default=os.environ.get("UNITY_CATALOG_URL")
     )
+    parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
     args = parser.parse_args(argv)
-    run_real(args.seed, args.scale, args.catalog_url)
+    run_real(args.seed, args.scale, args.catalog_url, args.env)
 
 
 if __name__ == "__main__":

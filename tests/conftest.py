@@ -1,7 +1,7 @@
 import pytest
 from pyspark.sql import SparkSession
 
-from shipping_mart.io.spark import get_spark
+from data_platform.io.spark import get_spark
 
 
 @pytest.fixture(scope="session")

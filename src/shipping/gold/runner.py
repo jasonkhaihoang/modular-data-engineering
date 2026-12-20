@@ -5,8 +5,8 @@ from typing import Any
 
 from pyspark.sql import DataFrame, SparkSession
 
-from shipping_mart.contracts.check import assert_product
-from shipping_mart.io.store import TableStore
+from shipping.contracts.check import assert_product
+from data_platform.io.store import TableStore
 
 QUERIES = ("port_performance", "voyage_economics", "container_journeys")
 
@@ -18,7 +18,7 @@ GOLD_KEYS = {
 
 
 def _load_sql(name: str) -> str:
-    return (resources.files("shipping_mart.gold.queries") / f"{name}.sql").read_text()
+    return (resources.files("shipping.gold.queries") / f"{name}.sql").read_text()
 
 
 def _assert_product(df: DataFrame, name: str) -> None:

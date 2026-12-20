@@ -1,7 +1,7 @@
 """AC-11, TC-24, TC-25: run_verify reports row counts and sanity booleans over gold tables."""
 
-from shipping_mart.io import MemoryStore
-from shipping_mart.pipeline import run_fake, run_verify
+from data_platform.io import MemoryStore
+from shipping.pipeline import run_fake, run_verify
 
 
 def test_run_verify_all_ok(spark):

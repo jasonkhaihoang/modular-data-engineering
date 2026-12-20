@@ -3,10 +3,10 @@
 import pytest
 from chispa import assert_df_equality
 
-from shipping_mart.generate import LOCODE_SET
-from shipping_mart.io import MemoryStore
-from shipping_mart.silver.clean import clean_events, clean_vessels, clean_voyages
-from shipping_mart.silver.stage import clean_stage
+from shipping.generate import LOCODE_SET
+from data_platform.io import MemoryStore
+from shipping.silver.clean import clean_events, clean_vessels, clean_voyages
+from shipping.silver.stage import clean_stage
 
 LOCODES = sorted(LOCODE_SET)
 

@@ -9,7 +9,11 @@ from pyspark.sql import SparkSession
 UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_2.12:0.2.1"
 
 
-def get_spark(app_name: str = "shipping-mart", catalog_url: str | None = None) -> SparkSession:
+def get_spark(
+    app_name: str = "shipping-mart",
+    catalog_url: str | None = None,
+    catalog: str = "shipping_dev",
+) -> SparkSession:
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     builder = (
         SparkSession.builder.appName(app_name)
@@ -23,11 +27,11 @@ def get_spark(app_name: str = "shipping-mart", catalog_url: str | None = None) -
     if catalog_url:
         builder = (
             builder.config(
-                "spark.sql.catalog.unity",
+                f"spark.sql.catalog.{catalog}",
                 "io.unitycatalog.spark.UCSingleCatalog",
             )
-            .config("spark.sql.catalog.unity.uri", catalog_url)
-            .config("spark.sql.defaultCatalog", "unity")
+            .config(f"spark.sql.catalog.{catalog}.uri", catalog_url)
+            .config("spark.sql.defaultCatalog", catalog)
         )
         return configure_spark_with_delta_pip(
             builder, extra_packages=[UC_SPARK_PACKAGE]

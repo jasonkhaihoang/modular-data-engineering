@@ -5,9 +5,9 @@ from typing import Callable
 
 from pyspark.sql import DataFrame
 
-from shipping_mart.contracts.check import SILVER_KEYS, audit_silver
-from shipping_mart.io.store import TableStore
-from shipping_mart.quarantine import quarantine_frame
+from shipping.contracts.check import SILVER_KEYS, audit_silver
+from data_platform.io.store import TableStore
+from data_platform.quarantine import quarantine_frame
 
 
 def clean_stage(

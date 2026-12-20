@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from shipping_mart.generate.cli import main
-from shipping_mart.io import MemoryStore
-from shipping_mart.pipeline import seed_store
+from shipping.generate.cli import main
+from data_platform.io import MemoryStore
+from shipping.pipeline import seed_store
 
 
 @pytest.fixture()

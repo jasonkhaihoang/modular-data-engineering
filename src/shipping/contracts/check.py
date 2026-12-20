@@ -6,7 +6,7 @@ import yaml
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from shipping_mart.generate import LOCODE_SET
+from shipping.generate import LOCODE_SET
 
 
 class ContractBreach(Exception):
@@ -14,7 +14,7 @@ class ContractBreach(Exception):
 
 
 def load_contract(name: str) -> dict:
-    text = (resources.files("shipping_mart.contracts.specs") / f"{name}.yaml").read_text()
+    text = (resources.files("shipping.contracts.specs") / f"{name}.yaml").read_text()
     return yaml.safe_load(text)
 
 

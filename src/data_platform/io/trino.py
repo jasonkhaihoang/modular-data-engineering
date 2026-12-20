@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import time
 import urllib.request
 
 DEFAULT_URL = "http://localhost:8081"
-GOLD_TABLES = ("port_performance", "voyage_economics", "container_journeys")
-LOCATION_ROOT = "file:///opt/uc-data/lake/gold"
+DEFAULT_DOMAIN = "shipping"
+DEFAULT_TABLES = ("port_performance", "voyage_economics", "container_journeys")
 
 
 def _url(url: str | None) -> str:
@@ -35,14 +36,23 @@ def query(sql: str, url: str | None = None) -> list[list[object]]:
         payload = json.loads(urllib.request.urlopen(next_uri, timeout=30).read())
 
 
-def register_gold_tables(url: str | None = None) -> None:
-    query("CREATE SCHEMA IF NOT EXISTS unity.gold", url)
-    for table in GOLD_TABLES:
+def register_gold_tables(
+    domain: str = DEFAULT_DOMAIN,
+    tables: tuple[str, ...] = DEFAULT_TABLES,
+    env: str | None = None,
+    url: str | None = None,
+    catalog: str | None = None,
+) -> None:
+    env = env or os.environ.get("ENV", "dev")
+    catalog = catalog or f"{domain}_{env}"
+    query(f"CREATE SCHEMA IF NOT EXISTS {catalog}.gold", url)
+    root = f"file:///opt/uc-data/lake/{domain}/gold"
+    for table in tables:
         try:
             query(
-                "CALL unity.system.register_table("
+                f"CALL {catalog}.system.register_table("
                 f"schema_name => 'gold', table_name => '{table}', "
-                f"table_location => '{LOCATION_ROOT}/{table}')",
+                f"table_location => '{root}/{table}')",
                 url,
             )
         except RuntimeError as exc:
@@ -51,4 +61,13 @@ def register_gold_tables(url: str | None = None) -> None:
 
 
 if __name__ == "__main__":
-    register_gold_tables()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--domain", default=os.environ.get("DOMAIN", DEFAULT_DOMAIN))
+    parser.add_argument("--tables", default=",".join(DEFAULT_TABLES))
+    parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
+    args = parser.parse_args()
+    register_gold_tables(
+        domain=args.domain,
+        tables=tuple(t for t in args.tables.split(",") if t),
+        env=args.env,
+    )

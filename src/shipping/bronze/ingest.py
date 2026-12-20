@@ -6,9 +6,9 @@ from typing import Callable
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from shipping_mart.contracts.check import enforce_source
-from shipping_mart.io.store import TableStore
-from shipping_mart.quarantine import quarantine_frame
+from shipping.contracts.check import enforce_source
+from data_platform.io.store import TableStore
+from data_platform.quarantine import quarantine_frame
 
 SOURCE_FILE = "_source_file"
 INGEST_TS = "_ingest_ts"

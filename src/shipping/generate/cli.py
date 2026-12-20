@@ -4,17 +4,17 @@ import argparse
 import json
 from pathlib import Path
 
-from shipping_mart.generate import CPPI_COLUMNS, EVENT_COLUMNS, VESSEL_COLUMNS, VOYAGE_COLUMNS
-from shipping_mart.generate.generator import generate_all
-from shipping_mart.io import paths, writers
-from shipping_mart.io.spark import get_spark
+from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, VESSEL_COLUMNS, VOYAGE_COLUMNS
+from shipping.generate.generator import generate_all
+from data_platform.io import paths, writers
+from data_platform.io.spark import get_spark
 
 
 def main(argv: list[str] | None = None) -> dict[str, int]:
     parser = argparse.ArgumentParser(prog="generate")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
-    parser.add_argument("--raw-dir", type=Path, default=paths.RAW)
+    parser.add_argument("--raw-dir", type=Path, default=paths.LAKE_ROOT / "shipping" / "raw")
     args = parser.parse_args(argv)
 
     data = generate_all(args.seed, args.scale)

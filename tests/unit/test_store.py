@@ -3,7 +3,7 @@
 import pytest
 from chispa import assert_df_equality
 
-from shipping_mart.io import DeltaStore, MemoryStore
+from data_platform.io import DeltaStore, MemoryStore
 
 
 @pytest.fixture()
@@ -42,9 +42,9 @@ def test_memory_overwrite_and_append(spark, memory):
 
 
 def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
-    from shipping_mart.io import store as store_mod
+    from data_platform.io import paths
 
-    monkeypatch.setitem(store_mod._LAYERS, "bronze", tmp_path / "bronze")
+    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
     store = DeltaStore(spark)
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("bronze_vessels", df)
@@ -70,9 +70,9 @@ def test_memory_merge_rejects_dup_keys(spark, memory):
 
 
 def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
-    from shipping_mart.io import store as store_mod
+    from data_platform.io import paths
 
-    monkeypatch.setitem(store_mod._LAYERS, "silver", tmp_path / "silver")
+    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
     store = DeltaStore(spark)
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])

@@ -5,25 +5,18 @@ from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
 
-from shipping_mart.io import paths, readers, uc, writers
+from data_platform.io import paths, readers, uc, writers
 
 
 def _merge_condition(keys: list[str]) -> str:
     return " AND ".join(f"t.{k} = s.{k}" for k in keys)
 
-_LAYERS = {
-    "raw": paths.RAW,
-    "bronze": paths.BRONZE,
-    "silver": paths.SILVER,
-    "gold": paths.GOLD,
-}
 
-
-def delta_path(table: str):
+def delta_path(table: str, domain: str = "shipping"):
     layer, sep, entity = table.partition("_")
-    if not sep or layer not in _LAYERS or not entity:
+    if not sep or layer not in paths.LAYERS or not entity:
         raise ValueError(f"unknown logical table: {table!r}")
-    return _LAYERS[layer] / entity
+    return paths.lake_path(domain, layer, entity)
 
 
 class TableStore(Protocol):
@@ -33,42 +26,56 @@ class TableStore(Protocol):
 
 
 class DeltaStore:
-    def __init__(self, spark: SparkSession, catalog_url: str | None = None):
+    def __init__(
+        self,
+        spark: SparkSession,
+        domain: str = "shipping",
+        env: str = "dev",
+        catalog_url: str | None = None,
+        catalog: str | None = None,
+    ):
         self._spark = spark
+        self._domain = domain
+        self._env = env
+        self._catalog = uc.catalog_name(domain, env, catalog)
         self._catalog_url = catalog_url
 
+    def _path(self, table: str):
+        return delta_path(table, self._domain)
+
     def read(self, table: str) -> DataFrame:
-        path = delta_path(table)
+        path = self._path(table)
         if table.startswith("raw_"):
             return readers.read_parquet(self._spark, path)
         return readers.read_delta(self._spark, path)
 
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
-        path = delta_path(table)
+        path = self._path(table)
         if table.startswith("raw_"):
             writers.write_parquet(df, path, mode)
             return
         writers.write_delta(df, path, mode)
         if not self._catalog_url:
             return
-        _, schema, entity = uc.uc_name(table).split(".")
-        uc.ensure_catalog(self._catalog_url)
-        uc.ensure_schema(self._catalog_url, schema)
+        layer, _, entity = table.partition("_")
+        uc.ensure_catalog(self._catalog_url, self._catalog)
+        uc.ensure_schema(self._catalog_url, layer, catalog=self._catalog)
         uc.register_external(
             self._catalog_url,
-            schema,
+            layer,
             entity,
             columns=[
                 uc.column_def(f.name, type(f.dataType).__name__, i)
                 for i, f in enumerate(df.schema.fields)
             ],
             location=path.resolve().as_uri(),
+            catalog=self._catalog,
         )
 
     def merge(self, table: str, df: DataFrame, keys: list[str]) -> None:
         from delta.tables import DeltaTable
 
-        path = str(delta_path(table))
+        path = str(self._path(table))
         if not os.path.exists(os.path.join(path, "_delta_log")):
             self.write(table, df, mode="overwrite")
             return

@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from shipping_mart.pipeline import run_fake
+from shipping.pipeline import run_fake
 
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 

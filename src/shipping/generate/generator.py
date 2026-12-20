@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from datetime import datetime, timedelta
 
-from shipping_mart.generate import (
+from shipping.generate import (
     CPPI_YEARS,
     EVENT_TYPES,
     PORTS,
@@ -130,7 +130,7 @@ def inject_faults(
 
 
 def generate_all(seed: int, scale: str) -> dict[str, list[dict]]:
-    from shipping_mart.generate import SCALES
+    from shipping.generate import SCALES
 
     cfg = SCALES[scale]
     rng = random.Random(seed)

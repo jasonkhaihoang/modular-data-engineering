@@ -3,8 +3,8 @@
 import pytest
 from chispa import assert_df_equality
 
-from shipping_mart.bronze.ingest import ingest
-from shipping_mart.io import MemoryStore
+from shipping.bronze.ingest import ingest
+from data_platform.io import MemoryStore
 
 
 @pytest.fixture()

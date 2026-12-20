@@ -7,9 +7,9 @@ import urllib.request
 
 import pytest
 
-from shipping_mart.io import store as store_mod
-from shipping_mart.io import uc
-from shipping_mart.io.store import DeltaStore
+from data_platform.io import paths
+from data_platform.io import uc
+from data_platform.io.store import DeltaStore
 
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 PROBE_TABLES = ("bronze_uc_probe", "silver_uc_probe", "gold_uc_probe")
@@ -27,13 +27,12 @@ def _uc_up() -> bool:
 def uc_store(spark, tmp_path_factory):
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    saved = dict(store_mod._LAYERS)
-    root = tmp_path_factory.mktemp("uc_lake")
-    store_mod._LAYERS = {layer: root / layer for layer in saved}
+    saved_root = paths.LAKE_ROOT
+    paths.LAKE_ROOT = tmp_path_factory.mktemp("uc_lake")
     try:
         for table in PROBE_TABLES:
             uc.delete_table(CATALOG_URL, uc.uc_name(table))
-        store = DeltaStore(spark, catalog_url=CATALOG_URL)
+        store = DeltaStore(spark, domain="shipping", env="dev", catalog_url=CATALOG_URL)
         df = spark.createDataFrame(
             [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
             ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
@@ -42,7 +41,7 @@ def uc_store(spark, tmp_path_factory):
             store.write(table, df)
         yield store
     finally:
-        store_mod._LAYERS = saved
+        paths.LAKE_ROOT = saved_root
         for table in PROBE_TABLES:
             uc.delete_table(CATALOG_URL, uc.uc_name(table))
 
@@ -51,7 +50,7 @@ def test_uc_tables_registered_with_managed_locations(uc_store):
     tables = uc.list_tables(CATALOG_URL)
     for table in PROBE_TABLES:
         assert uc.uc_name(table) in tables
-    info = uc.get_table(CATALOG_URL, "unity.gold.uc_probe")
+    info = uc.get_table(CATALOG_URL, "shipping_dev.gold.uc_probe")
     assert info["data_source_format"] == "DELTA"
     assert info["storage_location"].startswith("file:///")
 
@@ -61,9 +60,9 @@ def test_uc_spark_reads_three_part_name(uc_store):
     # disturbing the shared plain session used by the rest of the suite.
     script = (
         "import os\n"
-        "from shipping_mart.io.spark import get_spark\n"
+        "from data_platform.io.spark import get_spark\n"
         "spark = get_spark('uc-three-part', catalog_url=os.environ['UNITY_CATALOG_URL'])\n"
-        "print('COUNT=' + str(spark.table('unity.gold.uc_probe').count()))\n"
+        "print('COUNT=' + str(spark.table('shipping_dev.gold.uc_probe').count()))\n"
         "spark.stop()\n"
     )
     env = dict(os.environ, UNITY_CATALOG_URL=CATALOG_URL)
@@ -90,6 +89,6 @@ def test_uc_column_defs_have_positions():
 
 
 def test_uc_name_mapping():
-    assert uc.uc_name("bronze_vessels") == "unity.bronze.vessels"
-    assert uc.uc_name("silver_container_events") == "unity.silver.container_events"
-    assert uc.uc_name("gold_port_performance") == "unity.gold.port_performance"
+    assert uc.uc_name("bronze_vessels") == "shipping_dev.bronze.vessels"
+    assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
+    assert uc.uc_name("gold_port_performance") == "shipping_dev.gold.port_performance"
