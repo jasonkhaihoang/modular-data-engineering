@@ -1,4 +1,4 @@
-"""AC-1, AC-2: bronze ingest shell via MemoryStore; quarantine reason codes."""
+"""AC-1, AC-2, TC-8, TC-9, TC-10, TC-11, TC-19, TC-32: bronze ingest shell via MemoryStore; quarantine reason codes."""
 
 import pytest
 from chispa import assert_df_equality

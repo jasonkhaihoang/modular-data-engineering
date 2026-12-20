@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** draft · complements [`docs/functional/shipping-mart.md`](../functional/shipping-mart.md) + [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md)
+**Status:** draft · complements [`docs/functional/domains/shipping.md`](../functional/domains/shipping.md) + [`docs/functional/platform/`](../functional/platform/) specs
 
 ## 1. Principles
 
@@ -184,14 +184,15 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 ## 8. Testing strategy
 
-- `tests/unit/bronze|silver|gold/test_<transform>.py` — pure cores on tiny hand-built frames; chispa row equality + quarantine reason assertions. Defends AC-1, AC-2.
-- `tests/pipeline/test_fake_world.py` — one test per shared shell (`ingest`, `clean_stage`, `run_product`) asserting routing (tables, counts) via `MemoryStore`, plus one `run_fake(seed)` e2e asserting wiring + gold invariants. Zero Delta files touched. Defends AC-5, AC-6, AC-7.
+- `tests/unit/test_bronze.py`, `test_silver.py`, `test_gold.py` — pure cores + shared shells on tiny frames / `MemoryStore`; chispa row equality + quarantine reason assertions. Defends AC-1, AC-2, AC-14.
+- `tests/pipeline/test_fake_world.py` — `run_fake(seed)` e2e asserting wiring, schemas, gold invariants, determinism; zero Delta files touched. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17.
 - `tests/contract/` — every `contracts/*.yaml` parses and validates against the official ODCS JSON schema. Defends AC-3.
 - `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables. Defends AC-4, AC-5, AC-6.
 - I/O discipline is structural: cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
-- Suite wall-time (~25s on a laptop) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9.
+- Suite wall-time (< 5 min budget) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9, AC-16, AC-17.
 - Airflow DAG shape is asserted by `tests/unit/test_dag.py` (five ordered tasks mapped to pipeline callables). Defends AC-10; `run_verify` parity run defends AC-11.
 - Live catalog/query checks: `tests/unit/test_uc.py` (UC registration + three-part Spark reads) and `tests/unit/test_trino.py` (Trino counts match lake counts, gold bounds hold); both skip unless the Compose services are up and `make run` has produced gold. Defends AC-12, AC-13.
+- Traceability: `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and a `## Test cases` section per functional spec.
 
 ## 9. Decisions
 
@@ -205,7 +206,7 @@ CI checks only that each YAML is well-formed against the ODCS JSON schema (forma
 
 ## 10. Build order
 
-1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check → 9. UC service + UC-backed store + Trino + DBeaver path. Full fake-world harness spec: [`docs/functional/fake-world-harness.md`](../functional/fake-world-harness.md).
+1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check → 9. UC service + UC-backed store + Trino + DBeaver path. Full fake-world harness spec: [`docs/functional/platform/fake-world-harness.md`](../functional/platform/fake-world-harness.md).
 
 ## 11. Locked decisions
 

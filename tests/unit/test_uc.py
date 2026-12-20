@@ -1,4 +1,4 @@
-"""AC-12: UC-registered tables readable by three-part name (live, needs Compose)."""
+"""AC-12, TC-26, TC-27, TC-28: UC-registered tables readable by three-part name (live, needs Compose)."""
 
 import os
 import subprocess

@@ -1,4 +1,4 @@
-"""AC-4, AC-5, AC-6, AC-7, AC-9: full fake-world e2e; wiring, invariants, determinism."""
+"""AC-4, AC-5, AC-6, AC-7, AC-9, AC-15, AC-16, AC-17, TC-21, TC-33, TC-34, TC-35, TC-36: full fake-world e2e; wiring, invariants, determinism."""
 
 from datetime import datetime, timezone
 

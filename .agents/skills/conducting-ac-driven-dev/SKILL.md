@@ -125,12 +125,14 @@ original. The traceability invariant scans canonical docs only.
 
 ## The enforcement engine
 
-`tests/unit/test_ac_traceability.py` runs in the pytest gate. For every AC-N in
-any `docs/functional/**` spec it asserts: (1) the AC-N appears in a canonical
-design doc, and (2) the AC-N appears in at least one test name or docstring.
+`tests/unit/test_traceability.py` runs in the pytest gate. For every AC-N and
+TC-N in any `docs/functional/**` spec it asserts: (1) the AC-N appears in a
+canonical design doc, (2) the AC-N appears in at least one test name or
+docstring, (3) the AC-N has at least one normative TC-N, (4) every TC-N is cited
+by a test, and (5) every functional spec has a `## Test cases` section.
 **Presence, not completeness** — one citation passes, so keep AC-defending
-tests in one authoritative place per spec. Specs with no AC-N impose no
-constraint. The issue link (AC-N → tracker) is procedural: rung 3 lists IDs in
+tests in one authoritative place per spec. Specs with no AC-N or TC-N impose no
+ID constraint. The issue link (AC-N → tracker) is procedural: rung 3 lists IDs in
 issue bodies, rung 7 carries them in the PR. Eval-case citations in
 `skills/**/evals/` are not yet scanned — hold those procedurally at rung 5.
 

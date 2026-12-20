@@ -1,4 +1,4 @@
-"""AC-1, AC-2, AC-5, AC-6: gold run_product shell; sane spot-checks on products."""
+"""AC-1, AC-2, AC-5, AC-6, TC-6, TC-14, TC-19, TC-32: gold run_product shell; sane spot-checks on products."""
 
 import pytest
 from chispa import assert_df_equality
