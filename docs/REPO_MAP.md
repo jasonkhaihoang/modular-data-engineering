@@ -28,7 +28,7 @@ docs/functional/
   domains/             shipping.md, finance.md (domain FR/AC/TC)
   platform/            ingestion.md, transformation.md, orchestration.md, serving.md, fake-world-harness.md
 docs/design/
-  master/architecture.md   platform practice (system-level master, final-state target)
+  master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
 docs/adr/                architecture decision records (0001 catalog = domain × env … 0006 MinIO)
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
@@ -40,7 +40,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 |---|---|
 | What are the rules? | `AGENTS.md` (pointers, 30 lines) |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
-| How does the system fit together? | `docs/design/master/architecture.md` (platform practice, final-state target) + `docs/design/domains/` (shipping, finance) |
+| How does the system fit together? | `docs/design/master/architecture.md` (platform practice, living architecture) + `docs/design/domains/` (shipping, finance) |
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |
 | Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0006 MinIO) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |

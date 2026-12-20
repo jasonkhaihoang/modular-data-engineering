@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · system-level platform design (final-state target, M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0006](../../adr/0006-minio-object-storage.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0006](../../adr/0006-minio-object-storage.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
@@ -73,6 +73,8 @@ flowchart TB
     BI -->|ad hoc SQL| TR
 ```
 
+_Diagram source: [`diagrams/system-overview.mmd`](diagrams/system-overview.mmd)_
+
 - **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
 - **Streaming (selective):** Postgres OLTP → **Debezium** → **Kafka** (Avro + Schema Registry, one topic per table, partitions by key) → **Spark Structured Streaming** micro-batch → bronze append-only (CDF) → Delta CDF → selected near-real-time silver/gold `*_rt` products.
 - **Serving:** Unity Catalog metadata (`<domain>_<env>`) → **Trino** → **Cube** semantic layer (pushdown, no caching) → **Superset** / **Grafana** / DBeaver.
@@ -109,6 +111,8 @@ sequenceDiagram
     SS->>SS: decode Avro, contract gate (quarantine on breach)
     SS->>D: append valid rows (CDF enabled)
 ```
+
+_Diagram source: [`diagrams/cdc-sequence.mmd`](diagrams/cdc-sequence.mmd)_
 
 ## 4. Batch transformation layer (dbt + Spark)
 
@@ -277,6 +281,8 @@ flowchart TB
     SUP -->|SQL API| CUBE
     GRF -->|SQL| TR
 ```
+
+_Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 - Domain namespaces own the domain's OLTP database, its Spark Structured Streaming jobs, its **per-domain Spark Thrift Server** (Spark execution stays inside the domain namespace, alongside dbt), and the dbt runner/project. Platform namespaces own shared Kafka/Schema Registry/Debezium/MinIO, Airflow, serving and BI. Cross-namespace traffic is explicit (network policies/ingress); secrets stay namespace-local.
 - **Metadata vs data path:** UC is the Spark/dbt catalog; Trino uses its own per-catalog metastore for table locations and reads Delta files directly from MinIO — there is no `MinIO → Trino` dependency through UC. Airflow triggers dbt runners in the domain namespace; those send SQL to the domain's Spark Thrift Server, which writes Delta to MinIO and registers tables in UC.

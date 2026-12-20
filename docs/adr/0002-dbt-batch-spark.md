@@ -7,7 +7,7 @@ Batch transformations need declarative SQL, lineage, tests and incremental proce
 **Decision:** one dbt project per domain, using the `dbt-spark` adapter against a Spark Thrift Server configured with Delta extensions. Airflow triggers dbt per domain/layer; Spark executes the SQL. dbt owns the batch **silver and gold** models; bronze ingestion stays in Spark ingestion shells with contract gates and quarantine. Every scheduled incremental model reads **only** the Delta CDF change window of its upstream table (no full-table rescans), runs data tests, routes rejects to quarantine models, and MERGEs on natural keys; a control table records the last processed Delta version per model. dbt Mesh/Loom comes later for cross-domain work.
 
 **Considered options:**
-- Keep PySpark core functions + Spark SQL wrapper shells — rejected as the final state: less declarative, no dbt lineage/test ecosystem; the existing Python silver/gold pipeline is migrated.
+- Keep PySpark core functions + Spark SQL wrapper shells — rejected as the target architecture: less declarative, no dbt lineage/test ecosystem; the existing Python silver/gold pipeline is migrated.
 - dbt owns gold only — rejected: leaves silver logic outside dbt and duplicates the transform surface.
 - dbt for streaming — rejected: dbt has no native micro-batch streaming; streaming stays native Spark Structured Streaming.
 
