@@ -1,0 +1,45 @@
+# Roadmap — modular-data-engineering
+
+Single place for module status, planned work and cross-cutting tracks. Update this file when a milestone starts or closes; tickets carry the AC/TC detail.
+
+## Milestones
+
+| Milestone | Status | Scope | Tickets |
+|-----------|--------|-------|---------|
+| M1 | done | Functional specs by domain/platform, normative TC traceability, coding standards, CI docs | #26 |
+| M2a | ready | Platform/domain split (`data_platform` + `shipping`), domain × env catalogs (`shipping_dev`), schema reset to `bronze|silver|gold`, shipping preserved | #27 |
+| M2b | ready (blocked by M2a) | dbt batch engine: Spark Thrift Server + `dbt-spark`; migrate shipping silver/gold to dbt incremental models on Delta CDF; CDF enabled on upstream tables; dbt tests/quarantine | #28 |
+| M2c | ready (blocked by M2b) | Finance trade-finance mart on dbt (generator, contracts, dbt silver/gold models, pipeline/DAG, tests) + finance serving (`finance_dev` UC/Trino) + isolation | #29 |
+| M3 | parked (spec/design settled in architecture) | CDC + streaming: Postgres OLTP, Debezium, Avro + Schema Registry, Kafka topics (3 partitions, key = natural key), Spark Structured Streaming (5 min bronze, 30 min default RT), Delta CDF, `gold_*_rt` products, live tests | #30 |
+| M4 | planned | Ossie canonical semantic models per domain → Cube (pushdown to Trino, no cache), KPI cubes, Superset (Metabase fallback) + Grafana | — |
+| M5 | planned | Kubernetes namespace topology (`platform-*`, `domain-shipping`, `domain-finance`), MinIO lakehouse storage target, Compose → K8s migration | — |
+| Later | planned | dbt Mesh / dbt Loom cross-domain; additional domains; Power BI/Fabric via Ossie converter | — |
+
+## Cross-cutting tracks
+
+### CI/CD — test suite integration
+Status: planned (local-only today; integrate later).
+
+- Wire pytest **unit + contract** suites and the **fake-world/behaviour** suites into CI/CD (GitHub Actions) on PRs and merges.
+- Keep the unit + contract suite < 5 min; the fake-world/behaviour suite may run longer (separate job/cache Spark).
+- Keep contract validation (ODCS YAML vs JSON schema, ODCS ↔ Avro schema alignment) in CI.
+- Live-service tests (UC, Trino, Kafka, Debezium, Compose smoke) skip when services are absent; move to optional/nightly integration job.
+- Keep the local `pre-push` guardrail (direct pushes to `main` blocked) until CI covers the same gates.
+
+### Storage tiering — hot / cold
+Status: planned (after MinIO target storage, M5+).
+
+- **Hot tier:** frequently accessed data — recent gold/silver partitions, near-real-time `*_rt` tables, recent bronze — on fast local SSD / MinIO hot bucket.
+- **Cold tier:** less frequently accessed older partitions/archives moved to a cold storage tier (MinIO cold bucket/lifecycle policy locally; cloud object storage archive later).
+- Policy-driven by partition age and access pattern (Delta retention/vacuum aware), with the configurable storage root (ADR 0006) letting hot and cold roots/buckets differ.
+- Local laptop has SSD only; tiers are simulated with separate roots/buckets and lifecycle rules, same layout as production.
+
+### Data quality / contracts
+- ODCS source + product contracts per domain; Avro + Schema Registry structural gate on CDC topics; lakehouse business rules via dbt data tests and unit tests at silver/gold; bronze quarantine safety net.
+- Future: contract conformance reporting and alerting on quarantine trends.
+
+## Working agreements
+
+- Spec → design → tickets → plan → implement per `docs/design/standard/plans.md` and the AC-driven pipeline; AC/TC IDs are stable and append-only.
+- One writer per table; single-writer rule across batch dbt and streaming.
+- Update this roadmap and the master architecture when scope or sequence changes.

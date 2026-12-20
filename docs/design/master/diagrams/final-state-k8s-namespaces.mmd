@@ -1,0 +1,47 @@
+flowchart TB
+    subgraph DATA["platform-data"]
+        K[Kafka KRaft]
+        SR[Schema Registry]
+        DBZ[Debezium / Kafka Connect]
+        STS[Spark Thrift Server]
+        MINIO[(MinIO S3<br/>Delta lake + checkpoints)]
+    end
+    subgraph ORCH["platform-orchestration"]
+        AF[Airflow scheduler/webserver + metadata DB]
+    end
+    subgraph SERVE["platform-serving"]
+        UC[Unity Catalog]
+        TR[Trino]
+        CUBE[Cube]
+    end
+    subgraph BI["platform-bi"]
+        SUP[Superset]
+        GRF[Grafana]
+    end
+    subgraph SHIP["domain-shipping"]
+        PGS[(shipping OLTP Postgres)]
+        SJS[shipping streaming Spark jobs]
+        DBS[shipping dbt jobs/project]
+    end
+    subgraph FIN["domain-finance"]
+        PGF[(finance OLTP Postgres)]
+        SJF[finance streaming Spark jobs]
+        DBF[finance dbt jobs/project]
+    end
+    PGS --> DBZ
+    PGF --> DBZ
+    DBZ --> K
+    K --> SJS
+    K --> SJF
+    SJS --> MINIO
+    SJF --> MINIO
+    STS --> MINIO
+    AF --> DBS --> STS
+    AF --> DBF --> STS
+    MINIO --> TR
+    MINIO --> UC
+    STS --> UC
+    TR --> UC
+    CUBE --> TR
+    SUP --> CUBE
+    GRF --> TR

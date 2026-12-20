@@ -1,0 +1,49 @@
+flowchart TB
+    subgraph SRC[Sources]
+        PG1[(shipping OLTP<br/>Postgres)]
+        PG2[(finance OLTP<br/>Postgres)]
+        REF[(batch reference<br/>e.g. CPPI CSV<br/>watermark on updated_at)]
+    end
+    subgraph CDC[CDC + Kafka]
+        DBZ[Debezium / Kafka Connect]
+        K["Kafka (KRaft)<br/>topic per source table<br/>key = natural key · Avro + SR"]
+    end
+    subgraph LAKE["Delta lake — local FS (dev) / MinIO S3 (target) — data/lake/domain/"]
+        BRZ[(bronze<br/>append-only + CDF)]
+        SLV[(silver<br/>standard)]
+        GLD[(gold<br/>standard)]
+        RT[(gold *_rt<br/>streaming-owned)]
+    end
+    subgraph BATCH[Batch — Airflow -> dbt -> Spark]
+        AF[Airflow DAG per domain]
+        DBT["dbt project per domain<br/>dbt-spark -> Spark Thrift Server<br/>incremental via Delta CDF"]
+    end
+    subgraph STRM[Streaming — Spark Structured Streaming]
+        ING[Kafka -> bronze<br/>micro-batch · 5 min]
+        RTS[Delta CDF -> selected silver_rt / gold_rt<br/>micro-batch · 30 min default per product]
+    end
+    subgraph SERVE[Serving]
+        UC[Unity Catalog<br/>domain_env catalogs]
+        TR[Trino]
+        CUBE[Cube semantic layer<br/>pushdown · no cache]
+        BI[Superset · Grafana · DBeaver]
+    end
+    PG1 --> DBZ
+    PG2 --> DBZ
+    DBZ --> K
+    K --> ING --> BRZ
+    REF --> BRZ
+    BRZ --> DBT
+    DBT --> SLV --> GLD
+    BRZ -. CDF .-> DBT
+    SLV -. CDF .-> DBT
+    BRZ -. CDF .-> RTS
+    SLV -. CDF .-> RTS
+    RTS --> RT
+    AF --> DBT
+    SLV --> UC
+    GLD --> UC
+    RT --> UC
+    BRZ --> UC
+    UC --> TR --> CUBE --> BI
+    TR --> BI

@@ -98,8 +98,8 @@ erDiagram
 
 ## 7. Functional requirements
 
-- **FR-1 Generate:** `generate --seed N --scale small` emits raw Parquet for all entities + a dirty-data manifest.
-- **FR-3 Silver clean (Python, pure functions):** dedupe by PK, UTC-normalize timestamps, validate LOCODE ∈ 15-port dim, TEU > 0, arr ≥ dep. Rejects go to `<entity>_quarantine` with a reason code.
+- **FR-1 Generate:** seeded generator emits source rows for all entities + a dirty-data manifest (raw Parquet for batch development; OLTP Postgres seed for CDC streaming).
+- **FR-3 Silver clean (dbt SQL models):** dedupe by PK, UTC-normalize timestamps, validate LOCODE ∈ 15-port dim, TEU > 0, arr ≥ dep. Rejects go to `<entity>_quarantine` with a reason code.
 
 ## 8. Acceptance
 

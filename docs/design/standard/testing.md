@@ -41,7 +41,8 @@ Rules:
 - `TC-N` IDs are unique across all specs; every `AC-N` has at least one `TC-N`.
 - Every `TC-N` is cited by at least one test.
 - `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test,
-  unique TC IDs, and the `## Test cases` section.
+  unique TC IDs, and the `## Test cases` section. Canonical design docs are
+  `docs/design/master/*.md` and `docs/design/domains/*.md`.
 - Test cases pick one of the four altitudes above; they do not add a fifth.
 
 ## Fixtures
@@ -57,4 +58,4 @@ Rules:
 - Shell tests assert counts, tables, reason codes — never row contents
   (row equality belongs to e2e determinism checks only).
 - Quarantine/reject paths asserted, not just happy paths.
-- Suite budget: < 5 min on a laptop (AC-9).
+- Suite budget: unit + contract suite < 5 min on a laptop (AC-9); fake-world/behaviour suite may take longer and is wired into CI/CD later.

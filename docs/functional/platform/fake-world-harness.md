@@ -1,10 +1,10 @@
 # Platform — Fake-World Harness Spec
 
-**Status:** draft · **Audience:** builder + reviewer · shared across domains (shipping first; banking uses the same harness)
+**Status:** draft · **Audience:** builder + reviewer · shared across domains (shipping + finance use the same harness)
 
 ## 1. Goal
 
-Prove pipeline behavior without touching Delta files: stage routing, cross-stage wiring, and gold invariants — all against an in-memory `MemoryStore`. The harness is shared: each domain plugs its generator and stage specs into `run_fake`.
+Prove pipeline behavior without touching the production lake: stage routing, cross-stage wiring, and gold invariants — in-memory `MemoryStore` for ingestion/streaming micro-batch cores, isolated temp Delta fixtures for dbt models. The harness is shared: each domain plugs its generator and stage specs into `run_fake`; a streaming fake world uses Delta CDF fixtures at fixed versions.
 
 ## 2. Non-goals
 
@@ -58,9 +58,9 @@ flowchart LR
 ## 5. Requirements
 
 - **FH-1 `MemoryStore`:** namespaced temp views (`{ns}__{table}`), per-test namespace, `drop_namespace()` teardown. Zero files under `data/lake/`.
-- **FH-2 Shell tests (one per shared shell):** seed store with dirty frames → run shell → assert routing: correct tables written, clean/quarantine counts, overwrite/append modes. Assert counts and table names — never row contents (unit owns values).
-- **FH-3 `run_fake(spark, seed) -> dict[str, DataFrame]`:** full `generate → bronze → silver → gold` against `MemoryStore`. One call, returns every stage frame.
-- **FH-4 E2E assertions:** all gold frames non-empty; schemas line up across stages (no dangling column refs); invariants hold — dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0.
+- **FH-2 Shell tests (one per shared shell):** seed store with dirty frames → run shell → assert routing: correct tables written, clean/quarantine counts, overwrite/append modes. Assert counts and table names — never row contents (unit owns values). Batch dbt models are tested against tiny Delta fixtures (SQL/data tests + quarantine models).
+- **FH-3 `run_fake(spark, seed) -> dict[str, DataFrame]`:** per domain — full generate/ingest → bronze → dbt silver → dbt gold against isolated test storage (MemoryStore + temp Delta fixtures). One call, returns every stage frame. Streaming fake world reads Delta CDF fixtures at fixed versions into temp Delta sinks.
+- **FH-4 E2E assertions:** all gold frames non-empty; schemas line up across stages (no dangling column refs); invariants hold (shipping: dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0; finance: amounts ≥ 0, utilization % and discrepancy rate % ∈ [0, 100]); no production lake files touched.
 - **FH-5 Determinism:** same seed → same frames (chispa equality across two `run_fake` calls).
 - **FH-6 Fixtures:** session `spark` (existing) + function-scoped `mem_store` (fresh namespace, auto-dropped).
 
@@ -77,11 +77,11 @@ def test_fake_world_gold_sane(spark):
 
 ## 7. Acceptance
 
-- **AC-7 Fake-world run:** full pipeline executes against `MemoryStore` with zero Delta files touched.
-- **AC-14 Shell tests:** shell tests (3) green, asserting routing only.
-- **AC-15 `run_fake` e2e:** gold non-empty, invariants hold, zero Delta files written.
+- **AC-7 Fake-world run:** each domain's full pipeline executes without touching production lake files (MemoryStore / isolated temp fixtures).
+- **AC-14 Thin-interface/shell tests:** ingestion shell tests + dbt model tests per domain green, asserting routing/contract behaviour only.
+- **AC-15 `run_fake` e2e:** per domain — gold non-empty, invariants hold, no production lake files touched.
 - **AC-16 Determinism:** determinism check passes (same seed, equal frames).
-- **AC-17 Suite budget:** full suite still < 5 min (AC-9).
+- **AC-17 Suite budget:** unit + contract suite still < 5 min (AC-9); fake-world suite may run longer locally and joins CI/CD later.
 
 ## Test cases
 
@@ -92,4 +92,4 @@ def test_fake_world_gold_sane(spark):
 | TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_fake` e2e | 3 gold frames non-empty; invariants hold; zero Delta files touched | `tests/pipeline/test_fake_world.py::test_fake_world_end_to_end`, `test_fake_world_gold_invariants` |
 | TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_fake_world.py::test_fake_world_wiring_schemas_line_up` |
 | TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
-| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + per-test mem_store; full suite < 5 min | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
+| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + per-test mem_store; unit/contract suite < 5 min; fake-world may run longer | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |

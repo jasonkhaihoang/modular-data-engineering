@@ -24,10 +24,12 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
-DESIGN_DOCS = [
-    REPO / "docs" / "design" / "master" / "architecture.md",
-    FUNCTIONAL / "platform" / "fake-world-harness.md",
-]
+DESIGN_DOCS = sorted(
+    [
+        *(REPO / "docs" / "design" / "master").glob("*.md"),
+        *(REPO / "docs" / "design" / "domains").glob("*.md"),
+    ]
+)
 
 
 def _specs() -> list[Path]:

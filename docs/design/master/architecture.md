@@ -1,220 +1,290 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** draft · complements [`docs/functional/domains/shipping.md`](../functional/domains/shipping.md) + [`docs/functional/platform/`](../functional/platform/) specs
+**Status:** accepted · system-level platform design (final-state target, M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0006](../../adr/0006-minio-object-storage.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+
+Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
 ## 1. Principles
 
-1. Cores are pure: `DataFrame in → DataFrame out`. Shells move DataFrames; only shells touch the store.
-2. One shared shell per layer → one shell-routing test per shell; one pure core per transform → one unit test per core.
-3. Python for bronze/silver mechanics, SQL for gold business logic.
-4. Contracts are code: ODCS YAML validated in CI, versioned with the tables they describe; enforced at runtime by `contracts/check.py`.
-5. Pipeline and shells take a `store`, never concrete readers/writers — `DeltaStore` for the lake, `MemoryStore` for fake-world tests.
-6. Airflow orchestrates, never executes: one DAG, one task per stage; each task invokes a `pipeline.py` stage callable with local in-process Spark. Scheduling and retries belong to Airflow; data logic stays in the shells.
+1. Cores are pure; only shells touch storage. Batch silver/gold transformations are **dbt SQL models**; ingestion and streaming shells are pure PySpark micro-batch functions.
+2. One shared platform (`data_platform`); domains (`shipping`, `finance`) own their data models, contracts, SQL, streaming jobs, dbt projects and semantic models. Platform holds no domain logic; domains do not import each other.
+3. **One writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze.
+4. Contracts are code: ODCS source and product contracts per domain; Avro + Schema Registry are the wire form of CDC source contracts; structural gate at the producer; lakehouse business rules enforced by dbt data tests and unit tests at silver/gold; bronze quarantine is the safety net.
+5. Store injection seam: pipelines and shells take a `TableStore` (`DeltaStore` for Delta, `MemoryStore` for fake-world tests).
+6. Airflow orchestrates, never executes: one DAG per domain triggers dbt, streaming jobs and verify tasks.
+7. Batch is the default path; streaming is selective for near-real-time products; `dev | test | prod` separated at catalog level (`<domain>_<env>`, schemas `bronze|silver|gold`); Ossie is the canonical semantic model executed by Cube.
 
 ## 2. System view
 
 ```mermaid
 flowchart TB
     subgraph SRC[Sources]
-        CPPI[CPPI CSV<br/>real, vendored]
-        GEN[generator<br/>seeded synthetic]
+        PG1[(shipping OLTP<br/>Postgres)]
+        PG2[(finance OLTP<br/>Postgres)]
+        REF[(batch reference<br/>e.g. CPPI CSV<br/>watermark on updated_at)]
     end
-    subgraph LAKE[Local lakehouse — DeltaStore]
-        RAW[(raw/ parquet)]
-        BRZ[(bronze/ delta)]
-        QBRZ[(bronze quarantine)]
-        SLV[(silver/ delta)]
-        QSLV[(silver quarantine)]
-        GLD[(gold/ delta)]
+    subgraph CDC[CDC + Kafka]
+        DBZ[Debezium / Kafka Connect]
+        K["Kafka (KRaft)<br/>topic per source table<br/>key = natural key · Avro + SR"]
     end
-    subgraph CTR[Contracts — check.py]
-        SC[source ODCS ×2<br/>enforce_source]
-        GC[product ODCS ×3<br/>assert_product]
+    subgraph LAKE["Delta lake — local FS (dev) / MinIO S3 (target) — data/lake/domain/"]
+        BRZ[(bronze<br/>append-only + CDF)]
+        SLV[(silver<br/>standard)]
+        GLD[(gold<br/>standard)]
+        RT[(gold *_rt<br/>streaming-owned)]
     end
-    subgraph CAT[Catalog + query]
-        UC[(Unity Catalog<br/>unity.bronze/silver/gold.*)]
-        TR[Trino + Delta connector<br/>localhost:8081]
-        DB[(DBeaver)]
+    subgraph BATCH[Batch — Airflow -> dbt -> Spark]
+        AF[Airflow DAG per domain]
+        DBT["dbt project per domain<br/>dbt-spark -> Spark Thrift Server<br/>incremental via Delta CDF"]
     end
-    CPPI --> RAW
-    GEN --> RAW
-    RAW --> BRZ
-    BRZ --> SLV --> GLD
-    BRZ -. rejects .-> QBRZ
-    SLV -. rejects .-> QSLV
-    SC -. gates .-> BRZ
-    GC -. asserts .-> GLD
-    subgraph TST[Tests]
-        U[unit<br/>cores]
-        SH[shell routing<br/>MemoryStore]
-        E2E[run_fake e2e<br/>MemoryStore]
-        SMK[make run smoke<br/>DeltaStore]
-        CC[contract check<br/>YAML vs ODCS schema]
-        DAG[shipping_mart DAG<br/>generate→bronze→silver→gold→verify]
+    subgraph STRM[Streaming — Spark Structured Streaming]
+        ING[Kafka -> bronze<br/>micro-batch · 5 min]
+        RTS[Delta CDF -> selected silver_rt / gold_rt<br/>micro-batch · 30 min default per product]
     end
-    U -. rows .-> BRZ
-    U -. rows .-> SLV
-    U -. rows .-> GLD
-    SH -. routing .-> BRZ
-    SH -. routing .-> SLV
-    SH -. routing .-> GLD
-    E2E -. wiring + invariants .-> GLD
-    SMK -. tables on disk .-> GLD
-    CC -. format only .-> CTR
-    DAG -. invokes stages .-> BRZ
-    DAG -. invokes stages .-> SLV
-    DAG -. invokes stages .-> GLD
-    DAG -. parity vs make run .-> GLD
-    UC -. registers .-> BRZ
-    UC -. registers .-> SLV
-    UC -. registers .-> GLD
-    TR -. reads .-> GLD
-    DB -. SQL via Trino .-> TR
+    subgraph SERVE[Serving]
+        UC[Unity Catalog<br/>domain_env catalogs]
+        TR[Trino]
+        CUBE[Cube semantic layer<br/>pushdown · no cache]
+        BI[Superset · Grafana · DBeaver]
+    end
+    PG1 --> DBZ
+    PG2 --> DBZ
+    DBZ --> K
+    K --> ING --> BRZ
+    REF --> BRZ
+    BRZ --> DBT
+    DBT --> SLV --> GLD
+    BRZ -. CDF .-> DBT
+    SLV -. CDF .-> DBT
+    BRZ -. CDF .-> RTS
+    SLV -. CDF .-> RTS
+    RTS --> RT
+    AF --> DBT
+    SLV --> UC
+    GLD --> UC
+    RT --> UC
+    BRZ --> UC
+    UC --> TR --> CUBE --> BI
+    TR --> BI
 ```
 
-## 3. Layer responsibilities
+- **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
+- **Streaming (selective):** Postgres OLTP → **Debezium** → **Kafka** (Avro + Schema Registry, one topic per table, partitions by key) → **Spark Structured Streaming** micro-batch → bronze append-only (CDF) → Delta CDF → selected near-real-time silver/gold `*_rt` products.
+- **Serving:** Unity Catalog metadata (`<domain>_<env>`) → **Trino** → **Cube** semantic layer (pushdown, no caching) → **Superset** / **Grafana** / DBeaver.
+- **Deployment:** Docker Compose now; Kubernetes with namespace topology as the target; MinIO (S3-compatible) as the lakehouse object-storage target.
+
+## 3. Sources and CDC (Kafka)
+
+- **OLTP source per domain:** Postgres (logical replication), seeded with synthetic shipping / trade-finance data so the stack looks production-like. Batch reference data (e.g., shipping CPPI CSV, static dimensions) lands via a batch ingest shell.
+- **Debezium** Postgres connectors capture initial snapshot + INSERT/UPDATE/DELETE and publish to Kafka.
+- **Non-CDC sources (reference data such as the shipping CPPI CSV):** these do not go through Debezium, Kafka or Spark Structured Streaming. A PySpark/Python batch ingestion job ingests them with **watermarking on an `updated_at` column** (assumed present on such source tables) into bronze append-only; dbt SCD2 snapshots over successive snapshots still produce SCD2 dimensions — coarser granularity than CDC, acceptable for reference data.
+- **Kafka:** KRaft mode. **One topic per source table** — `<domain>.<entity>.cdc` (e.g. `shipping.container_events.cdc`, `finance.letters_of_credit.cdc`). Message key = natural key of the row.
+- **Partitions:** partitions live *inside* a topic; they set consumer parallelism. Kafka preserves order only within a partition, so hashing the key to a partition keeps all changes for one entity/key in order while letting consumers scale. Default **3 partitions per topic** (configurable per topic): one partition gives total order but serial consumption; three gives parallelism with per-key ordering intact. This is a setting per topic, not one partition per table.
+- **Schema format:** **Avro**, enforced by a Schema Registry (Apicurio, Confluent-compatible API). Compatibility: backward by default; schema changes are governed alongside the domain's ODCS source contract.
+- **Delivery semantics:** Debezium/Kafka deliver at-least-once — Kafka Connect exactly-once source transactions are optional and add operational complexity (initial snapshots and connector restarts can replay). End-to-end **exactly-once effect** into Delta comes from Spark Structured Streaming checkpointed Kafka offsets + Delta transactional writes/append replay safety, and idempotent **MERGE on natural keys** for silver/gold. Replay is by offset reset from the checkpoint/earliest.
+
+### Contract enforcement at the edge
+
+- **ODCS source contract ↔ Avro schema:** the domain's ODCS source contract defines the logical source guarantee; the registered Avro schema is its wire representation. CI checks they agree (columns/types/nullability) and Schema Registry compatibility mode rejects incompatible schema evolution.
+- **Producer gate:** Debezium serializes with the registered Avro schema; payloads that do not match the schema fail at the serializer and are **not published to Kafka**. Structural breaches therefore never reach bronze from the CDC path.
+- **Business rules are enforced in the lakehouse, not at the registry:** schema validation is structural only — a row with an unseen LOCODE, TEU ≤ 0, or expiry before issue is still schema-valid. Hard business-rule constraints on OLTP tables are owned by the OLTP application, outside this platform. Lakehouse business rules are enforced by **dbt data tests and unit tests at silver/gold** (and streaming micro-batch transforms); the bronze contract gate + quarantine remains the safety net for non-CDC/batch sources (e.g. CPPI CSV), poison/deserialization failures, registry misses, and anything the source application did not block. Consumers route unreadable messages to quarantine instead of crashing the stream.
+
+```mermaid
+sequenceDiagram
+    participant PG as Postgres OLTP
+    participant DBZ as Debezium
+    participant SR as Schema Registry
+    participant K as Kafka topic
+    participant SS as Spark Structured Streaming
+    participant D as Delta bronze
+    PG->>DBZ: WAL change (INSERT/UPDATE/DELETE)
+    DBZ->>SR: Avro schema id
+    DBZ->>K: CDC event (key = PK, partition by key)
+    K->>SS: micro-batch pull
+    SS->>SS: decode Avro, contract gate (quarantine on breach)
+    SS->>D: append valid rows (CDF enabled)
+```
+
+## 4. Batch transformation layer (dbt + Spark)
+
+- **dbt project per domain**, future-ready for dbt Mesh/Loom cross-domain work. `dbt-spark` adapter connects to a **Spark Thrift Server** configured with Delta extensions (`file_format: delta`).
+- **Airflow** triggers dbt per domain/layer (`dbt run`, `dbt test`); Spark executes the SQL. Airflow never executes Spark itself.
+- **Scope:** dbt owns batch **silver and gold** models. Bronze ingestion stays in the Spark ingestion shells (batch snapshot/reference and streaming CDC), with contract gates and quarantine.
+- **Incremental via Delta CDF (mandatory for scheduled runs):** every incremental silver/gold model reads **only** the changed rows of its upstream Delta table for the unprocessed version window (`table_changes` on the CDF) — no full-table rescan on scheduled runs; full refresh is an explicit maintenance/rebuild operation. The model runs its transformation SQL on that change window, applies data tests, routes bad rows to the quarantine model, and **MERGEs** the change into the destination silver or gold table on natural keys. A small control table records the last processed Delta version per model so reruns are idempotent and CDF ranges resume after failure.
+- **Modeling patterns:** dbt snapshots for SCD2 dimensions (CDF makes change capture cheap), incremental facts/aggregates, periodic snapshots and accumulated fact snapshots for gold.
+- **Tests:** dbt schema tests (`unique`, `not_null`, `relationships`, `accepted_values`, custom singular tests) + dbt unit tests; AC/TC traceability cites dbt tests alongside Python tests.
+- **Future:** dbt Mesh / dbt Loom across shipping and finance when the domains are split into projects/repos.
+
+```text
+Airflow domain DAG
+  → dbt run --select silver
+      read bronze Delta CDF window
+      → SQL clean/validate (silver SQL model)
+      → dbt tests + quarantine reject model
+      → MERGE into silver Delta
+  → dbt run --select gold
+      read silver Delta CDF window
+      → SQL aggregate (gold SQL model)
+      → dbt tests + product contract checks
+      → MERGE into gold Delta
+  → dbt test
+```
+
+## 5. Streaming layer (Spark Structured Streaming + Delta CDF)
+
+Two independent micro-batch speeds:
+
+1. **CDC → bronze (5-minute SLA):** Spark Structured Streaming reads Kafka (Avro), applies the contract gate, appends valid rows to bronze Delta (with `delta.enableChangeDataFeed=true`), and writes rejects to the bronze quarantine table. Trigger: processing time **5 minutes**; checkpointed; no business transformation in this job.
+2. **Delta CDF → selected near-real-time products (default 30-minute SLA, configurable per product 1–50 min):** for selected use cases only, Spark Structured Streaming reads Delta CDF (`readChangeFeed=true`) from bronze and/or silver, runs the micro-batch transformation (SQL syntax, same business rules as the batch model) inside `foreachBatch`, and MERGEs into the dedicated RT product with Delta. Bronze/silver CDF is the intra-lake change stream; Kafka is only the ingestion backbone.
+
+- **Streaming products** live in the `gold` schema with an `_rt` suffix (`gold_port_performance_rt`, `gold_document_discrepancies_rt`), and optionally a `silver_*_rt` staging table where the use case needs it. They feed operational near-real-time dashboards; standard `silver`/`gold` remain batch.
+- **Single writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze. No table has two writers.
+- **Semantics:** event-time watermarks per stream; idempotent `foreachBatch` MERGE on natural keys; checkpoints in durable shared storage (local volume in Compose, MinIO/PVC in K8s); Delta CDF retention configured per table (e.g. 7 days local).
+- **Why CDF:** incremental dbt batch models, RT micro-batches, SCD2 dimensions, and accumulated/periodic snapshots all consume the same change feed.
+
+## 6. Layer responsibilities
 
 | Layer | Code | Allowed to do | Forbidden |
 |-------|------|---------------|-----------|
-| generate | `generate/` | emit raw Parquet + dirty manifest | read lake, clean |
-| bronze ingest | `bronze/ingest.py` (one shared shell) | read raw, enforce source contract, add `_ingest_ts`/`_source_file`, append bronze + quarantine (immutable batch history, never overwrite) | dedupe, business rules |
-| silver clean | `silver/clean_stage.py` (one shared shell) + `clean_*.py` cores | shell: stage batch → audit (uniqueness, nulls, types, values) → atomic MERGE into silver + append quarantine; cores: pure `df→(clean, quarantine)` | file I/O in cores, SQL strings |
-| gold | `gold/run_product.py` (one shared shell) + `queries/*.sql` | register views → `spark.sql` file text → assert product contract → atomic rebuild/MERGE on natural keys (even snapshot gold upserts on the snapshot key for late data) | Python-side row logic |
-| contracts | `contracts/check.py` | `enforce_source(df, name)` + `assert_product(df, name)` | transforms, I/O |
-| quarantine | `quarantine.py` (top-level, shared) | single reject schema: `reason_code, rejected_at, source_table` | layer-specific logic |
-| io | `io/` (`TableStore` seam: `DeltaStore` + `MemoryStore`) | all Spark read/write behind logical table names | transforms |
+| generate | per-domain generator | emit raw Parquet / OLTP seed data + dirty manifest | read lake, clean |
+| bronze ingest | platform shells + domain contract gate | read raw/Kafka/watermark source, enforce source contract, stamp `_ingest_ts`/`_source_file`, append bronze + quarantine (immutable batch history) | dedupe, business rules |
+| silver/gold batch | per-domain dbt project | incremental CDF read → SQL transform → dbt tests/quarantine → MERGE on natural keys; SCD2 snapshots | Python row logic outside dbt |
+| streaming | per-domain Spark Structured Streaming jobs | Kafka → bronze append-only; CDF → selected `*_rt` silver/gold with `foreachBatch` MERGE | writing standard gold |
+| contracts | platform ODCS primitives + domain specs/rules; Avro + Schema Registry | source/product gates, YAML-driven enforcement, wire-schema compatibility | transforms, I/O |
+| quarantine | platform `quarantine.py` + dbt reject models | single reject schema (`reason_code, rejected_at, source_table`) | layer-specific logic |
+| io | platform `io/` (`TableStore` seam, UC, Trino, naming, storage root) | all Spark/Trino read/write behind logical names and configurable storage URIs | transforms |
+| semantic | per-domain Ossie model → Cube | canonical metric definitions, pushdown to Trino, no caching | duplicated metric definitions |
+| orchestration | per-domain `pipeline.py` / dbt job + DAG | wire ingestion, dbt, streaming, verify tasks | business logic |
 
-## 4. Module map (repo layout)
+## 7. Module map (repo layout)
 
-```mermaid
-flowchart LR
-    pipe[pipeline.py<br/>orchestrates<br/>takes store] --> IO[io/<br/>TableStore seam]
-    pipe --> BRZ2[bronze/<br/>ingest shell]
-    pipe --> SLV2[silver/<br/>clean_stage shell + cores]
-    pipe --> GLD2[gold/<br/>run_product shell + SQL]
-    pipe --> CHK[contracts/check.py<br/>enforce + assert]
-    BRZ2 --> IO
-    SLV2 --> IO
-    GLD2 --> IO
-    BRZ2 --> CHK
-    GLD2 --> CHK
-    BRZ2 --> Q[quarantine.py<br/>shared reject schema]
-    SLV2 --> Q
-    GEN2[generate/] --> IO
-    TST[tests/<br/>unit + fake + contract] -. tests .-> BRZ2
-    TST -. tests .-> SLV2
-    TST -. tests .-> GLD2
-    TST -. tests .-> CHK
+```text
+src/
+  data_platform/       shared platform (same practice for every domain)
+    io/                spark.py (UC catalog per <domain>_<env>), uc.py, trino.py, naming.py, paths.py (storage root), readers.py, writers.py, store.py (TableStore + DeltaStore + MemoryStore)
+    contracts.py       ODCS primitives (ContractBreach, load_contract, require_columns)
+    quarantine.py      shared reject schema
+    shells/            shared ingestion shells (batch/streaming micro-batch mechanics)
+  shipping/            shipping domain (see domains/shipping.md)
+    generate/ · contracts/ (rules + specs) · streaming/ · pipeline.py
+  finance/             finance / trade-finance domain (see domains/finance.md)
+    generate/ · contracts/ (rules + specs) · streaming/ · pipeline.py
+dbt/shipping/          shipping dbt project (silver + gold models, tests, snapshots)
+dbt/finance/           finance dbt project
+semantic/shipping/     canonical Ossie semantic model
+semantic/finance/      canonical Ossie semantic model
+dags/                  one Airflow DAG per domain (shipping.py, finance.py)
+tests/                 unit/ (cores, shells, traceability) + pipeline/ (fake-world batch & streaming per domain) + contract/ (schema validation per domain)
+data/lake/<domain>/    delta lake: raw/bronze/silver/gold (local FS dev / MinIO target)
+data/reference/        vendored reference data (shipping CPPI)
+trino/catalog/         one properties file per <domain>_<env> + metastore/ (local file metastore, gitignored)
+docs/design/           master architecture + domain designs + diagrams
+docs/adr/              architecture decision records (0001–0006)
+docs/roadmap/          roadmap (modules, CI/CD, storage tiering)
 ```
 
-```
-src/shipping_mart/
-  generate/        seeds, vessels, voyages, container_events
-  bronze/          ingest.py (shared shell, read_fn injected: csv vs parquet)
-  silver/          clean_stage.py (shared shell) + clean_vessels.py, clean_voyages.py, clean_events.py (pure cores)
-  gold/            run_product.py (shared shell) + queries/{port_performance,voyage_economics,container_journeys}.sql
-  contracts/       check.py (enforce_source + assert_product)
-  quarantine.py    shared reject schema
-  io/              spark.py (UC catalog config), uc.py (UC client), trino.py (Trino HTTP client), paths.py, readers.py, writers.py, store.py (TableStore + UC-backed DeltaStore + MemoryStore)
-  pipeline.py      orchestrate generate → bronze → silver → gold against a store
-contracts/         source_*.yaml (×2), gold_*.yaml (×3)
-tests/             unit/ (cores) + pipeline/test_fake_world.py (shells + e2e) + contract/ (schema validation)
-data/reference/    vendored CPPI csv
-trino/             catalog/unity.properties + metastore/ (local file metastore, gitignored)
-```
+Platform shells hold mechanics parameterized by domain rules; domain bindings inject contract gates, clean/SQL transforms, keys and assertions. Deleting a domain binding would duplicate rule injection and leak domain knowledge into platform shells; `naming.py`/`paths.py` centralize `<domain>_<env>` naming and the configurable storage root.
 
-## 5. I/O seams (the testability design)
+## 8. Serving, semantic layer, contracts and visualization
 
-Each core is a pure function; the shared shell per layer wires the store around it:
+- **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) → Trino Delta connector per `<domain>_<env>` (local file metastore; `make trino-register` registers domain gold tables) → DBeaver for ad hoc SQL.
+- **Semantic layer:** **Cube** (execution engine; model imported from the canonical Ossie model), one set of cubes/views per domain on Trino gold tables. KPI names, formulas, grain and dimensions come from the domain designs (shipping: vessel calls, TEU, avg dwell, on-time %; finance: LC exposure, utilization %, discrepancy rate %). Cube exposes SQL (Postgres wire), REST and GraphQL APIs; BI connects to Cube's SQL API. **Queries push down to Trino — no pre-aggregations or caching for now.**
+- **Apache Ossie (formerly OSI):** the **canonical semantic model format** — a vendor-neutral YAML spec for datasets, fields, relationships, metrics and AI context. Author each domain's semantic model in Ossie as the single source of truth; import/transpile it into Cube for execution (Cube's Ossie converter supports import and export); later generate Power BI/Fabric semantic models (TMSL/TMDL) via the Apache Ossie Microsoft converter. One definition, many consumers.
+- **Visualization:** **Superset** for governed dashboards (via Cube SQL API; raw exploration via Trino) and **Grafana** for near-real-time operations dashboards (RT gold tables). If Superset's default aesthetics are insufficient, **Metabase** (cleaner UI, connects to the Postgres-compatible Cube SQL API) is the fallback; Lightdash is dbt-native but overlaps with Cube's semantic layer. DBeaver for analyst ad hoc.
+- **Contracts & quality:** ODCS per domain for source tables and products; the Avro registry schema is the wire form of the CDC source contract (producer-side structural gate + Schema Registry compatibility). Lakehouse business rules are enforced by dbt data tests and unit tests at silver/gold; runtime fail-safes: bronze contract gate + quarantine, dbt tests/quarantine models, and product asserts. Bad records are quarantined with reason codes, never silently dropped.
 
-```mermaid
-flowchart LR
-    READ([store.read<br/>Delta or Memory]) --> T["core(df) — pure,<br/>unit-tested"]
-    T --> OK([clean df])
-    T --> Q([quarantine df + reason])
-    OK --> WRITE([store.write])
-    Q --> WRITE
-```
+## 9. Testing strategy
 
-- Silver example: `clean_container_events(events_df, ports_df) -> (clean_df, quarantine_df)`.
-- Gold example: `run_product(spark, store, "port_performance", silver_views)` — registers temp views, executes the `.sql` file text, asserts the product contract, writes gold. Tests feed 10-row DataFrames; no files touched.
-- `quarantine.py` (top-level, shared by bronze + silver) owns the single reject schema: `reason_code, rejected_at, source_table`.
-- `TableStore` seam: `pipeline.py` and all shells take a `store`, never concrete readers/writers. `DeltaStore` for the lake, `MemoryStore` (namespaced temp views) for fake-world tests.
+Four altitudes, extended for dbt and streaming:
+
+- **Thin interface / shell:** shared ingestion shells with `MemoryStore`; `foreachBatch` functions as pure `DataFrame → DataFrame`; dbt models tested against tiny Delta fixtures. Defends AC-1, AC-2, AC-8, AC-14.
+- **Contract tests:** every domain's ODCS YAMLs parse and validate against the official ODCS JSON schema; gates fire on breach; YAML-driven mutation proofs. Defends AC-3.
+- **Fake-world e2e:** per-domain batch fake world, plus a **streaming fake world** using Delta CDF fixtures at fixed versions and Delta sinks in temp paths — deterministic, no Kafka required (CDF `startingVersion` / fixed fixture tables). Schema evolution/contract breaches exercised in quarantine tests. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18, AC-19.
+- **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow DAG runs (`make run`, `make run-finance`); optional live Kafka integration test skips when services are down. Defends AC-4, AC-10, AC-11.
+- **Live catalog/query checks:** `tests/unit/test_uc.py` and `tests/unit/test_trino.py` cover UC registration + three-part Spark reads and Trino count parity/bounds per domain; skip unless Compose services are up and the domain pipeline has produced gold. Defends AC-12, AC-13.
+- **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each domain's catalog/path names and that domains do not share or collide namespaces. Defends AC-20.
+- **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py` checks ODCS ↔ Avro alignment and incompatible-schema rejection; `tests/unit/test_kafka_cdc.py` covers topic shape/partitions/Avro roundtrip (live, skips when Kafka absent); `tests/unit/test_streaming_ingest.py` covers micro-batch gate/quarantine/checkpoint replay. Defends AC-21, AC-22.
+- **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers Delta CDF micro-batch SQL transforms, natural-key MERGE, trigger bounds and single-writer ownership; `tests/pipeline/test_streaming_fake_world.py` covers RT examples and deterministic CDF fixtures without external services. Defends AC-23, AC-25.
+- **Watermark ingestion:** `tests/unit/test_watermark_ingest.py` covers `updated_at` watermark incrementality/late rows; dbt SCD2 snapshot test covers version creation from snapshots. Defends AC-24.
+- **I/O discipline:** ingestion/streaming cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
+- **Suite budget:** unit + contract suite < 5 min; the fake-world/behaviour suite may run longer — both run locally now and join CI/CD later (see roadmap). Defends AC-9, AC-17.
+- **Traceability:** `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the `## Test cases` section; canonical design docs = master architecture + domain designs. dbt tests and streaming tests carry AC/TC citations.
+
+## 10. Deployment and storage
+
+**Storage:** local filesystem under `data/lake/` for local dev and unit/fake tests now; **MinIO** (S3-compatible object storage) as the lakehouse storage layer for the Compose/K8s target — Delta tables, checkpoints, streaming/dbt artefacts — behind a configurable storage root (`file://data/lake` locally, `s3://lake/<domain>/...` on MinIO) so Spark, dbt, UC and Trino read the same lake; cloud object storage later. Hot/cold data tiering is planned in the [roadmap](../../roadmap/roadmap.md).
+
+**Now (local-first):** Docker Compose brings up Postgres (OLTP + Airflow metadata), Kafka KRaft, Schema Registry, Debezium/Kafka Connect, Spark Thrift Server, MinIO (target storage path), Airflow, Unity Catalog, Trino, Cube, Superset, Grafana; streaming jobs and dbt run locally or as containers; checkpoints on a host volume or MinIO.
+
+**Target:** Kubernetes (Docker Desktop Kubernetes locally, kind/k3s where DinD is needed in CI). Environments are namespace suffixes on a cluster (or separate clusters for test/prod):
 
 ```mermaid
 flowchart TB
-    subgraph L1[unit — pure core, no store]
-        U[clean_events df] --> UU[chispa rows]
+    subgraph DATA["platform-data"]
+        K[Kafka KRaft]
+        SR[Schema Registry]
+        DBZ[Debezium / Kafka Connect]
+        STS[Spark Thrift Server]
+        MINIO[(MinIO S3<br/>Delta lake + checkpoints)]
     end
-    subgraph L2[shell — one shared shell, MemoryStore]
-        S[seed store → run shell] --> SS[routing ✓]
+    subgraph ORCH["platform-orchestration"]
+        AF[Airflow scheduler/webserver + metadata DB]
     end
-    subgraph L3[e2e — run_fake, MemoryStore]
-        E[bronze → silver → gold] --> EE[wiring + invariants ✓]
+    subgraph SERVE["platform-serving"]
+        UC[Unity Catalog]
+        TR[Trino]
+        CUBE[Cube]
     end
-    subgraph L4[real — pipeline.py, DeltaStore]
-        P[make run] --> PP[(delta tables)]
+    subgraph BI["platform-bi"]
+        SUP[Superset]
+        GRF[Grafana]
     end
-    L1 -. logic .-> L2
-    L2 -. same path .-> L3
-    L3 -. same path .-> L4
+    subgraph SHIP["domain-shipping"]
+        PGS[(shipping OLTP Postgres)]
+        SJS[shipping streaming Spark jobs]
+        DBS[shipping dbt jobs/project]
+    end
+    subgraph FIN["domain-finance"]
+        PGF[(finance OLTP Postgres)]
+        SJF[finance streaming Spark jobs]
+        DBF[finance dbt jobs/project]
+    end
+    PGS --> DBZ
+    PGF --> DBZ
+    DBZ --> K
+    K --> SJS
+    K --> SJF
+    SJS --> MINIO
+    SJF --> MINIO
+    STS --> MINIO
+    AF --> DBS --> STS
+    AF --> DBF --> STS
+    MINIO --> TR
+    MINIO --> UC
+    STS --> UC
+    TR --> UC
+    CUBE --> TR
+    SUP --> CUBE
+    GRF --> TR
 ```
 
-## 6. Gold SQL pattern
+- Domain namespaces carry the domain's OLTP database, streaming jobs and dbt project config; platform namespaces carry shared Kafka/Schema Registry/Debezium/Spark Thrift/MinIO, Airflow, serving and BI. Cross-namespace traffic is explicit (network policies/ingress); secrets stay namespace-local.
+- Future repo split: each domain repo carries its namespace manifests, dbt project, streaming jobs, semantic model and domain design; platform manifests stay shared (same practice, no platform repo split).
 
-`gold/queries/port_performance.sql` holds the real logic (CTE per grain step); the shared `run_product` shell is ~15 lines: register views → `spark.sql(open(query).read(), args)` → `assert_product` → write. Same shape for all three products, so adding product #4 = one SQL file + one YAML + one test, zero new Python.
-
-## 7. Contracts placement
-
-```mermaid
-flowchart LR
-    S1[source_cppi.yaml] --> V[contract check<br/>CI: YAML valid vs ODCS JSON schema?<br/>format only, no data read]
-    S2[source_container_events.yaml] --> V
-    G1[gold_port_performance.yaml] --> V
-    G2[gold_voyage_economics.yaml] --> V
-    G3[gold_container_journeys.yaml] --> V
-    V --> BAD{valid?}
-    BAD -- no --> FAIL([fail build])
-    BAD -- yes --> SHIP([merge])
-```
-
-Full ODCS v3.2.0: `fundamentals, schema, quality, sla, team, roles, support`. Source contracts pin the generator/CPPI shape; gold contracts advertise the product tables consumers may rely on.
-
-CI checks only that each YAML is well-formed against the ODCS JSON schema (format-only, no data is read). Data-vs-contract enforcement happens at runtime: bronze validates incoming raw data against the source contracts on read (ingestion gate); the gold shell asserts output frames against the product contracts before write.
-
-## 8. Testing strategy
-
-- `tests/unit/test_bronze.py`, `test_silver.py`, `test_gold.py` — pure cores + shared shells on tiny frames / `MemoryStore`; chispa row equality + quarantine reason assertions. Defends AC-1, AC-2, AC-14.
-- `tests/pipeline/test_fake_world.py` — `run_fake(seed)` e2e asserting wiring, schemas, gold invariants, determinism; zero Delta files touched. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17.
-- `tests/contract/` — every `contracts/*.yaml` parses and validates against the official ODCS JSON schema. Defends AC-3.
-- `tests/pipeline/` smoke — `generate --scale tiny → pipeline` (real `DeltaStore`) ends with 3 non-empty gold tables. Defends AC-4, AC-5, AC-6.
-- I/O discipline is structural: cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
-- Suite wall-time (< 5 min budget) and fixed-seed determinism are asserted by `test_fake_world_deterministic`. Defends AC-9, AC-16, AC-17.
-- Airflow DAG shape is asserted by `tests/unit/test_dag.py` (five ordered tasks mapped to pipeline callables). Defends AC-10; `run_verify` parity run defends AC-11.
-- Live catalog/query checks: `tests/unit/test_uc.py` (UC registration + three-part Spark reads) and `tests/unit/test_trino.py` (Trino counts match lake counts, gold bounds hold); both skip unless the Compose services are up and `make run` has produced gold. Defends AC-12, AC-13.
-- Traceability: `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and a `## Test cases` section per functional spec.
-
-## 9. Decisions
+## 11. Decisions
 
 | Decision | Choice | Why |
 |----------|--------|-----|
+| Catalog naming | `<domain>_<env>`, schema `bronze|silver|gold` ([ADR 0001](../../adr/0001-catalog-domain-env.md)) | domain × env isolation for the mesh and future repo split |
+| Batch transforms | dbt per domain on `dbt-spark` + Spark Thrift Server; incremental on Delta CDF ([ADR 0002](../../adr/0002-dbt-batch-spark.md)) | declarative SQL, lineage, tests, CDF-optimized incremental loads |
+| Streaming | Spark Structured Streaming + Kafka CDC (Postgres/Debezium, Avro + Registry) + Delta CDF; no Flink ([ADR 0003](../../adr/0003-spark-structured-streaming-kafka-cdc.md)) | one engine (Spark), selective `*_rt` products, single writer per table |
+| Semantics | Ossie canonical model → Cube execution; Trino pushdown; Superset/Grafana ([ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)) | vendor-neutral single source of truth for metrics; BI flexibility |
+| Deployment | Compose now → Kubernetes namespaces ([ADR 0005](../../adr/0005-kubernetes-namespaces.md)) | domain/platform isolation; matches data mesh and repo split |
+| Storage | local FS dev/tests; MinIO S3-compatible target ([ADR 0006](../../adr/0006-minio-object-storage.md)) | same lake for Spark/dbt/UC/Trino; tiering planned |
 | Spark runtime | local pip + Java 17 | zero infra, fast tests |
-| Format | raw Parquet → Delta bronze/silver/gold | Parquet is universal landing; Delta gives time-travel + schema enforcement where it matters |
-| Silver API | Python DataFrames | row-level cleaning is procedural |
-| Gold API | SQL strings + shared shell | business logic stays declarative and reviewable |
-| Generator | seeded, in-repo | reproducible dirty data, no credentials |
+| Format | raw Parquet → Delta bronze/silver/gold | Parquet landing; Delta time-travel + schema enforcement |
+| Generator | seeded, in-repo, per domain | reproducible dirty data, no credentials |
 
-## 10. Build order
+## 12. Roadmap
 
-1. `io/` + Spark fixture + layout → 2. generator (tiny) → 3. bronze ingest + tests → 4. silver clean + quarantine + tests → 5. gold SQL + shells + tests → 6. contracts ×5 (`check.py` + CI) → 7. `pipeline.py` + `run_fake` + `make run` smoke → 8. Airflow DAG (per-stage tasks, Docker Compose) + parity check → 9. UC service + UC-backed store + Trino + DBeaver path. Full fake-world harness spec: [`docs/functional/platform/fake-world-harness.md`](../functional/platform/fake-world-harness.md).
-
-## 11. Locked decisions
-
-- **Stack:** Spark 3.5 + Delta 3.x, Python 3.11. Stable Delta OSS pairing, fast local tests.
-- **Contract breach:** quarantine + continue. Rows violating a source contract at the bronze gate go to `<entity>_quarantine` with a reason code; pipeline continues.
-- **Bronze writes:** check-then-append, never overwrite; quarantine tables append-only (reject history preserved).
-- **Silver WAP:** pre-merge batch audit on the staged batch, then ACID-atomic MERGE. Full clone/swap only for stateful tables (SCD2, cross-batch validation).
-- **Gold writes:** atomic rebuild or MERGE on natural keys (e.g. port × month) + post-build reconciliation tests. Even snapshot-history gold MERGEs: late-arriving data can still change the current/last month, so append-only ever is wrong — upsert on the snapshot key.
-- **Generator scales:** two presets — `tiny` (~100s rows, unit/smoke) and `small` (~10k events, demo). Same seeded code path, scale is a row-count multiplier.
-- **Query layer:** Trino Delta Lake connector on `localhost:8081`, catalog `unity`. OSS Unity Catalog exposes no Hive-metastore API, so Trino uses a local file metastore and `make trino-register` registers the gold Delta tables under `unity.gold.*` (same files UC registers). Keeps three-part names aligned without a second metastore service.
-- **Build scope:** slice-by-slice per §10 build order, one slice per PR.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains.

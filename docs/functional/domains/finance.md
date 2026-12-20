@@ -1,0 +1,101 @@
+# Finance (Trade Finance) Domain — Functional Spec
+
+**Status:** draft · **Audience:** builder + reviewer
+
+Domain requirements for the trade-finance mart on the shared data mesh. Shared mechanics (ingestion, transformation, orchestration, serving, testing harness) live under [`../platform/`](../platform/) and are identical in practice to the shipping domain.
+
+## 1. Goal
+
+Build a small, modular **trade-finance** data mart covering applicants, letters of credit (LCs), and document presentations: testable transforms, SQL-first gold, and ODCS contracts on source and products. It is the second domain on the same platform practice as shipping.
+
+## 2. Scope
+
+**In:**
+- Synthetic source generator for `applicants`, `letters_of_credit`, `presentations` with deliberate dirty data.
+- Bronze/silver in Python transforms, gold in SQL, 3 gold products, 4 ODCS contracts (1 source + 3 gold), unit test per transform, one-command local run, domain Airflow DAG.
+- Storage: raw Parquet landing → Delta Lake for bronze/silver/gold under the `finance` domain namespace.
+
+**Out:** cross-domain joins (separate domain), streaming, BI dashboards, PII, production deploy.
+
+## 3. Sources
+
+```mermaid
+flowchart LR
+    GEN[Synthetic trade-finance generator<br/>applicants, letters_of_credit, presentations] --> RAW[(raw/ parquet)]
+    RAW --> BRONZE[bronze Delta]
+```
+
+- **S1 · Synthetic trade-finance events (generated):** corporate applicants, letters of credit, and document presentations with **deliberate dirty data**: null keys, duplicate events, invalid currency, unknown document type, non-positive/null amounts, expiry before issue, bad timestamps.
+- Generator is seeded (`--seed`) so dirty rows are reproducible for tests and demos.
+
+## 4. Entities
+
+```mermaid
+erDiagram
+    APPLICANT ||--o{ LETTER_OF_CREDIT : opens
+    LETTER_OF_CREDIT ||--o{ PRESENTATION : receives
+    APPLICANT {
+        string applicant_id PK
+        string applicant_name
+        string country
+        string credit_rating
+    }
+    LETTER_OF_CREDIT {
+        string lc_id PK
+        string applicant_id FK
+        string currency
+        double amount
+        timestamp issue_date
+        timestamp expiry_date
+    }
+    PRESENTATION {
+        string presentation_id PK
+        string lc_id FK
+        string doc_type
+        double amount
+        timestamp presented_date
+        string discrepancy_code
+    }
+```
+
+## 5. Data products (gold)
+
+| Product | Grain | Key metrics |
+|---------|-------|-------------|
+| `gold_lc_exposure` | applicant × currency | LC count, total issued, total drawn, utilization % |
+| `gold_portfolio_summary` | month × currency | LC count, issued amount, drawn amount, utilization % |
+| `gold_document_discrepancies` | month × doc_type | presentation count, discrepancy count, discrepancy rate % |
+
+## 6. Functional requirements
+
+- **FR-11 Generate (finance):** seeded generator emits source rows for `applicants`, `letters_of_credit`, `presentations` + a dirty-data manifest (raw Parquet for batch dev; OLTP Postgres seed for CDC streaming).
+- **FR-12 Silver clean (finance rules, dbt SQL models):** dedupe by PK, UTC-normalize timestamps, validate `credit_rating`, `currency ∈ {USD, EUR, GBP, CNY}`, `amount > 0`, `expiry_date ≥ issue_date`, `doc_type ∈ {INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST}`, `discrepancy_code` known. Rejects go to `<entity>_quarantine` with a reason code.
+- **FR-13 Gold (finance products, dbt SQL models):** three SQL products in finance's dbt project, materialized as Delta with dbt tests and product contract checks.
+
+## 7. Acceptance
+
+- **AC-18 Finance gold non-empty:** all 3 finance gold tables are non-empty after the finance pipeline run.
+- **AC-19 Finance gold sane:** spot-checks hold — issued/drawn amounts ≥ 0, utilization % ∈ [0, 100], discrepancy rate % ∈ [0, 100].
+- **AC-20 Domain isolation:** the finance pipeline writes only under its own domain namespace (`data/lake/finance/`; catalog `finance_dev` schema `bronze|silver|gold`), leaving shipping artefacts untouched; the two domains' tables coexist without name collisions.
+
+## Test cases
+
+| ID | Covers | Edge case / scenario | Expected | Test |
+|----|--------|----------------------|----------|------|
+| TC-37 | FR-11, AC-1 | same seed twice vs next seed (finance generator) | raw frames equal for same seed; differ for seed+1 | `tests/unit/test_finance_generate.py::test_deterministic_same_seed`, `test_different_seeds_differ` |
+| TC-38 | FR-11, AC-1 | finance dirty-data manifest + CLI artifacts | manifest counts injected faults (null_key, invalid_currency, bad_amount, bad_timestamp, expiry_before_issue, invalid_doc_type); Parquet + manifest written | `tests/unit/test_finance_generate.py::test_faults_injected`, `test_cli_writes_parquet_and_manifest` |
+| TC-39 | FR-12, AC-2 | applicants: null key, invalid credit rating, duplicate PK | reason-coded quarantine (`null_key`, `invalid_rating`, `duplicate`); valid rows kept | `tests/unit/test_finance_silver.py::test_clean_applicants_rejects_and_dedupes` |
+| TC-40 | FR-12, AC-2 | letters of credit: null keys, invalid currency, bad amount, expiry before issue, duplicate | reason-coded quarantine; valid rows kept | `tests/unit/test_finance_silver.py::test_clean_lcs_rejects_all_faults` |
+| TC-41 | FR-12, AC-2 | presentations: null keys, invalid doc type, bad amount, bad timestamp, duplicate | reason-coded quarantine; valid rows kept | `tests/unit/test_finance_silver.py::test_clean_presentations_rejects_all_faults` |
+| TC-42 | FR-12, AC-1 | finance `clean_stage` routing via MemoryStore | clean → silver; rejects → quarantine carrying `source_table` | `tests/unit/test_finance_silver.py::test_clean_stage_routes_via_store` |
+| TC-43 | FR-13, AC-18, AC-19 | finance gold products on tiny silver seed | non-empty; amounts ≥ 0; utilization % and discrepancy rate % ∈ [0, 100]; grains/metrics match | `tests/unit/test_finance_gold.py::test_run_lc_exposure`, `test_run_portfolio_summary`, `test_run_document_discrepancies` |
+| TC-44 | FR-13, AC-1 | finance `run_product` shell contract (views/args) | product written to gold; args accepted | `tests/unit/test_finance_gold.py::test_run_product_with_args` |
+| TC-45 | FR-5, AC-3 | finance contracts: 4 ODCS YAMLs parse with required sections + unique IDs; product/source gates breach; YAML mutation drives gates | valid YAML; `ContractBreach`/`ValueError` on breach; mutation rejects without code change | `tests/contract/test_finance_contracts.py::test_contract_parses_with_required_sections`, `test_enforce_source_quarantines_bad_currency`, `test_assert_product_rejects_negative_amount`, `test_yaml_drives_gate_without_code_change` |
+| TC-46 | FR-11, FR-12, FR-13, AC-4, AC-18 | finance pipeline end-to-end through shared stage code path | all 3 finance gold frames non-empty | `tests/pipeline/test_fake_world_finance.py::test_fake_world_end_to_end` |
+| TC-47 | FH-4, AC-18, AC-19 | finance gold invariants in fake world | invariants hold; zero Delta files touched | `tests/pipeline/test_fake_world_finance.py::test_fake_world_gold_invariants` |
+| TC-48 | FH-3, FH-4, FH-5, AC-16 | finance stage wiring + determinism | schemas line up; two runs with same seed equal frames | `tests/pipeline/test_fake_world_finance.py::test_fake_world_wiring_schemas_line_up`, `test_fake_world_deterministic` |
+| TC-49 | FR-9, AC-10 | finance DAG topology + binding | five ordered tasks (generate → bronze → silver → gold → verify); tasks map to finance pipeline callables | `tests/unit/test_dag.py::test_finance_dag_defines_five_ordered_tasks`, `test_finance_dag_tasks_map_to_pipeline_callables` |
+| TC-50 | FR-10, AC-12 | finance UC registration + three-part read | tables listed under `finance_dev.gold.*`; Spark reads `finance_dev.gold.uc_probe` | `tests/unit/test_uc.py::test_uc_finance_registered`, `test_uc_finance_three_part_read` |
+| TC-51 | FR-10, AC-13 | finance Trino query path | count parity for 3 finance gold products; bounds spot check | `tests/unit/test_trino.py::test_trino_finance_count_matches_lake`, `test_trino_finance_spot_checks` |
+| TC-52 | FR-10, AC-20 | two-domain isolation | finance artefacts live only under `finance_dev` / `data/lake/finance/`; shipping under `shipping_dev` / `data/lake/shipping/`; names don't collide | `tests/unit/test_domain_isolation.py::test_catalog_and_path_isolation` |
+| TC-53 | FR-7, AC-11 | finance `run_verify` parity/quality check + empty-gold edge | reports row counts + sanity booleans; flags zero rows | `tests/unit/test_finance_verify.py::test_run_verify_all_ok`, `test_run_verify_flags_empty_gold` |

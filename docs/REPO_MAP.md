@@ -25,8 +25,13 @@ tests/
 data/lake/             Delta lake (raw/bronze/silver/gold) — written by make run only
 data/reference/        vendored CPPI csv
 docs/functional/
-  domains/             shipping.md (domain FR/AC/TC; banking later)
+  domains/             shipping.md, finance.md (domain FR/AC/TC)
   platform/            ingestion.md, transformation.md, orchestration.md, serving.md, fake-world-harness.md
+docs/design/
+  master/architecture.md   platform practice (system-level master, final-state target)
+  domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
+docs/adr/                architecture decision records (0001 catalog = domain × env … 0006 MinIO)
+docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 
 ## Which doc first
@@ -35,7 +40,9 @@ docs/functional/
 |---|---|
 | What are the rules? | `AGENTS.md` (pointers, 30 lines) |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
-| How does the system fit together? | `docs/design/master/architecture.md` (standing truth) |
+| How does the system fit together? | `docs/design/master/architecture.md` (platform practice, final-state target) + `docs/design/domains/` (shipping, finance) |
+| What's the delivery plan? | `docs/roadmap/roadmap.md` |
+| Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0006 MinIO) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
 | How do we test? | `docs/design/standard/testing.md` (4 altitudes, TC rules, fixtures) |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |

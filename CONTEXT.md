@@ -43,7 +43,7 @@ A full `generate → bronze → silver → gold` run against `MemoryStore` with 
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
 
 **Domain**:
-A business mart with its own sources, data products, requirements and acceptance criteria (shipping; banking later). Domain specs live under `docs/functional/domains/`.
+A business mart with its own sources, data products, requirements and acceptance criteria (shipping; trade finance). Domain specs live under `docs/functional/domains/`; domain business vocabulary and semantics live in its design doc under `docs/design/domains/`.
 _Avoid_: vertical, business unit
 
 **Platform**:

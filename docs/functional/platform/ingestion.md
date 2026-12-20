@@ -4,11 +4,11 @@
 
 ## 1. Goal
 
-Move raw source data into bronze for every domain through one shared shell: contract gate, lineage stamps, immutable append, quarantine rejects.
+Move raw source data into bronze for every domain: batch shell, CDC streaming (see streaming spec), and watermark ingestion for non-CDC reference sources — contract gate, lineage stamps, immutable append, quarantine rejects.
 
 ## 2. Scope
 
-In: raw Parquet/CSV → bronze Delta; source contract enforcement; quarantine routing.
+In: raw Parquet/CSV → bronze Delta (batch); CDC Kafka → bronze streaming (FR-14/FR-15); watermark ingestion of non-CDC reference sources (FR-17); source contract enforcement; quarantine routing.
 Out: business cleaning rules (owned by each domain spec, e.g. shipping FR-3).
 
 ## 3. Flow
@@ -25,8 +25,13 @@ One shell per layer, never per entity: `ingest(store, name, read_fn, contract)`.
 
 ## 4. Requirements
 
-- **FR-2 Bronze ingest (Python):** `read → validate presence/schema → write` Delta + `_ingest_ts`, `_source_file`. No business logic in bronze.
+- **FR-2 Bronze ingest (batch shell):** `read → validate presence/schema → write` Delta + `_ingest_ts`, `_source_file`. No business logic in bronze.
+- **FR-17 Watermark ingestion (non-CDC reference sources):** sources without CDC (e.g. shipping CPPI CSV) carry an `updated_at` column and are ingested by a batch PySpark/Python job that appends only rows with `updated_at` newer than the persisted watermark into bronze append-only, then advances the watermark; reruns are idempotent; dbt SCD2 snapshots over the resulting snapshots still produce SCD2 dimensions (coarser than CDC).
 - Source contracts (ODCS YAML, FR-5) drive the gate without code changes.
+
+## 5. Acceptance
+
+- **AC-24 Watermark ingestion:** non-CDC reference sources ingest only rows newer than the persisted `updated_at` watermark into bronze append-only; reruns with no new data append nothing; dbt SCD2 snapshots produce SCD2 dimensions from the snapshots.
 
 ## Test cases
 
@@ -38,3 +43,5 @@ One shell per layer, never per entity: `ingest(store, name, read_fn, contract)`.
 | TC-11 | FR-2, AC-1 | valid rows preserved (no silent coercion) | valid rows equal input values | `tests/unit/test_bronze.py::test_ingest_df_equality` |
 | TC-12 | FR-5, AC-2 | source contract breach edge cases: invalid LOCODE, missing YAML column (schema drift), unknown contract | invalid LOCODE quarantined; missing column raises `ContractBreach`; unknown contract raises `ValueError` | `tests/contract/test_contracts.py::test_enforce_source_quarantines_bad_locode`, `test_enforce_source_missing_yaml_column_raises`, `test_enforce_source_unknown_contract` |
 | TC-13 | FR-5, AC-3 | source gate is YAML-driven (mutation proof) | adding a required column to the contract rejects existing frame without code change | `tests/contract/test_contracts.py::test_yaml_drives_source_gate_without_code_change` |
+| TC-62 | FR-17, AC-24 | watermark ingestion: first run ingests all rows; rerun with same source ingests none; rows with newer `updated_at` appended only; late/out-of-order rows handled; bronze append-only | counts and persisted watermark advance as expected | `tests/unit/test_watermark_ingest.py::test_watermark_incremental`, `test_late_rows` |
+| TC-63 | FR-17, FR-4, AC-24 | SCD2 snapshot from watermark source: changed attribute creates a new version; unchanged rows create no new version | new version only for changed key | `tests/unit/test_dbt_batch.py::test_scd2_snapshot` |
