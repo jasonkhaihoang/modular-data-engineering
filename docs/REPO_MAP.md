@@ -5,7 +5,8 @@ Where things live and which doc to read first.
 ## Layout
 
 ```
-src/shipping_mart/     pipeline code (ETL: transforms + TableStore seam + shells)
+src/data_platform/      shared platform: io (TableStore seam, Spark/UC/Trino, storage root), quarantine
+domains: src/shipping/  shipping domain: generator, contracts, bronze/silver/gold, pipeline
   generate/            synthetic sources + dirty-data injector (seeded)
   bronze/ingest.py     shared shell: read raw → enforce_source → append bronze + quarantine
   silver/stage.py      shared shell: clean → audit_silver → MERGE silver + append quarantine
@@ -16,8 +17,8 @@ src/shipping_mart/     pipeline code (ETL: transforms + TableStore seam + shells
   io/                  TableStore seam: DeltaStore (real) + MemoryStore (fake); uc.py UC client; trino.py Trino HTTP client
   pipeline.py          orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_fake/run_real
   quarantine.py        shared reject schema (reason_code, rejected_at, source_table)
-trino/                 catalog/unity.properties (Delta Lake connector, file metastore) + gitignored metastore/
-dags/shipping_mart.py  Airflow DAG: generate → bronze → silver → gold → verify
+trino/                 catalog/shipping_dev.properties (Delta Lake connector, file metastore) + gitignored metastore/
+dags/shipping.py       Airflow DAG: generate → bronze → silver → gold → verify
 tests/
   unit/                thin-interface + imperative-shell tests (MemoryStore) + live UC/Trino checks
   contract/            ODCS YAML validity
@@ -52,19 +53,19 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 ## Commands
 
 - `.venv/bin/python -m pytest tests/` — full suite (needs `JAVA_HOME` → Java 17)
-- `make run` — real run (`python -m shipping_mart.pipeline --scale tiny`); registers UC tables at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip)
+- `make run` — real run (`python -m shipping.pipeline --scale tiny`); registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip)
 - `make test` / `make clean` — suite / cleanup
-- `make trino-register` — after `make run` + `docker compose up -d trino`, registers `unity.gold.*` in Trino
+- `make trino-register` — after `make run` + `docker compose up -d trino`, registers `shipping_dev.gold.*` in Trino
 
 ## Query with Trino / DBeaver
 
-- Trino HTTP: `http://localhost:8081` (catalog `unity`, schema `gold`).
+- Trino HTTP: `http://localhost:8081` (catalog `shipping_dev`, schema `gold`).
 - `docker compose up -d unitycatalog trino`, `make run`, `make trino-register`, then:
-  `SELECT count(*) FROM unity.gold.port_performance;`
+  `SELECT count(*) FROM shipping_dev.gold.port_performance;`
 - DBeaver: new **Trino** connection, driver `io.trino:trino-jdbc`, URL
-  `jdbc:trino://localhost:8081/unity/gold`, user `shipping-mart`, password empty.
-  Three-part names: `unity.gold.port_performance`, `unity.gold.voyage_economics`,
-  `unity.gold.container_journeys`.
+  `jdbc:trino://localhost:8081/shipping_dev/gold`, user `shipping-mart`, password empty.
+  Three-part names: `shipping_dev.gold.port_performance`, `shipping_dev.gold.voyage_economics`,
+  `shipping_dev.gold.container_journeys`.
 
 ## Environment
 
