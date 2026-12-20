@@ -1,4 +1,4 @@
-"""AC-11: run_verify reports row counts and sanity booleans over gold tables."""
+"""AC-11, TC-24, TC-25: run_verify reports row counts and sanity booleans over gold tables."""
 
 from shipping_mart.io import MemoryStore
 from shipping_mart.pipeline import run_fake, run_verify

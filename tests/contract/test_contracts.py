@@ -1,4 +1,4 @@
-"""AC-3: ODCS YAMLs parse, validate, and drive enforcement (mutation-proven)."""
+"""AC-3, TC-12, TC-13, TC-17, TC-18: ODCS YAMLs parse, validate, and drive enforcement (mutation-proven)."""
 
 import pytest
 import yaml

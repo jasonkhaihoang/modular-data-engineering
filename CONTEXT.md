@@ -41,3 +41,15 @@ A full `generate → bronze → silver → gold` run against `MemoryStore` with 
 
 **ETL**:
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
+
+**Domain**:
+A business mart with its own sources, data products, requirements and acceptance criteria (shipping; banking later). Domain specs live under `docs/functional/domains/`.
+_Avoid_: vertical, business unit
+
+**Platform**:
+The capabilities shared across domains: ingestion, transformation, orchestration, serving, and the fake-world harness. Platform specs live under `docs/functional/platform/`.
+_Avoid_: core, framework
+
+**Test case**:
+A numbered scenario (`TC-N`) in a functional spec that pins an edge case and the `AC-N` it defends; enforced by traceability tests.
+_Avoid_: test, scenario

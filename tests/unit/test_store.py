@@ -1,4 +1,4 @@
-"""AC-7: TableStore seam (Delta + Memory adapters, namespace isolation)."""
+"""AC-7, AC-14, TC-20, TC-31: TableStore seam (Delta + Memory adapters, namespace isolation)."""
 
 import pytest
 from chispa import assert_df_equality

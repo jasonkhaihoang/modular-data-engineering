@@ -1,4 +1,4 @@
-"""AC-1, AC-9: generator determinism and fault injection via store + CLI."""
+"""AC-1, AC-9, TC-1, TC-2: generator determinism and fault injection via store + CLI."""
 
 import json
 

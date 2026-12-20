@@ -19,7 +19,8 @@ Test only the thin interface, imperative shell, and invariants. Four altitudes, 
   the real lake path works end to end: Delta tables written, 3 gold products non-empty,
   DAG tasks green, DAG output matches local run.
 - **Invariants**: cross-cutting truths asserted at every altitude above (gold sanity
-  bounds, determinism under fixed seed, AC traceability).
+  bounds, determinism under fixed seed, AC/TC traceability). Functional specs carry
+  normative `TC-N` test cases covering edge cases — see `docs/design/standard/testing.md`.
 
 Inner pure functions (`clean_events`, `clean_vessels`, `generate_all`, …) ride
 along inside shell tests; testing them directly couples tests to implementation

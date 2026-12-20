@@ -1,4 +1,4 @@
-"""AC-13: Trino serves gold products under unity.gold.* (live, needs Compose)."""
+"""AC-13, TC-29, TC-30: Trino serves gold products under unity.gold.* (live, needs Compose)."""
 
 import os
 import urllib.request

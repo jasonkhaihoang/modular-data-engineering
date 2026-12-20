@@ -24,6 +24,9 @@ tests/
   pipeline/            fake-world e2e (run_fake) + determinism
 data/lake/             Delta lake (raw/bronze/silver/gold) — written by make run only
 data/reference/        vendored CPPI csv
+docs/functional/
+  domains/             shipping.md (domain FR/AC/TC; banking later)
+  platform/            ingestion.md, transformation.md, orchestration.md, serving.md, fake-world-harness.md
 ```
 
 ## Which doc first
@@ -33,9 +36,11 @@ data/reference/        vendored CPPI csv
 | What are the rules? | `AGENTS.md` (pointers, 30 lines) |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
 | How does the system fit together? | `docs/design/master/architecture.md` (standing truth) |
-| How do we test? | `docs/design/standard/testing.md` (4 altitudes, fixtures) |
+| What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
+| How do we test? | `docs/design/standard/testing.md` (4 altitudes, TC rules, fixtures) |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
-| What should the system do? | `docs/functional/shipping-mart.md` (FR/AC) + `fake-world-harness.md` |
+| How do we ship / CI? | `docs/design/standard/cicd.md` |
+| What are the review standards? | `CODING_STANDARDS.md` |
 
 ## Commands
 

@@ -1,4 +1,4 @@
-"""AC-10: the shipping_mart DAG exists with the five ordered stage tasks."""
+"""AC-10, TC-22, TC-23: the shipping_mart DAG exists with the five ordered stage tasks."""
 
 import ast
 from pathlib import Path

@@ -18,7 +18,31 @@ tests; testing them directly couples tests to implementation.
   green, DAG output matches local run.
 
 **Invariants** (asserted at every altitude): gold sanity bounds (dwell ≥ 0,
-on-time % ∈ [0,100], TEU > 0), determinism under fixed seed, AC traceability.
+on-time % ∈ [0,100], TEU > 0), determinism under fixed seed, AC/TC traceability.
+
+## Functional specs and test cases
+
+Every functional spec under `docs/functional/domains/` and
+`docs/functional/platform/` carries a `## Test cases` table. Each row is a
+normative test case:
+
+- a stable global ID (`TC-N`, never renumbered),
+- the `AC-N` it defends,
+- the edge case and expected outcome,
+- the test that cites it.
+
+Edge-case checklist — each spec's test cases cover the applicable classes:
+empty input, null/missing keys, duplicate keys, out-of-order/late data, boundary
+values, schema drift (missing/extra columns), contract breach/quarantine reason
+codes, replay/rerun/idempotency, external service unavailable (skip or fail closed).
+
+Rules:
+
+- `TC-N` IDs are unique across all specs; every `AC-N` has at least one `TC-N`.
+- Every `TC-N` is cited by at least one test.
+- `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test,
+  unique TC IDs, and the `## Test cases` section.
+- Test cases pick one of the four altitudes above; they do not add a fifth.
 
 ## Fixtures
 

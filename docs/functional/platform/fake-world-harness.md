@@ -1,10 +1,10 @@
-# Fake-World Harness — Spec
+# Platform — Fake-World Harness Spec
 
-**Status:** draft · **Audience:** builder + reviewer · Complements [`shipping-mart.md`](./shipping-mart.md) (FR-8, AC-7)
+**Status:** draft · **Audience:** builder + reviewer · shared across domains (shipping first; banking uses the same harness)
 
 ## 1. Goal
 
-Prove pipeline behavior without touching Delta files: stage routing, cross-stage wiring, and gold invariants — all against an in-memory `MemoryStore`.
+Prove pipeline behavior without touching Delta files: stage routing, cross-stage wiring, and gold invariants — all against an in-memory `MemoryStore`. The harness is shared: each domain plugs its generator and stage specs into `run_fake`.
 
 ## 2. Non-goals
 
@@ -60,7 +60,7 @@ flowchart LR
 - **FH-1 `MemoryStore`:** namespaced temp views (`{ns}__{table}`), per-test namespace, `drop_namespace()` teardown. Zero files under `data/lake/`.
 - **FH-2 Shell tests (one per shared shell):** seed store with dirty frames → run shell → assert routing: correct tables written, clean/quarantine counts, overwrite/append modes. Assert counts and table names — never row contents (unit owns values).
 - **FH-3 `run_fake(spark, seed) -> dict[str, DataFrame]`:** full `generate → bronze → silver → gold` against `MemoryStore`. One call, returns every stage frame.
-- **FH-4 E2E assertions:** all 3 gold frames non-empty; schemas line up across stages (no dangling column refs); invariants hold — dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0.
+- **FH-4 E2E assertions:** all gold frames non-empty; schemas line up across stages (no dangling column refs); invariants hold — dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0.
 - **FH-5 Determinism:** same seed → same frames (chispa equality across two `run_fake` calls).
 - **FH-6 Fixtures:** session `spark` (existing) + function-scoped `mem_store` (fresh namespace, auto-dropped).
 
@@ -77,7 +77,19 @@ def test_fake_world_gold_sane(spark):
 
 ## 7. Acceptance
 
-- **FH-AC-1:** shell tests (3) green, asserting routing only.
-- **FH-AC-2:** `run_fake` e2e green: gold non-empty, invariants hold, zero Delta files written.
-- **FH-AC-3:** determinism check passes (same seed, equal frames).
-- **FH-AC-4:** full suite still < 5 min (AC-9).
+- **AC-7 Fake-world run:** full pipeline executes against `MemoryStore` with zero Delta files touched.
+- **AC-14 Shell tests:** shell tests (3) green, asserting routing only.
+- **AC-15 `run_fake` e2e:** gold non-empty, invariants hold, zero Delta files written.
+- **AC-16 Determinism:** determinism check passes (same seed, equal frames).
+- **AC-17 Suite budget:** full suite still < 5 min (AC-9).
+
+## Test cases
+
+| ID | Covers | Edge case / scenario | Expected | Test |
+|----|--------|----------------------|----------|------|
+| TC-31 | FH-1, AC-14 | MemoryStore namespace isolation + teardown | same table in another namespace invisible; `drop_namespace` clears state | `tests/unit/test_store.py::test_memory_roundtrip`, `test_memory_namespace_isolation` |
+| TC-32 | FH-2, AC-14 | shell tests per shared shell assert routing via MemoryStore | routing (tables, counts, quarantine) asserted for ingest/clean_stage/run_product | `tests/unit/test_bronze.py::test_ingest_routing_via_store`, `tests/unit/test_silver.py::test_clean_stage_routes_via_store`, `tests/unit/test_gold.py::test_run_port_performance` |
+| TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_fake` e2e | 3 gold frames non-empty; invariants hold; zero Delta files touched | `tests/pipeline/test_fake_world.py::test_fake_world_end_to_end`, `test_fake_world_gold_invariants` |
+| TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_fake_world.py::test_fake_world_wiring_schemas_line_up` |
+| TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
+| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + per-test mem_store; full suite < 5 min | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
