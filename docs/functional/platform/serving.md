@@ -4,23 +4,32 @@
 
 ## 1. Goal
 
-Expose every domain's medallion tables through one shared catalog and SQL query layer: Unity Catalog OSS for table metadata, Trino for SQL and DBeaver.
+Expose every domain's gold tables through one governed catalog and read-only SQL query layer: Unity Catalog OSS is the governance/catalog plane (names, privileges, credential vending), Trino serves SQL to Cube/BI/DBeaver through UC's Iceberg REST catalog.
 
 ## 2. Requirements
 
-- **FR-10 Shared catalog + query layer:** Unity Catalog OSS holds every domain's bronze/silver/gold tables as `<domain>_<env>.<layer>.<entity>` — catalog = domain × environment (`shipping_dev`, `shipping_test`, `shipping_prod`, `finance_dev`, `finance_test`, `finance_prod`; local dev = `*_dev`), schema = `bronze|silver|gold`, table = entity. Trino (Delta Lake connector on `localhost:8081`) exposes one catalog per `<domain>_<env>` and serves the domain gold Delta tables under the same `<domain>_<env>.gold.*` names for SQL and DBeaver.
+- **FR-10 Shared catalog + query layer:** Unity Catalog OSS holds every domain's bronze/silver/gold tables as `<domain>_<env>.<layer>.<entity>` — catalog = domain × environment (`shipping_dev`, `shipping_test`, `shipping_prod`, `finance_dev`, `finance_test`, `finance_prod`; local dev = `*_dev`), schema = `bronze|silver|gold`, table = entity.
+  - **Trino serving path:** Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>`, configured against UC's Iceberg REST catalog (`http://unitycatalog:8080/api/2.1/unity-catalog/iceberg`, `iceberg.rest-catalog.vended-credentials-enabled=true`). Trino gets table metadata, privileges and short-lived MinIO/S3 credentials from UC; no standing MinIO keys in Trino.
+  - **Standard gold (`gold_*`)** stays Delta with **UniForm** metadata (Delta + Iceberg metadata) so Trino reads it as Iceberg; monitor `converted_delta_version` for async conversion freshness.
+  - **Near-real-time gold (`gold_*_rt`)** are **native Iceberg** tables written via UC Iceberg REST (no UniForm async conversion lag); Trino reads them through the same UC Iceberg REST catalog.
+  - **Bronze/silver** stay plain Delta (CDF, dbt incremental, streaming sources).
+  - **Auth:** Entra ID OIDC — U2M tokens for humans/BI and M2M service principals for Airflow, dbt/Spark, streaming, Trino/Cube; UC authorizes (OPA/Casbin) and vends credentials; Trino passes bearer tokens to UC. BI token propagation (user vs service token) is validated in the serving path.
 
 ## 3. Acceptance
 
-- **AC-12 UC catalog:** every domain's pipeline (`make run`, `make run-finance`) registers all bronze/silver/gold tables in Unity Catalog under catalog `<domain>_dev` and schemas `bronze|silver|gold` with file locations; Spark reads every table back by three-part name.
-- **AC-13 Trino query path:** `SELECT count(*) FROM shipping_dev.gold.port_performance` (and the finance products under `finance_dev.gold.*`) via Trino matches the pipeline gold row count; spot-checks return sane bounds (shipping: dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0; finance: amounts ≥ 0, utilization %/discrepancy rate % ∈ [0, 100]).
+- **AC-12 UC catalog:** every domain's pipeline (`make run`, `make run-finance`) registers all bronze/silver/gold tables in Unity Catalog under catalog `<domain>_dev` and schemas `bronze|silver|gold`; standard gold tables are Delta with UniForm metadata and `*_rt` gold tables are native Iceberg. Spark reads tables back by three-part name.
+- **AC-13 Trino query path:** `SELECT count(*) FROM shipping_dev.gold.port_performance` (and finance products under `finance_dev.gold.*`, plus `*_rt` gold products) via Trino matches the pipeline gold row count; spot-checks return sane bounds (shipping: dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0; finance: amounts ≥ 0, utilization %/discrepancy rate % ∈ [0, 100]).
+- **AC-26 Trino governance via UC:** Trino queries gold only through UC's Iceberg REST catalog with vended MinIO credentials (no standing MinIO keys in Trino config); read-only enforced; UC authorization denies unauthorized/absent tokens; standard gold read as UniForm (with freshness check on `converted_delta_version`) and `*_rt` gold read as native Iceberg.
 
 ## Test cases
 
 | ID | Covers | Edge case / scenario | Expected | Test |
 |----|--------|----------------------|----------|------|
 | TC-26 | FR-10, AC-12 | logical name + column metadata mapping | `uc_name` maps to `<domain>_<env>.<layer>.<entity>`; column defs include position/type_json | `tests/unit/test_uc.py::test_uc_name_mapping`, `test_uc_column_defs_have_positions` |
-| TC-27 | FR-10, AC-12 | write registers EXTERNAL DELTA table with file location | table listed in UC under `shipping_dev` with DELTA format + `file://` location | `tests/unit/test_uc.py::test_uc_tables_registered_with_managed_locations` |
+| TC-27 | FR-10, AC-12 | write registers table in UC; standard gold carries UniForm metadata; RT gold is native Iceberg | table listed under `<domain>_dev`; UniForm props present on gold; Iceberg RT listed | `tests/unit/test_uc.py::test_uc_tables_registered_with_managed_locations`, `test_uc_uniform_and_iceberg_formats` |
 | TC-28 | FR-10, AC-12 | Spark three-part read in UC-configured session | count returned by `shipping_dev.gold.uc_probe` | `tests/unit/test_uc.py::test_uc_spark_reads_three_part_name` |
-| TC-29 | FR-10, AC-13 | Trino count parity across all 3 shipping gold products | Trino count == lake count for each product | `tests/unit/test_trino.py::test_trino_count_matches_lake` |
+| TC-29 | FR-10, AC-13 | Trino count parity across all 3 shipping gold products (+ finance, + `*_rt`) | Trino count == lake count for each product | `tests/unit/test_trino.py::test_trino_count_matches_lake` |
 | TC-30 | FR-10, AC-13 | Trino gold bounds spot check | zero rows violate dwell ≥ 0, on-time ∈ [0,100], TEU > 0 | `tests/unit/test_trino.py::test_trino_gold_spot_checks` |
+| TC-64 | FR-10, AC-26 | UC Iceberg REST lists UniForm standard gold and native Iceberg `*_rt`; Trino reads via Iceberg REST with vended credentials | Trino config uses Iceberg REST + vended-credentials-enabled; no standing MinIO access keys in Trino config; counts match | `tests/unit/test_trino.py::test_trino_reads_via_uc_iceberg_rest`, `test_trino_config_has_no_static_s3_keys` |
+| TC-65 | FR-10, AC-26 | auth edge: unauthorized/absent token denied; read-only Trino rejects DDL/DML | unauthorized error; read-only error on CREATE/INSERT | `tests/unit/test_serving_auth.py::test_unauthenticated_denied`, `test_read_only_enforced` |
+| TC-66 | FR-10, AC-26 | UniForm freshness: standard gold Trino read reflects latest Delta commit only after `converted_delta_version` catches up; `*_rt` native Iceberg has no UniForm conversion lag | freshness check reports lag; RT read reflects latest Iceberg snapshot | `tests/unit/test_trino.py::test_uniform_conversion_freshness`, `tests/unit/test_streaming_rt.py::test_rt_native_iceberg_no_uniform_lag` |

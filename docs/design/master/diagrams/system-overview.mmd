@@ -24,8 +24,7 @@ flowchart TB
     end
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
-        TM[(Trino metastore)]
-        TR[Trino]
+        TR["Trino read-only<br/>Iceberg REST via UC"]
         CUBE[Cube semantic layer<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
     end
@@ -46,9 +45,9 @@ flowchart TB
     SLV -. registers .-> UC
     GLD -. registers .-> UC
     RT -. registers .-> UC
-    TR -->|reads table locations| TM
-    TR -->|reads Delta files| GLD
-    TR -->|reads Delta files| RT
+    TR -->|Iceberg REST: metadata + vended creds| UC
+    TR -->|reads gold files with vended creds| GLD
+    TR -->|reads gold files with vended creds| RT
     CUBE -->|pushdown SQL| TR
     BI -->|queries| CUBE
     BI -->|ad hoc SQL| TR

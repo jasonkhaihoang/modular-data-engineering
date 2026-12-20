@@ -43,8 +43,7 @@ flowchart TB
     end
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
-        TM[(Trino metastore)]
-        TR[Trino]
+        TR["Trino read-only<br/>Iceberg REST via UC"]
         CUBE[Cube semantic layer<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
     end
@@ -65,9 +64,9 @@ flowchart TB
     SLV -. registers .-> UC
     GLD -. registers .-> UC
     RT -. registers .-> UC
-    TR -->|reads table locations| TM
-    TR -->|reads Delta files| GLD
-    TR -->|reads Delta files| RT
+    TR -->|Iceberg REST: metadata + vended creds| UC
+    TR -->|reads gold files with vended creds| GLD
+    TR -->|reads gold files with vended creds| RT
     CUBE -->|pushdown SQL| TR
     BI -->|queries| CUBE
     BI -->|ad hoc SQL| TR
@@ -77,8 +76,8 @@ _Diagram source: [`diagrams/system-overview.mmd`](diagrams/system-overview.mmd)_
 
 - **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
 - **Streaming (selective):** Postgres OLTP → **Debezium** → **Kafka** (Avro + Schema Registry, one topic per table, partitions by key) → **Spark Structured Streaming** micro-batch → bronze append-only (CDF) → Delta CDF → selected near-real-time silver/gold `*_rt` products.
-- **Serving:** Unity Catalog metadata (`<domain>_<env>`) → **Trino** → **Cube** semantic layer (pushdown, no caching) → **Superset** / **Grafana** / DBeaver.
-- **Deployment:** Docker Compose now; Kubernetes with namespace topology as the target; MinIO (S3-compatible) as the lakehouse object-storage target.
+- **Serving:** Unity Catalog (catalog + governance + credential vending; Entra ID OIDC U2M/M2M) → **Trino** (read-only Iceberg REST catalog: standard gold read as Iceberg over Delta **UniForm**, `*_rt` gold as **native Iceberg**) → **Cube** semantic layer (pushdown, no caching) → **Superset** / **Grafana** / **DBeaver**.
+- **Deployment:** Docker Compose now; Kubernetes with namespace topology as the target; MinIO (S3-compatible) as the lakehouse object-storage target. Stack target: Spark 4.x + Delta 4.x + Unity Catalog 0.8 + UC Spark connector 0.8 + dbt-spark with Spark 4 support.
 
 ## 3. Sources and CDC (Kafka)
 
@@ -118,7 +117,7 @@ _Diagram source: [`diagrams/cdc-sequence.mmd`](diagrams/cdc-sequence.mmd)_
 
 - **dbt project per domain**, future-ready for dbt Mesh/Loom cross-domain work. `dbt-spark` adapter connects to a **Spark Thrift Server** configured with Delta extensions (`file_format: delta`).
 - **Airflow** triggers dbt per domain/layer (`dbt run`, `dbt test`); Spark executes the SQL. Airflow never executes Spark itself.
-- **Scope:** dbt owns batch **silver and gold** models. Bronze ingestion stays in the Spark ingestion shells (batch snapshot/reference and streaming CDC), with contract gates and quarantine.
+- **Scope:** dbt owns batch **silver and gold** models. Bronze/silver are plain Delta; standard **gold** tables are Delta with **UniForm** metadata (IcebergCompatV2 + `universalFormat.enabledFormats=iceberg`, column mapping) so Trino reads them as Iceberg via UC. Bronze ingestion stays in the Spark ingestion shells (batch snapshot/reference and streaming CDC), with contract gates and quarantine.
 - **Incremental via Delta CDF (mandatory for scheduled runs):** every incremental silver/gold model reads **only** the changed rows of its upstream Delta table for the unprocessed version window (`table_changes` on the CDF) — no full-table rescan on scheduled runs; full refresh is an explicit maintenance/rebuild operation. The model runs its transformation SQL on that change window, applies data tests, routes bad rows to the quarantine model, and **MERGEs** the change into the destination silver or gold table on natural keys. A small control table records the last processed Delta version per model so reruns are idempotent and CDF ranges resume after failure.
 - **Modeling patterns:** dbt snapshots for SCD2 dimensions (CDF makes change capture cheap), incremental facts/aggregates, periodic snapshots and accumulated fact snapshots for gold.
 - **Tests:** dbt schema tests (`unique`, `not_null`, `relationships`, `accepted_values`, custom singular tests) + dbt unit tests; AC/TC traceability cites dbt tests alongside Python tests.
@@ -144,9 +143,9 @@ Airflow domain DAG
 Two independent micro-batch speeds:
 
 1. **CDC → bronze (5-minute SLA):** Spark Structured Streaming reads Kafka (Avro), applies the contract gate, appends valid rows to bronze Delta (with `delta.enableChangeDataFeed=true`), and writes rejects to the bronze quarantine table. Trigger: processing time **5 minutes**; checkpointed; no business transformation in this job.
-2. **Delta CDF → selected near-real-time products (default 30-minute SLA, configurable per product 1–50 min):** for selected use cases only, Spark Structured Streaming reads Delta CDF (`readChangeFeed=true`) from bronze and/or silver, runs the micro-batch transformation (SQL syntax, same business rules as the batch model) inside `foreachBatch`, and MERGEs into the dedicated RT product with Delta. Bronze/silver CDF is the intra-lake change stream; Kafka is only the ingestion backbone.
+2. **Delta CDF → selected near-real-time products (default 30-minute SLA, configurable per product 1–50 min):** for selected use cases only, Spark Structured Streaming reads Delta CDF (`readChangeFeed=true`) from bronze and/or silver, runs the micro-batch transformation (SQL syntax, same business rules as the batch model) inside `foreachBatch`, and MERGEs into the dedicated **native Iceberg** `gold_*_rt` table via the UC Iceberg REST catalog (no UniForm conversion lag). Bronze/silver CDF is the intra-lake change stream; Kafka is only the ingestion backbone.
 
-- **Streaming products** live in the `gold` schema with an `_rt` suffix (`gold_port_performance_rt`, `gold_document_discrepancies_rt`), and optionally a `silver_*_rt` staging table where the use case needs it. They feed operational near-real-time dashboards; standard `silver`/`gold` remain batch.
+- **Streaming products** live in the `gold` schema with an `_rt` suffix (`gold_port_performance_rt`, `gold_document_discrepancies_rt`) as **native Iceberg** tables written through UC Iceberg REST; any internal `silver_*_rt` staging stays Delta. They feed operational near-real-time dashboards; standard `silver`/`gold` remain batch (standard gold Delta UniForm for Trino).
 - **Single writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze. No table has two writers.
 - **Semantics:** event-time watermarks per stream; idempotent `foreachBatch` MERGE on natural keys; checkpoints in durable shared storage (local volume in Compose, MinIO/PVC in K8s); Delta CDF retention configured per table (e.g. 7 days local).
 - **Why CDF:** incremental dbt batch models, RT micro-batches, SCD2 dimensions, and accumulated/periodic snapshots all consume the same change feed.
@@ -196,7 +195,9 @@ Platform shells hold mechanics parameterized by domain rules; domain bindings in
 
 ## 8. Serving, semantic layer, contracts and visualization
 
-- **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) hold the Spark/dbt catalog metadata and register external Delta tables with their object-storage locations. Trino's Delta Lake connector exposes one catalog per `<domain>_<env>` using its own per-catalog metastore (local file metastore/PVC now, Hive metastore later) holding the same table locations (`make trino-register`); Trino reads the Delta data files **directly from the shared storage root (MinIO/S3)**. OSS Unity Catalog exposes no Hive-metastore API, so Trino does not use UC as its metastore. DBeaver queries Trino.
+- **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) are the governance/catalog plane: table identity, privileges, and short-lived credential vending. Spark/dbt write bronze/silver as Delta and standard gold as Delta **UniForm**; streaming writes `gold_*_rt` as **native Iceberg** through UC Iceberg REST.
+- **Trino serving path:** Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>`, against UC's Iceberg REST catalog (`/api/2.1/unity-catalog/iceberg`, `iceberg.rest-catalog.vended-credentials-enabled=true`). Trino receives metadata, privileges and vended MinIO/S3 credentials from UC and reads gold files (standard gold UniForm Delta files; `*_rt` native Iceberg files) — **no standing MinIO keys in Trino**. DBeaver/Cube/BI query Trino.
+- **Auth & governance:** Entra ID OIDC is the IdP — U2M tokens for humans/BI, M2M service principals for Airflow, dbt/Spark, streaming, Trino/Cube; UC authorizes (OPA/Casbin) and vends credentials; Trino passes bearer tokens to UC.
 - **Semantic layer:** **Cube** (execution engine; model imported from the canonical Ossie model), one set of cubes/views per domain on Trino gold tables. KPI names, formulas, grain and dimensions come from the domain designs (shipping: vessel calls, TEU, avg dwell, on-time %; finance: LC exposure, utilization %, discrepancy rate %). Cube exposes SQL (Postgres wire), REST and GraphQL APIs; BI connects to Cube's SQL API. **Queries push down to Trino — no pre-aggregations or caching for now.**
 - **Apache Ossie (formerly OSI):** the **canonical semantic model format** — a vendor-neutral YAML spec for datasets, fields, relationships, metrics and AI context. Author each domain's semantic model in Ossie as the single source of truth; import/transpile it into Cube for execution (Cube's Ossie converter supports import and export); later generate Power BI/Fabric semantic models (TMSL/TMDL) via the Apache Ossie Microsoft converter. One definition, many consumers.
 - **Visualization:** **Superset** for governed dashboards (via Cube SQL API; raw exploration via Trino) and **Grafana** for near-real-time operations dashboards (RT gold tables). If Superset's default aesthetics are insufficient, **Metabase** (cleaner UI, connects to the Postgres-compatible Cube SQL API) is the fallback; Lightdash is dbt-native but overlaps with Cube's semantic layer. DBeaver for analyst ad hoc.
@@ -211,6 +212,7 @@ Four altitudes, extended for dbt and streaming:
 - **Fake-world e2e:** per-domain batch fake world, plus a **streaming fake world** using Delta CDF fixtures at fixed versions and Delta sinks in temp paths — deterministic, no Kafka required (CDF `startingVersion` / fixed fixture tables). Schema evolution/contract breaches exercised in quarantine tests. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18, AC-19.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow DAG runs (`make run`, `make run-finance`); optional live Kafka integration test skips when services are down. Defends AC-4, AC-10, AC-11.
 - **Live catalog/query checks:** `tests/unit/test_uc.py` and `tests/unit/test_trino.py` cover UC registration + three-part Spark reads and Trino count parity/bounds per domain; skip unless Compose services are up and the domain pipeline has produced gold. Defends AC-12, AC-13.
+- **Serving governance:** `tests/unit/test_trino.py` + `tests/unit/test_serving_auth.py` cover UC Iceberg REST metadata/vended credentials, no static S3 keys in Trino, Entra token denial, read-only enforcement, UniForm freshness/RT no-lag. Defends AC-26.
 - **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each domain's catalog/path names and that domains do not share or collide namespaces. Defends AC-20.
 - **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py` checks ODCS ↔ Avro alignment and incompatible-schema rejection; `tests/unit/test_kafka_cdc.py` covers topic shape/partitions/Avro roundtrip (live, skips when Kafka absent); `tests/unit/test_streaming_ingest.py` covers micro-batch gate/quarantine/checkpoint replay. Defends AC-21, AC-22.
 - **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers Delta CDF micro-batch SQL transforms, natural-key MERGE, trigger bounds and single-writer ownership; `tests/pipeline/test_streaming_fake_world.py` covers RT examples and deterministic CDF fixtures without external services. Defends AC-23, AC-25.
@@ -239,9 +241,8 @@ flowchart TB
         AF[Airflow scheduler/webserver + metadata DB]
     end
     subgraph SERVE["platform-serving"]
-        UC[Unity Catalog]
-        TRMETA[(Trino metastore<br/>per-catalog PVC)]
-        TR[Trino]
+        UC[Unity Catalog<br/>Iceberg REST + auth]
+        TR[Trino read-only]
         CUBE[Cube]
     end
     subgraph BI["platform-bi"]
@@ -260,32 +261,37 @@ flowchart TB
         STDBF[finance Spark Thrift Server]
         DBF[finance dbt runner/project]
     end
+    IDP[(Entra ID OIDC<br/>U2M + M2M)]
     PGS -->|WAL| DBZ
     PGF -->|WAL| DBZ
     DBZ --> K
     K -->|Avro CDC| SJS
     K -->|Avro CDC| SJF
-    SJS -->|writes Delta| MINIO
-    SJF -->|writes Delta| MINIO
-    STDBS -->|writes Delta| MINIO
-    STDBF -->|writes Delta| MINIO
-    STDBS -. registers tables .-> UC
-    STDBF -. registers tables .-> UC
+    SJS -->|writes Delta bronze/silver| MINIO
+    SJF -->|writes Delta bronze/silver| MINIO
+    SJS -->|native Iceberg RT via Iceberg REST| UC
+    SJF -->|native Iceberg RT via Iceberg REST| UC
+    STDBS -->|writes Delta UniForm gold| MINIO
+    STDBF -->|writes Delta UniForm gold| MINIO
+    STDBS -. catalog-managed via UC Delta API .-> UC
+    STDBF -. catalog-managed via UC Delta API .-> UC
     AF -->|triggers| DBS
     AF -->|triggers| DBF
     DBS -->|SQL via dbt-spark| STDBS
     DBF -->|SQL via dbt-spark| STDBF
-    TR -->|reads Delta files| MINIO
-    TR -->|reads table locations| TRMETA
+    TR -->|Iceberg REST: metadata + vended creds| UC
+    TR -->|reads gold files with vended creds| MINIO
     CUBE -->|pushdown SQL| TR
     SUP -->|SQL API| CUBE
     GRF -->|SQL| TR
+    UC -. validates JWT / JWKS .-> IDP
+    TR -. OIDC token .-> IDP
 ```
 
 _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 - Domain namespaces own the domain's OLTP database, its Spark Structured Streaming jobs, its **per-domain Spark Thrift Server** (Spark execution stays inside the domain namespace, alongside dbt), and the dbt runner/project. Platform namespaces own shared Kafka/Schema Registry/Debezium/MinIO, Airflow, serving and BI. Cross-namespace traffic is explicit (network policies/ingress); secrets stay namespace-local.
-- **Metadata vs data path:** UC is the Spark/dbt catalog; Trino uses its own per-catalog metastore for table locations and reads Delta files directly from MinIO — there is no `MinIO → Trino` dependency through UC. Airflow triggers dbt runners in the domain namespace; those send SQL to the domain's Spark Thrift Server, which writes Delta to MinIO and registers tables in UC.
+- **Metadata vs data path:** UC is the single governance/catalog plane: Spark/dbt use UC (Delta API/catalog-managed gold; bronze/silver external Delta), Trino uses UC Iceberg REST (metadata + vended MinIO credentials), and BI/Cube pass UC-issued tokens. HMS is not needed if catalog-managed Delta 4.x + UC 0.8 Delta API produces UniForm metadata; otherwise a small Postgres-backed HMS is the fallback for Delta's UniForm writer. Airflow triggers dbt runners in the domain namespace; those send SQL to the domain's Spark Thrift Server, which writes Delta to MinIO and registers/catalog-manages tables via UC.
 - Future repo split: each domain repo carries its namespace manifests, dbt project, streaming jobs, semantic model and domain design; platform manifests stay shared (same practice, no platform repo split).
 
 ## 11. Decisions
@@ -298,6 +304,8 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 | Semantics | Ossie canonical model → Cube execution; Trino pushdown; Superset/Grafana ([ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)) | vendor-neutral single source of truth for metrics; BI flexibility |
 | Deployment | Compose now → Kubernetes namespaces ([ADR 0005](../../adr/0005-kubernetes-namespaces.md)) | domain/platform isolation; matches data mesh and repo split |
 | Storage | local FS dev/tests; MinIO S3-compatible target ([ADR 0006](../../adr/0006-minio-object-storage.md)) | same lake for Spark/dbt/UC/Trino; tiering planned |
+| Serving governance | Trino read-only Iceberg REST via UC; standard gold Delta UniForm, `*_rt` native Iceberg ([ADR 0007](../../adr/0007-trino-uc-iceberg-uniform.md)) | UC governs Trino metadata/privileges/credentials; no UniForm lag for RT |
+| Stack upgrade | Spark 4.x + Delta 4.x + UC 0.8 + UC Spark connector 0.8; no-HMS validation gate first, HMS fallback ([ADR 0008](../../adr/0008-spark4-delta4-uc08-upgrade.md)) | catalog-managed UniForm may drop HMS; newest supported pairing |
 | Spark runtime | local pip + Java 17 | zero infra, fast tests |
 | Format | raw Parquet → Delta bronze/silver/gold | Parquet landing; Delta time-travel + schema enforcement |
 | Generator | seeded, in-repo, per domain | reproducible dirty data, no credentials |

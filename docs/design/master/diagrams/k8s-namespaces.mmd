@@ -9,9 +9,8 @@ flowchart TB
         AF[Airflow scheduler/webserver + metadata DB]
     end
     subgraph SERVE["platform-serving"]
-        UC[Unity Catalog]
-        TRMETA[(Trino metastore<br/>per-catalog PVC)]
-        TR[Trino]
+        UC[Unity Catalog<br/>Iceberg REST + auth]
+        TR[Trino read-only]
         CUBE[Cube]
     end
     subgraph BI["platform-bi"]
@@ -30,23 +29,28 @@ flowchart TB
         STDBF[finance Spark Thrift Server]
         DBF[finance dbt runner/project]
     end
+    IDP[(Entra ID OIDC<br/>U2M + M2M)]
     PGS -->|WAL| DBZ
     PGF -->|WAL| DBZ
     DBZ --> K
     K -->|Avro CDC| SJS
     K -->|Avro CDC| SJF
-    SJS -->|writes Delta| MINIO
-    SJF -->|writes Delta| MINIO
-    STDBS -->|writes Delta| MINIO
-    STDBF -->|writes Delta| MINIO
-    STDBS -. registers tables .-> UC
-    STDBF -. registers tables .-> UC
+    SJS -->|writes Delta bronze/silver| MINIO
+    SJF -->|writes Delta bronze/silver| MINIO
+    SJS -->|native Iceberg RT via Iceberg REST| UC
+    SJF -->|native Iceberg RT via Iceberg REST| UC
+    STDBS -->|writes Delta UniForm gold| MINIO
+    STDBF -->|writes Delta UniForm gold| MINIO
+    STDBS -. catalog-managed via UC Delta API .-> UC
+    STDBF -. catalog-managed via UC Delta API .-> UC
     AF -->|triggers| DBS
     AF -->|triggers| DBF
     DBS -->|SQL via dbt-spark| STDBS
     DBF -->|SQL via dbt-spark| STDBF
-    TR -->|reads Delta files| MINIO
-    TR -->|reads table locations| TRMETA
+    TR -->|Iceberg REST: metadata + vended creds| UC
+    TR -->|reads gold files with vended creds| MINIO
     CUBE -->|pushdown SQL| TR
     SUP -->|SQL API| CUBE
     GRF -->|SQL| TR
+    UC -. validates JWT / JWKS .-> IDP
+    TR -. OIDC token .-> IDP

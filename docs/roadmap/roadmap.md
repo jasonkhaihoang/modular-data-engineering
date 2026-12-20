@@ -7,10 +7,10 @@ Single place for module status, planned work and cross-cutting tracks. Update th
 | Milestone | Status | Scope | Tickets |
 |-----------|--------|-------|---------|
 | M1 | done | Functional specs by domain/platform, normative TC traceability, coding standards, CI docs | #26 |
-| M2a | ready | Platform/domain split (`data_platform` + `shipping`), domain × env catalogs (`shipping_dev`), schema reset to `bronze|silver|gold`, shipping preserved | #27 |
-| M2b | ready (blocked by M2a) | dbt batch engine: Spark Thrift Server + `dbt-spark`; migrate shipping silver/gold to dbt incremental models on Delta CDF; CDF enabled on upstream tables; dbt tests/quarantine | #28 |
-| M2c | ready (blocked by M2b) | Finance trade-finance mart on dbt (generator, contracts, dbt silver/gold models, pipeline/DAG, tests) + finance serving (`finance_dev` UC/Trino) + isolation | #29 |
-| M3 | parked (spec/design settled in architecture) | CDC + streaming: Postgres OLTP, Debezium, Avro + Schema Registry, Kafka topics (3 partitions, key = natural key), Spark Structured Streaming (5 min bronze, 30 min default RT), Delta CDF, `gold_*_rt` products, live tests | #30 |
+| M2a | ready | Platform/domain split (`data_platform` + `shipping`), domain × env catalogs (`shipping_dev`), schema reset to `bronze|silver|gold`, shipping preserved; **stack upgrade**: Spark 4.x + Delta 4.x + Unity Catalog 0.8 + UC Spark connector 0.8 + dbt-spark Spark 4 support; Entra ID OIDC fixture (U2M/M2M) | #27 |
+| M2b | ready (blocked by M2a) | dbt batch engine: Spark Thrift Server + `dbt-spark`; migrate shipping silver/gold to dbt incremental models on Delta CDF; standard gold Delta **UniForm**; **no-HMS validation gate** (catalog-managed Delta 4.1+ via UC Delta API), HMS fallback; dbt tests/quarantine | #28 |
+| M2c | ready (blocked by M2b) | Finance trade-finance mart on dbt (generator, contracts, dbt silver/gold models, pipeline/DAG, tests) + finance serving via UC Iceberg REST (Trino read-only, vended credentials, Entra ID auth) + isolation | #29 |
+| M3 | parked (spec/design settled in architecture) | CDC + streaming: Postgres OLTP, Debezium, Avro + Schema Registry, Kafka topics (3 partitions, key = natural key), Spark Structured Streaming (5 min bronze, 30 min default RT), Delta CDF, `gold_*_rt` **native Iceberg** products, live tests | #30 |
 | M4 | planned | Ossie canonical semantic models per domain → Cube (pushdown to Trino, no cache), KPI cubes, Superset (Metabase fallback) + Grafana | — |
 | M5 | planned | Kubernetes namespace topology (`platform-*`, `domain-shipping`, `domain-finance`), MinIO lakehouse storage target, Compose → K8s migration | — |
 | Later | planned | dbt Mesh / dbt Loom cross-domain; additional domains; Power BI/Fabric via Ossie converter | — |
