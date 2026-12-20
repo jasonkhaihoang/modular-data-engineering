@@ -16,7 +16,7 @@ flowchart TB
     end
     subgraph BATCH[Batch — Airflow -> dbt -> Spark]
         AF[Airflow DAG per domain]
-        DBT["dbt project per domain<br/>dbt-spark -> Spark Thrift Server<br/>incremental via Delta CDF"]
+        DBT["dbt project per domain<br/>dbt-spark -> domain Spark Thrift Server<br/>incremental via Delta CDF"]
     end
     subgraph STRM[Streaming — Spark Structured Streaming]
         ING[Kafka -> bronze<br/>micro-batch · 5 min]
@@ -24,6 +24,7 @@ flowchart TB
     end
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
+        TM[(Trino metastore)]
         TR[Trino]
         CUBE[Cube semantic layer<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
@@ -41,9 +42,13 @@ flowchart TB
     SLV -. CDF .-> RTS
     RTS --> RT
     AF --> DBT
-    SLV --> UC
-    GLD --> UC
-    RT --> UC
-    BRZ --> UC
-    UC --> TR --> CUBE --> BI
-    TR --> BI
+    BRZ -. registers .-> UC
+    SLV -. registers .-> UC
+    GLD -. registers .-> UC
+    RT -. registers .-> UC
+    TR -->|reads table locations| TM
+    TR -->|reads Delta files| GLD
+    TR -->|reads Delta files| RT
+    CUBE -->|pushdown SQL| TR
+    BI -->|queries| CUBE
+    BI -->|ad hoc SQL| TR

@@ -35,7 +35,7 @@ flowchart TB
     end
     subgraph BATCH[Batch — Airflow -> dbt -> Spark]
         AF[Airflow DAG per domain]
-        DBT["dbt project per domain<br/>dbt-spark -> Spark Thrift Server<br/>incremental via Delta CDF"]
+        DBT["dbt project per domain<br/>dbt-spark -> domain Spark Thrift Server<br/>incremental via Delta CDF"]
     end
     subgraph STRM[Streaming — Spark Structured Streaming]
         ING[Kafka -> bronze<br/>micro-batch · 5 min]
@@ -43,6 +43,7 @@ flowchart TB
     end
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
+        TM[(Trino metastore)]
         TR[Trino]
         CUBE[Cube semantic layer<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
@@ -60,12 +61,16 @@ flowchart TB
     SLV -. CDF .-> RTS
     RTS --> RT
     AF --> DBT
-    SLV --> UC
-    GLD --> UC
-    RT --> UC
-    BRZ --> UC
-    UC --> TR --> CUBE --> BI
-    TR --> BI
+    BRZ -. registers .-> UC
+    SLV -. registers .-> UC
+    GLD -. registers .-> UC
+    RT -. registers .-> UC
+    TR -->|reads table locations| TM
+    TR -->|reads Delta files| GLD
+    TR -->|reads Delta files| RT
+    CUBE -->|pushdown SQL| TR
+    BI -->|queries| CUBE
+    BI -->|ad hoc SQL| TR
 ```
 
 - **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
@@ -187,7 +192,7 @@ Platform shells hold mechanics parameterized by domain rules; domain bindings in
 
 ## 8. Serving, semantic layer, contracts and visualization
 
-- **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) → Trino Delta connector per `<domain>_<env>` (local file metastore; `make trino-register` registers domain gold tables) → DBeaver for ad hoc SQL.
+- **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) hold the Spark/dbt catalog metadata and register external Delta tables with their object-storage locations. Trino's Delta Lake connector exposes one catalog per `<domain>_<env>` using its own per-catalog metastore (local file metastore/PVC now, Hive metastore later) holding the same table locations (`make trino-register`); Trino reads the Delta data files **directly from the shared storage root (MinIO/S3)**. OSS Unity Catalog exposes no Hive-metastore API, so Trino does not use UC as its metastore. DBeaver queries Trino.
 - **Semantic layer:** **Cube** (execution engine; model imported from the canonical Ossie model), one set of cubes/views per domain on Trino gold tables. KPI names, formulas, grain and dimensions come from the domain designs (shipping: vessel calls, TEU, avg dwell, on-time %; finance: LC exposure, utilization %, discrepancy rate %). Cube exposes SQL (Postgres wire), REST and GraphQL APIs; BI connects to Cube's SQL API. **Queries push down to Trino — no pre-aggregations or caching for now.**
 - **Apache Ossie (formerly OSI):** the **canonical semantic model format** — a vendor-neutral YAML spec for datasets, fields, relationships, metrics and AI context. Author each domain's semantic model in Ossie as the single source of truth; import/transpile it into Cube for execution (Cube's Ossie converter supports import and export); later generate Power BI/Fabric semantic models (TMSL/TMDL) via the Apache Ossie Microsoft converter. One definition, many consumers.
 - **Visualization:** **Superset** for governed dashboards (via Cube SQL API; raw exploration via Trino) and **Grafana** for near-real-time operations dashboards (RT gold tables). If Superset's default aesthetics are insufficient, **Metabase** (cleaner UI, connects to the Postgres-compatible Cube SQL API) is the fallback; Lightdash is dbt-native but overlaps with Cube's semantic layer. DBeaver for analyst ad hoc.
@@ -224,7 +229,6 @@ flowchart TB
         K[Kafka KRaft]
         SR[Schema Registry]
         DBZ[Debezium / Kafka Connect]
-        STS[Spark Thrift Server]
         MINIO[(MinIO S3<br/>Delta lake + checkpoints)]
     end
     subgraph ORCH["platform-orchestration"]
@@ -232,6 +236,7 @@ flowchart TB
     end
     subgraph SERVE["platform-serving"]
         UC[Unity Catalog]
+        TRMETA[(Trino metastore<br/>per-catalog PVC)]
         TR[Trino]
         CUBE[Cube]
     end
@@ -242,33 +247,39 @@ flowchart TB
     subgraph SHIP["domain-shipping"]
         PGS[(shipping OLTP Postgres)]
         SJS[shipping streaming Spark jobs]
-        DBS[shipping dbt jobs/project]
+        STDBS[shipping Spark Thrift Server]
+        DBS[shipping dbt runner/project]
     end
     subgraph FIN["domain-finance"]
         PGF[(finance OLTP Postgres)]
         SJF[finance streaming Spark jobs]
-        DBF[finance dbt jobs/project]
+        STDBF[finance Spark Thrift Server]
+        DBF[finance dbt runner/project]
     end
-    PGS --> DBZ
-    PGF --> DBZ
+    PGS -->|WAL| DBZ
+    PGF -->|WAL| DBZ
     DBZ --> K
-    K --> SJS
-    K --> SJF
-    SJS --> MINIO
-    SJF --> MINIO
-    STS --> MINIO
-    AF --> DBS --> STS
-    AF --> DBF --> STS
-    MINIO --> TR
-    MINIO --> UC
-    STS --> UC
-    TR --> UC
-    CUBE --> TR
-    SUP --> CUBE
-    GRF --> TR
+    K -->|Avro CDC| SJS
+    K -->|Avro CDC| SJF
+    SJS -->|writes Delta| MINIO
+    SJF -->|writes Delta| MINIO
+    STDBS -->|writes Delta| MINIO
+    STDBF -->|writes Delta| MINIO
+    STDBS -. registers tables .-> UC
+    STDBF -. registers tables .-> UC
+    AF -->|triggers| DBS
+    AF -->|triggers| DBF
+    DBS -->|SQL via dbt-spark| STDBS
+    DBF -->|SQL via dbt-spark| STDBF
+    TR -->|reads Delta files| MINIO
+    TR -->|reads table locations| TRMETA
+    CUBE -->|pushdown SQL| TR
+    SUP -->|SQL API| CUBE
+    GRF -->|SQL| TR
 ```
 
-- Domain namespaces carry the domain's OLTP database, streaming jobs and dbt project config; platform namespaces carry shared Kafka/Schema Registry/Debezium/Spark Thrift/MinIO, Airflow, serving and BI. Cross-namespace traffic is explicit (network policies/ingress); secrets stay namespace-local.
+- Domain namespaces own the domain's OLTP database, its Spark Structured Streaming jobs, its **per-domain Spark Thrift Server** (Spark execution stays inside the domain namespace, alongside dbt), and the dbt runner/project. Platform namespaces own shared Kafka/Schema Registry/Debezium/MinIO, Airflow, serving and BI. Cross-namespace traffic is explicit (network policies/ingress); secrets stay namespace-local.
+- **Metadata vs data path:** UC is the Spark/dbt catalog; Trino uses its own per-catalog metastore for table locations and reads Delta files directly from MinIO — there is no `MinIO → Trino` dependency through UC. Airflow triggers dbt runners in the domain namespace; those send SQL to the domain's Spark Thrift Server, which writes Delta to MinIO and registers tables in UC.
 - Future repo split: each domain repo carries its namespace manifests, dbt project, streaming jobs, semantic model and domain design; platform manifests stay shared (same practice, no platform repo split).
 
 ## 11. Decisions

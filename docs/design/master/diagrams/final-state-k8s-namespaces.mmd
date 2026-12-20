@@ -3,7 +3,6 @@ flowchart TB
         K[Kafka KRaft]
         SR[Schema Registry]
         DBZ[Debezium / Kafka Connect]
-        STS[Spark Thrift Server]
         MINIO[(MinIO S3<br/>Delta lake + checkpoints)]
     end
     subgraph ORCH["platform-orchestration"]
@@ -11,6 +10,7 @@ flowchart TB
     end
     subgraph SERVE["platform-serving"]
         UC[Unity Catalog]
+        TRMETA[(Trino metastore<br/>per-catalog PVC)]
         TR[Trino]
         CUBE[Cube]
     end
@@ -21,27 +21,32 @@ flowchart TB
     subgraph SHIP["domain-shipping"]
         PGS[(shipping OLTP Postgres)]
         SJS[shipping streaming Spark jobs]
-        DBS[shipping dbt jobs/project]
+        STDBS[shipping Spark Thrift Server]
+        DBS[shipping dbt runner/project]
     end
     subgraph FIN["domain-finance"]
         PGF[(finance OLTP Postgres)]
         SJF[finance streaming Spark jobs]
-        DBF[finance dbt jobs/project]
+        STDBF[finance Spark Thrift Server]
+        DBF[finance dbt runner/project]
     end
-    PGS --> DBZ
-    PGF --> DBZ
+    PGS -->|WAL| DBZ
+    PGF -->|WAL| DBZ
     DBZ --> K
-    K --> SJS
-    K --> SJF
-    SJS --> MINIO
-    SJF --> MINIO
-    STS --> MINIO
-    AF --> DBS --> STS
-    AF --> DBF --> STS
-    MINIO --> TR
-    MINIO --> UC
-    STS --> UC
-    TR --> UC
-    CUBE --> TR
-    SUP --> CUBE
-    GRF --> TR
+    K -->|Avro CDC| SJS
+    K -->|Avro CDC| SJF
+    SJS -->|writes Delta| MINIO
+    SJF -->|writes Delta| MINIO
+    STDBS -->|writes Delta| MINIO
+    STDBF -->|writes Delta| MINIO
+    STDBS -. registers tables .-> UC
+    STDBF -. registers tables .-> UC
+    AF -->|triggers| DBS
+    AF -->|triggers| DBF
+    DBS -->|SQL via dbt-spark| STDBS
+    DBF -->|SQL via dbt-spark| STDBF
+    TR -->|reads Delta files| MINIO
+    TR -->|reads table locations| TRMETA
+    CUBE -->|pushdown SQL| TR
+    SUP -->|SQL API| CUBE
+    GRF -->|SQL| TR
