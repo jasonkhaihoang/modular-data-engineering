@@ -46,6 +46,7 @@
 
 {#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
 {%- macro prepare_lake_tables() -%}
+  {%- do run_query("SET spark.sql.session.timeZone=UTC") -%}
   {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
     {%- for layer, entity in var('prepare_tables', []) -%}
       {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}

@@ -103,10 +103,16 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
+      LAKE_ROOT: ${PWD}/data/lake
+      ENV: dev
     volumes:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/airflow/src
-      - ./data:/opt/airflow/data
+      - ./dbt:/opt/airflow/dbt
+      - ./conf:/opt/airflow/conf
+      - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
+      - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
+      - ./data:${PWD}/data
     command: scheduler
 
   airflow-webserver:
@@ -120,10 +126,16 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
+      LAKE_ROOT: ${PWD}/data/lake
+      ENV: dev
     volumes:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/airflow/src
-      - ./data:/opt/airflow/data
+      - ./dbt:/opt/airflow/dbt
+      - ./conf:/opt/airflow/conf
+      - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
+      - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
+      - ./data:${PWD}/data
     ports:
       - "8080:8080"
     command: webserver
