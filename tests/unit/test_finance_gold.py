@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from finance import pipeline
+
+
+UTC = timezone.utc
+
+
+def _epoch(year, month, day=1):
+    return int(datetime(year, month, day, tzinfo=UTC).timestamp())
 
 
 def _read(spark, lake, entity):
@@ -33,14 +42,14 @@ def test_run_portfolio_summary(spark, finance_dbt_lake):
     assert out.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
     assert out.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
     usd = out.filter("currency = 'USD'").collect()[0]
-    assert str(usd["month"]).startswith("2024-01")
     assert usd["lc_count"] == 1
     assert float(usd["issued_amount"]) == 1000.0
     assert float(usd["drawn_amount"]) == 300.0
     assert float(usd["utilization_pct"]) == 30.0
+    assert out.filter(f"currency = 'USD' AND unix_timestamp(month) = {_epoch(2024, 1)}").count() == 1
     eur = out.filter("currency = 'EUR'").collect()[0]
-    assert str(eur["month"]).startswith("2024-02")
     assert float(eur["issued_amount"]) == 500.0
+    assert out.filter(f"currency = 'EUR' AND unix_timestamp(month) = {_epoch(2024, 2)}").count() == 1
 
 
 def test_run_document_discrepancies(spark, finance_dbt_lake):
@@ -50,13 +59,13 @@ def test_run_document_discrepancies(spark, finance_dbt_lake):
     assert out.filter("presentation_count < 0 OR discrepancy_count < 0").count() == 0
     assert out.filter("discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100").count() == 0
     feb_invoice = out.filter(
-        "doc_type = 'INVOICE' AND month = to_timestamp('2024-02-01 00:00:00')"
+        f"doc_type = 'INVOICE' AND unix_timestamp(month) = {_epoch(2024, 2)}"
     ).collect()[0]
     assert feb_invoice["presentation_count"] == 1
     assert feb_invoice["discrepancy_count"] == 0
     assert float(feb_invoice["discrepancy_rate_pct"]) == 0.0
     mar_invoice = out.filter(
-        "doc_type = 'INVOICE' AND month = to_timestamp('2024-03-01 00:00:00')"
+        f"doc_type = 'INVOICE' AND unix_timestamp(month) = {_epoch(2024, 3)}"
     ).collect()[0]
     assert mar_invoice["presentation_count"] == 1
     assert mar_invoice["discrepancy_count"] == 1
