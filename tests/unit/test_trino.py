@@ -192,3 +192,38 @@ def test_trino_finance_spot_checks(finance_registered):
         finance_registered,
     )[0][0]
     assert disc_bad == 0
+
+
+def test_uniform_conversion_freshness():
+    """TC-66, AC-26: standard gold UniForm freshness is measured from metadata; RT has no lag.
+
+    UC 0.8 caps the external table's stored ``converted-delta-version`` at 0/1
+    (ADR 0008), so the freshness check compares the Iceberg metadata sidecar's
+    ``delta-version`` with the latest Delta commit. The sidecar may lag rapid
+    commits; native Iceberg ``*_rt`` tables (TC-59) have no conversion step.
+    """
+    from data_platform.io import uc as uc_mod
+
+    gold = paths.lake_path("shipping", "gold", "port_performance")
+    if not (gold / "_delta_log").exists() or not (gold / "metadata").exists():
+        pytest.skip("shipping gold UniForm table missing — run `make run` first")
+    report = uc_mod.uniform_freshness(gold)
+    assert set(report) == {"delta_version", "iceberg_delta_version", "lag"}
+    assert report["delta_version"] >= report["iceberg_delta_version"]
+    assert report["lag"] >= 0
+
+    # a fixture whose sidecar is behind the Delta log reports the lag explicitly
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        table = Path(tmp) / "table"
+        (table / "_delta_log").mkdir(parents=True)
+        for version in (0, 1, 2):
+            (table / "_delta_log" / f"{version:020d}.json").write_text("{}\n")
+        (table / "metadata").mkdir()
+        (table / "metadata" / "00000.metadata.json").write_text(
+            '{"properties": {"delta-version": 1}}'
+        )
+        lagging = uc_mod.uniform_freshness(table)
+        assert lagging == {"delta_version": 2, "iceberg_delta_version": 1, "lag": 1}

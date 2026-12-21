@@ -23,9 +23,11 @@ vars:
     - [bronze, vessels]
     - [bronze, voyages]
     - [bronze, container_events]
+    - [bronze, cppi]
     - [silver, vessels]
     - [silver, voyages]
     - [silver, container_events]
+    - [silver, port_reference_history]
   # Mirrors shipping.generate.LOCODE_SET (the 15 world ports).
   locodes:
     - SGSIN

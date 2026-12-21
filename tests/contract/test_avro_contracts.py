@@ -193,10 +193,24 @@ def test_odcs_alignment_structural_breaches_detected():
         load_shipping_contract("source_cppi"), "cppi", namespace="shipping"
     )
     assert validate_record(
-        {"locode": "SGSIN", "year": 2024, "rank": 1, "score": None}, cppi_schema
+        {
+            "locode": "SGSIN",
+            "year": 2024,
+            "rank": 1,
+            "score": None,
+            "updated_at": "2024-01-01T00:00:00",
+        },
+        cppi_schema,
     ) == []
     assert validate_record(
-        {"locode": None, "year": 2024, "rank": 1, "score": 50.0}, cppi_schema
+        {
+            "locode": None,
+            "year": 2024,
+            "rank": 1,
+            "score": 50.0,
+            "updated_at": "2024-01-01T00:00:00",
+        },
+        cppi_schema,
     ) == ["null_required:locode"]
 
 
@@ -327,13 +341,22 @@ def test_schema_registry_registers_odcs_schemas():
 
 
 def test_schema_registry_live_alignment_skips_when_down():
-    """TC-56: when a registry is running, ODCS-derived schemas register and stay compatible."""
+    """TC-56: when a registry is running, registered Avro schemas align with ODCS."""
+    from data_platform.cdc.schema import alignment_errors
+
     client = SchemaRegistryClient()
     if not client.is_up():
         pytest.skip("Schema Registry not reachable at " + client.base_url)
     for domain, contract, entity, spec in _all_entities():
-        schema = avro_schema_from_odcs(contract, entity, namespace=domain)
-        schema_id = client.register(spec.value_subject, schema)
-        assert schema_id > 0
-        assert client.check_compatibility(spec.value_subject, schema)
-        assert client.latest(spec.value_subject) is not None
+        existing = client.latest(spec.value_subject)
+        if existing is None:
+            schema = avro_schema_from_odcs(contract, entity, namespace=domain)
+            schema_id = client.register(spec.value_subject, schema)
+            assert schema_id > 0
+            assert client.check_compatibility(spec.value_subject, schema)
+            existing = client.latest(spec.value_subject)
+        assert existing is not None
+        # Registered schema (the ODCS-derived envelope or Debezium's own
+        # Envelope auto-registered by the connector) must align with the ODCS
+        # source contract row fields.
+        assert alignment_errors(contract, entity, existing, namespace=domain) == []

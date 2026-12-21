@@ -122,7 +122,7 @@ def ensure_topics(
         for spec in specs
         if spec.name not in existing
     }
-    futures = admin.create_topics(list(new_topics.values()))
+    futures = admin.create_topics(list(new_topics.values())) if new_topics else {}
     result: dict[str, str] = {spec.name: "exists" for spec in specs if spec.name in existing}
     for name, future in futures.items():
         try:

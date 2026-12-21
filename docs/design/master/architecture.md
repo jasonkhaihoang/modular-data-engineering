@@ -150,6 +150,14 @@ Two independent micro-batch speeds:
 - **Semantics:** event-time watermarks per stream; idempotent `foreachBatch` MERGE on natural keys; checkpoints in durable shared storage (local volume in Compose, MinIO/PVC in K8s); Delta CDF retention configured per table (e.g. 7 days local).
 - **Why CDF:** incremental dbt batch models, RT micro-batches, SCD2 dimensions, and accumulated/periodic snapshots all consume the same change feed.
 
+### 5.1 M3 implementation (ticket #30)
+
+- **CDC transport + schema gate:** `data_platform.cdc` owns topic layout (`<domain>.<entity>.cdc`, natural-key key, 3 partitions default), ODCS→Avro derivation (row + Debezium 2.x envelope wire schema), structural validation and backward-compatibility checks, the Apicurio/Confluent-compatible registry client, the producer structural gate, and `setup.py` (topics + schema alignment + Debezium connector registration). `cdc/debezium/*.json` configures Debezium Postgres per domain; `cdc/oltp/*.sql` defines the OLTP tables. `setup.py` registers ODCS-derived envelopes for new subjects and otherwise aligns the registered schema's `after` row fields with ODCS (Debezium auto-registers its own `Envelope`), refusing misaligned schemas.
+- **Streaming bronze:** `data_platform.streaming.ingest` decodes both Confluent (5-byte) and Apicurio/Debezium legacy (9-byte) Avro framing, applies the domain contract gate as a safety net, quarantines poison/contract breaches with reason codes, and appends to bronze Delta with CDF enabled using per-`batch_id` Delta `txnAppId`/`txnVersion` for idempotent checkpoint replay. `streaming.cli` runs Kafka → bronze (5 min default, `--available-now` for smoke).
+- **RT products:** `data_platform.streaming.rt` + `iceberg.py` implement `RtProduct` (default 30 min, 1–50 configurable), `foreachBatch` SQL over `rt_changes` + snapshot views, idempotent natural-key MERGE, and native Iceberg sinks through UC Iceberg REST (`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`, catalog `uc_iceberg`, warehouse `<domain>_dev`); `DeltaRtSink` covers fake-world temp sinks. Products: `shipping.streaming.gold_port_performance_rt`, `finance.streaming.gold_document_discrepancies_rt`.
+- **Watermark reference ingestion:** `data_platform.watermark.ingest_watermark` appends rows newer than the persisted `updated_at` watermark (plus late new keys), quarantines bad watermarks, and leaves reruns idempotent; `shipping` routes `cppi` through it and dbt `silver_port_reference_history` is an SCD2 snapshot over the snapshots.
+- **Live validation (local Compose):** Debezium Postgres → Kafka KRaft → Spark Structured Streaming bronze (CDF enabled; checkpoint resumed after an OLTP update: 1 → 2 rows) and Spark → UC Iceberg REST → native Iceberg `gold_port_performance_rt` / `gold_document_discrepancies_rt` (2/3 rows; UC `ICEBERG`/`MANAGED`) → Trino `shipping_dev`/`finance_dev` (counts/bounds match; no UniForm). Replaying the CDF window into the Iceberg sink kept the natural-key count unchanged. UC 0.8 needs `UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` for managed Iceberg creates; MinIO credential vending + Entra OIDC remain M5/tenant items (ADR 0007/0008/0009). Finance Debezium connector config exists but only shipping was exercised against live Debezium; finance RT was validated from CDF fixtures against `finance_dev`.
+
 ## 6. Layer responsibilities
 
 | Layer | Code | Allowed to do | Forbidden |
@@ -170,15 +178,23 @@ Two independent micro-batch speeds:
 src/
   data_platform/       shared platform (same practice for every domain)
     batch.py           dbt shell: Spark Thrift Server lifecycle + dbt CLI (run/build/test)
-    io/                spark.py (UC catalog per <domain>_<env>, delta-spark + unitycatalog-spark + delta-iceberg),
-                       uc.py, trino.py, thriftserver.py, paths.py (storage root), readers.py, writers.py,
-                       store.py (TableStore + DeltaStore + MemoryStore)
+    io/                spark.py (UC catalog per <domain>_<env>, delta-spark + unitycatalog-spark + delta-iceberg,
+                       optional streaming packages on demand), uc.py (+ UniForm freshness), trino.py, thriftserver.py,
+                       paths.py (storage root), readers.py, writers.py (Delta options/txn), store.py
+                       (TableStore + DeltaStore + MemoryStore)
     quarantine.py      shared reject schema
     auth.py            Entra ID OIDC fixture (U2M/M2M)
+    cdc/               topics.py · schema.py (ODCS→Avro, Debezium wire schema, alignment, evolution) · registry.py
+                       (Apicurio ccompat) · producer.py (structural gate) · setup.py (topics/schema/connector CLI)
+    streaming/         ingest.py (Kafka→bronze CDF + quarantine) · rt.py (Delta CDF→RT MERGE, sinks) ·
+                       iceberg.py (native Iceberg via UC Iceberg REST) · cli.py
+    watermark.py       updated_at watermark ingestion for non-CDC reference sources
   shipping/            shipping domain (see domains/shipping.md)
-    generate/ · contracts/ (rules + specs) · bronze/ingest.py · pipeline.py
+    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (gold_port_performance_rt) · pipeline.py
   finance/             finance / trade-finance domain (see domains/finance.md)
-    generate/ · contracts/ (rules + specs) · pipeline.py
+    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (gold_document_discrepancies_rt) · pipeline.py
+cdc/oltp/              Postgres OLTP DDL per domain (cdc/oltp/shipping_schema.sql, finance_schema.sql)
+cdc/debezium/          Debezium Postgres connector configs per domain (cdc/debezium/*-connector.json)
 dbt/shipping/          shipping dbt project (silver + gold models, macros, schema/singular tests)
 dbt/finance/           finance dbt project
 conf/spark-thriftserver.conf   Spark Thrift Server (Delta extensions) config
@@ -216,11 +232,12 @@ Four altitudes, extended for dbt and streaming:
 - **Fake-world e2e:** per-domain batch fake world, plus a **streaming fake world** using Delta CDF fixtures at fixed versions and Delta sinks in temp paths — deterministic, no Kafka required (CDF `startingVersion` / fixed fixture tables). Schema evolution/contract breaches exercised in quarantine tests. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18, AC-19.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow DAG runs (`make run`, `make run-finance`); optional live Kafka integration test skips when services are down. Defends AC-4, AC-10, AC-11.
 - **Live catalog/query checks:** `tests/unit/test_uc.py`, `tests/unit/test_trino.py` and `tests/unit/test_uniform_gate.py` cover UC registration + three-part Spark reads, Trino-via-UC-Iceberg-REST count parity/bounds, and the no-HMS catalog-managed UniForm V3 gate (MERGE/CDF/REST listing/Trino read); skip unless Compose services are up and the pipeline/gate tables exist. Defends AC-12, AC-13.
-- **Serving governance:** `tests/unit/test_trino.py` + `tests/unit/test_uniform_gate.py` + `tests/unit/test_serving_auth.py` cover UC Iceberg REST metadata/read-only/no static S3 keys, the catalog-managed V3 gate, Entra token denial, UniForm freshness/RT no-lag. Defends AC-26.
+- **Serving governance:** `tests/unit/test_trino.py` + `tests/unit/test_uniform_gate.py` cover UC Iceberg REST metadata/read-only/no static S3 keys, the catalog-managed V3 gate, and UniForm freshness/RT no-lag; Entra token denial / serving auth (`test_serving_auth.py`, TC-65) remains pending with AC-26. Defends AC-26.
 - **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each domain's catalog/path names and that domains do not share or collide namespaces. Defends AC-20.
-- **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py` checks ODCS ↔ Avro alignment and incompatible-schema rejection; `tests/unit/test_kafka_cdc.py` covers topic shape/partitions/Avro roundtrip (live, skips when Kafka absent); `tests/unit/test_streaming_ingest.py` covers micro-batch gate/quarantine/checkpoint replay. Defends AC-21, AC-22.
-- **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers Delta CDF micro-batch SQL transforms, natural-key MERGE, trigger bounds and single-writer ownership; `tests/pipeline/test_streaming_fake_world.py` covers RT examples and deterministic CDF fixtures without external services. Defends AC-23, AC-25.
-- **Watermark ingestion:** `tests/unit/test_watermark_ingest.py` covers `updated_at` watermark incrementality/late rows; dbt SCD2 snapshot test covers version creation from snapshots. Defends AC-24.
+- **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py` checks ODCS ↔ Avro alignment (including the registered `after` row fields), incompatible-schema rejection and the producer structural gate; `tests/unit/test_kafka_cdc.py` covers topic shape/partitions/Avro roundtrip (live, skips when Kafka absent) and connector routing; `tests/unit/test_streaming_ingest.py` covers micro-batch gate/quarantine/checkpoint replay both wire framings. Defends AC-21, AC-22.
+- **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers Delta CDF micro-batch SQL transforms, natural-key MERGE, trigger bounds and single-writer ownership; `tests/pipeline/test_streaming_fake_world.py` covers RT examples, bronze CDF replay and deterministic CDF fixtures without external services. Defends AC-23, AC-25.
+- **Watermark ingestion:** `tests/unit/test_watermark_ingest.py` covers `updated_at` watermark incrementality/late rows; `tests/unit/test_dbt_batch.py::test_scd2_snapshot` covers SCD2 version creation from watermark snapshots. Defends AC-24.
+- **Live M3 validation:** Compose profile `streaming` (Kafka KRaft, Apicurio, Debezium Connect, OLTP Postgres) exercised Debezium → Kafka → Spark Structured Streaming bronze (CDF + checkpoint resume) and Spark → UC Iceberg REST → native Iceberg RT → Trino reads (`shipping_dev.gold.port_performance_rt`, `finance_dev.gold.document_discrepancies_rt`), with replay idempotency checked against the Iceberg sink. Live Kafka/registry tests skip cleanly when the services are stopped; MinIO vending and Entra OIDC remain user-tenant/M5 items.
 - **I/O discipline:** ingestion/streaming cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
 - **Suite budget:** unit + contract suite < 5 min; the fake-world/behaviour suite may run longer — both run locally now and join CI/CD later (see roadmap). Defends AC-9, AC-17.
 - **Traceability:** `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the `## Test cases` section; canonical design docs = master architecture + domain designs. dbt tests and streaming tests carry AC/TC citations.
@@ -304,7 +321,7 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 |----------|--------|-----|
 | Catalog naming | `<domain>_<env>`, schema `bronze|silver|gold` ([ADR 0001](../../adr/0001-catalog-domain-env.md)) | domain × env isolation for the mesh and future repo split |
 | Batch transforms | dbt per domain on `dbt-spark` + Spark Thrift Server; incremental on Delta CDF ([ADR 0002](../../adr/0002-dbt-batch-spark.md)) | declarative SQL, lineage, tests, CDF-optimized incremental loads |
-| Streaming | Spark Structured Streaming + Kafka CDC (Postgres/Debezium, Avro + Registry) + Delta CDF; no Flink ([ADR 0003](../../adr/0003-spark-structured-streaming-kafka-cdc.md)) | one engine (Spark), selective `*_rt` products, single writer per table |
+| Streaming | Spark Structured Streaming + Kafka CDC (Postgres/Debezium, Avro + Registry) + Delta CDF; RT gold native Iceberg via UC Iceberg REST; no Flink ([ADR 0003](../../adr/0003-spark-structured-streaming-kafka-cdc.md)) | one engine (Spark), selective `*_rt` products, single writer per table; validated live in M3 |
 | Semantics | Ossie canonical model → Cube execution; Trino pushdown; Superset/Grafana ([ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)) | vendor-neutral single source of truth for metrics; BI flexibility |
 | Deployment | Compose now → Kubernetes namespaces ([ADR 0005](../../adr/0005-kubernetes-namespaces.md)) | domain/platform isolation; matches data mesh and repo split |
 | Storage | local FS dev/tests; MinIO S3-compatible target ([ADR 0006](../../adr/0006-minio-object-storage.md)) | same lake for Spark/dbt/UC/Trino; tiering planned |
@@ -317,4 +334,4 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 ## 12. Roadmap
 
-See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Remaining serving-auth coverage (TC-65) stays pending with AC-26.

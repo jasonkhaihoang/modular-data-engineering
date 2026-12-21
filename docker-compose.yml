@@ -12,6 +12,10 @@ services:
       - ./data:${PWD}/data
     environment:
       UC_SERVER_ENV: dev
+      # Managed-table storage root so native Iceberg tables can be created
+      # through UC's Iceberg REST catalog (RT gold, ADR 0007). Same host path
+      # is visible to host Spark and Trino via the ./data mounts above.
+      UC_STORAGE_ROOT_TABLES: ${PWD}/data/lake
       # Local roots UC may manage for external Iceberg tables (serving work, ADR 0007).
       UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake,${PWD}/data/lake
       # ADR 0008 no-HMS validation gate: UniForm IcebergCompatV2 requires deletion
@@ -103,7 +107,7 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093,PLAINTEXT_HOST://:9092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
@@ -164,6 +168,10 @@ services:
       CONFIG_STORAGE_REPLICATION_FACTOR: "1"
       OFFSET_STORAGE_REPLICATION_FACTOR: "1"
       STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      # The image bundles the Apicurio Avro converter (with its serde deps) in
+      # /kafka/external_libs/apicurio; point Connect's plugin path at the parent
+      # so the whole directory is one plugin location/classloader.
+      CONNECT_PLUGIN_PATH: /kafka/connect,/kafka/external_libs
       KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors >/dev/null 2>&1 || exit 1"]

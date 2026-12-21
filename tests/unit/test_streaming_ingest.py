@@ -175,3 +175,67 @@ def test_run_bronze_micro_batch_shell(spark, tmp_path):
     assert spark.read.format("delta").load(
         str(tmp_path / "lake" / "shipping" / "bronze" / "container_events")
     ).count() == 1
+
+
+def test_debezium_framed_record_decoded(spark, tmp_path):
+    """TC-58, AC-22: Debezium/Apicurio 9-byte framing decodes through the same contract gate."""
+    from data_platform.cdc.schema import debezium_envelope_schema, encode_value
+    from data_platform.streaming.ingest import split_cdc_batch
+    from shipping.cdc import SOURCE_CONTRACT
+    from shipping.contracts.check import enforce_source, load_contract
+
+    contract = load_contract(SOURCE_CONTRACT)
+    schema = debezium_envelope_schema(contract, "container_events", namespace="shipping")
+    row = {
+        "event_id": "E-DEB-1",
+        "container_id": "C1",
+        "voyage_id": "Y1",
+        "port": "SGSIN",
+        "event_type": "LOAD",
+        "event_time": "2024-01-10T00:00:00",
+        "teu": 2,
+    }
+    envelope = {
+        "before": None,
+        "after": row,
+        "source": {
+            "version": "2.7.3.Final",
+            "connector": "postgresql",
+            "name": "shipping",
+            "ts_ms": 1797830955178,
+            "snapshot": "first",
+            "db": "shipping",
+            "sequence": '[null,"26842200"]',
+            "ts_us": 1797830955178065,
+            "ts_ns": 1797830955178065000,
+            "schema": "public",
+            "table": "container_events",
+            "txId": 749,
+            "lsn": 26842200,
+            "xmin": None,
+        },
+        "transaction": None,
+        "op": "r",
+        "ts_ms": 1797830955178,
+        "ts_us": 1797830955178065,
+        "ts_ns": 1797830955178065000,
+    }
+    wire = b"\x00" + (9).to_bytes(8, "big") + encode_value(schema, envelope)
+    raw = spark.createDataFrame(
+        [("shipping.container_events.cdc", 0, 1, b'{"event_id":"E-DEB-1"}', wire)],
+        ["topic", "partition", "offset", "key", "value"],
+    )
+    valid, quarantine = split_cdc_batch(
+        raw,
+        contract=contract,
+        domain="shipping",
+        entity="container_events",
+        contract_name=SOURCE_CONTRACT,
+        gate=enforce_source,
+    )
+    assert quarantine.count() == 0
+    out = valid.collect()
+    assert len(out) == 1
+    assert out[0]["event_id"] == "E-DEB-1"
+    assert out[0]["teu"] == 2
+    assert out[0]["_cdc_op"] == "r"

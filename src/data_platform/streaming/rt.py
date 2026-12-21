@@ -171,6 +171,9 @@ class IcebergRtSink:
         assert_streaming_owned(product.name)
         spark = df.sparkSession
         table = self.table_name(product)
+        # UC Iceberg REST maps namespaces to UC schemas; ensure it exists for a
+        # fresh environment before creating the native Iceberg table.
+        spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {self.catalog}.{self.namespace}")
         spark.sql(self.create_sql(product, df))
         source_view = f"_rt_sink_{product.entity}"
         df.createOrReplaceTempView(source_view)
@@ -244,13 +247,29 @@ def stream_rt(
         product = product.with_trigger(trigger_minutes)
     source_path = paths.lake_path(product.domain, *product.upstream.split("_", 1))
     reader = spark.readStream.format("delta").option("readChangeFeed", "true")
+    offsets = Path(checkpoint_dir) / "offsets"
+    has_checkpoint = offsets.exists() and any(offsets.iterdir())
+    if starting_version is None and not has_checkpoint:
+        # Delta CDF streaming needs a starting version on first boot. Start at
+        # the beginning of the upstream table's CDF history; tables whose CDF
+        # was enabled after creation can pass --starting-version explicitly.
+        starting_version = 0
     if starting_version is not None:
         reader = reader.option("startingVersion", str(starting_version))
     stream = reader.load(str(source_path))
 
     def batch(changes_df: DataFrame, batch_id: int) -> None:
-        snapshots = {logical: store.read(logical) for logical in product.snapshots}
-        apply_rt_micro_batch(spark, product, changes_df, snapshots, sink)
+        # ``batch_df`` carries the streaming query's own SparkSession; register
+        # the snapshot tables in that same session so the product SQL (which
+        # references both ``rt_changes`` and the snapshot views) resolves.
+        session = changes_df.sparkSession
+        snapshots = {
+            logical: session.read.format("delta").load(
+                str(paths.lake_path(product.domain, *logical.split("_", 1)))
+            )
+            for logical in product.snapshots
+        }
+        apply_rt_micro_batch(session, product, changes_df, snapshots, sink)
 
     writer = (
         stream.writeStream.foreachBatch(batch)

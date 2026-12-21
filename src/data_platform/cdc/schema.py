@@ -138,6 +138,204 @@ def canonical_schema(schema: dict) -> str:
     return json.dumps(schema, sort_keys=True, separators=(",", ":"))
 
 
+# --- Debezium 2.x Postgres envelope (wire layout matching the connector) ------
+
+
+def debezium_envelope_schema(
+    contract: dict, table: str, namespace: str | None = None
+) -> dict:
+    """Avro schema matching Debezium 2.x Postgres envelope wire layout.
+
+    Debezium auto-registers its own envelope (``Envelope`` with ``before``/
+    ``after`` row records, ``source``, ``transaction``, ``op``, ``ts_ms``,
+    ``ts_us``, ``ts_ns``); its registered schema references the Source record
+    by name without defining it. This local definition mirrors the connector
+    wire layout so the streaming decoder can read Debezium-framed values
+    without needing a complete registry schema; the row fields still come from
+    the ODCS contract.
+    """
+    row_schema = row_avro_schema(contract, table, namespace)
+    table_name = _sanitize(table)
+    ns = row_schema["namespace"]
+    row_fields = row_schema["fields"]
+    source_fields = [
+        {"name": "version", "type": "string"},
+        {"name": "connector", "type": "string"},
+        {"name": "name", "type": "string"},
+        {"name": "ts_ms", "type": "long"},
+        {"name": "snapshot", "type": ["string", "null"]},
+        {"name": "db", "type": "string"},
+        {"name": "sequence", "type": ["null", "string"], "default": None},
+        {"name": "ts_us", "type": ["null", "long"], "default": None},
+        {"name": "ts_ns", "type": ["null", "long"], "default": None},
+        {"name": "schema", "type": "string"},
+        {"name": "table", "type": "string"},
+        {"name": "txId", "type": ["null", "long"], "default": None},
+        {"name": "lsn", "type": ["null", "long"], "default": None},
+        {"name": "xmin", "type": ["null", "long"], "default": None},
+    ]
+    return {
+        "type": "record",
+        "name": "Envelope",
+        "namespace": f"debezium.{table_name}",
+        "fields": [
+            {
+                "name": "before",
+                "type": [
+                    "null",
+                    {"type": "record", "name": "Value", "fields": row_fields},
+                ],
+                "default": None,
+            },
+            {"name": "after", "type": ["null", "Value"], "default": None},
+            {
+                "name": "source",
+                "type": {
+                    "type": "record",
+                    "name": "io.debezium.connector.postgresql.Source",
+                    "fields": source_fields,
+                },
+            },
+            {
+                "name": "transaction",
+                "type": [
+                    "null",
+                    {
+                        "type": "record",
+                        "name": "block",
+                        "namespace": "event",
+                        "fields": [
+                            {"name": "id", "type": "string"},
+                            {"name": "total_order", "type": "long"},
+                            {"name": "data_collection_order", "type": "long"},
+                        ],
+                    },
+                ],
+                "default": None,
+            },
+            {"name": "op", "type": "string"},
+            {"name": "ts_ms", "type": ["null", "long"], "default": None},
+            {"name": "ts_us", "type": ["null", "long"], "default": None},
+            {"name": "ts_ns", "type": ["null", "long"], "default": None},
+        ],
+    }
+
+
+def _collect_records(node, found: dict[str, dict]) -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "record" and isinstance(node.get("name"), str):
+            found[node["name"]] = node
+        for value in node.values():
+            _collect_records(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _collect_records(value, found)
+
+
+def _resolve_after_record(schema: dict) -> dict:
+    after_type = None
+    for field in schema.get("fields", []):
+        if field.get("name") == "after":
+            after_type = field.get("type")
+            break
+    if after_type is None:
+        if schema.get("type") == "record":
+            return schema
+        raise KeyError("schema has no `after` field")
+    if isinstance(after_type, list):
+        branches = [b for b in after_type if b != "null"]
+        after_type = branches[0] if branches else None
+    if isinstance(after_type, dict):
+        return after_type
+    found: dict[str, dict] = {}
+    _collect_records(schema, found)
+    if after_type in found:
+        return found[after_type]
+    for name, record in found.items():
+        if name.split(".")[-1] == after_type:
+            return record
+    raise KeyError(f"cannot resolve after record {after_type!r}")
+
+
+def row_fields_from_schema(schema: dict) -> list[dict]:
+    """Fields of the row record (`after`) of a registered Avro schema."""
+    return list(_resolve_after_record(schema).get("fields", []))
+
+
+def _avro_base_type(node: Any) -> str:
+    if isinstance(node, list):
+        branches = [b for b in node if b != "null"]
+        node = branches[0] if branches else "null"
+    if isinstance(node, dict):
+        kind = node.get("type")
+        if isinstance(kind, dict):
+            return _avro_base_type(kind)
+        if isinstance(kind, list):
+            return _avro_base_type(kind)
+        return str(kind)
+    return str(node)
+
+
+def _allows_null(node: Any) -> bool:
+    if isinstance(node, list):
+        return any(branch == "null" or _allows_null(branch) for branch in node)
+    if isinstance(node, dict):
+        kind = node.get("type")
+        if isinstance(kind, list):
+            return "null" in kind
+        return kind == "null"
+    return node == "null"
+
+
+_ALIGN_COMPATIBLE = {
+    "string": {"string"},
+    "long": {"int", "long"},
+    "double": {"float", "double", "int", "long"},
+    "boolean": {"boolean"},
+    "int": {"int", "long"},
+    "timestamp-micros": {"long", "int"},
+    "timestamp-millis": {"long", "int"},
+}
+
+
+def alignment_errors(
+    contract: dict, table: str, registered_schema: dict, namespace: str | None = None
+) -> list[str]:
+    """ODCS source contract ↔ registered Avro row (`after`) field alignment.
+
+    Checks field names/order and compatible base types (Avro promotions such as
+    Debezium `int` → ODCS integer `long` are accepted) and that required ODCS
+    columns are non-null in the registered row record.
+    """
+    expected = row_avro_schema(contract, table, namespace)["fields"]
+    actual = row_fields_from_schema(registered_schema)
+    errors: list[str] = []
+    expected_names = [f["name"] for f in expected]
+    actual_names = [f["name"] for f in actual]
+    if expected_names != actual_names:
+        missing = [n for n in expected_names if n not in actual_names]
+        extra = [n for n in actual_names if n not in expected_names]
+        if missing:
+            errors.append(f"missing_field:{missing}")
+        if extra:
+            errors.append(f"unknown_field:{extra}")
+        if not missing and not extra:
+            errors.append("field_order_mismatch")
+        return errors
+    for expected_field, actual_field in zip(expected, actual):
+        expected_type = _avro_base_type(expected_field["type"])
+        actual_type = _avro_base_type(actual_field["type"])
+        compatible = _ALIGN_COMPATIBLE.get(expected_type, {expected_type})
+        if actual_type not in compatible:
+            errors.append(
+                f"type_mismatch:{expected_field['name']}:{expected_type}!={actual_type}"
+            )
+        required = "default" not in expected_field
+        if required and _allows_null(actual_field["type"]):
+            errors.append(f"null_required:{expected_field['name']}")
+    return errors
+
+
 # --- validation -------------------------------------------------------------
 
 

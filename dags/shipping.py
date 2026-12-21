@@ -13,6 +13,7 @@ from shipping.pipeline import (
     run_bronze,
     run_gold,
     run_silver,
+    run_streaming_health,
     run_verify,
     seed_store,
 )
@@ -57,6 +58,12 @@ def task_verify():
     return result
 
 
+def task_streaming():
+    # Streaming health: report streaming-owned *_rt tables (materialize via
+    # `python -m data_platform.streaming.cli rt ...` or the streaming DAG).
+    return run_streaming_health(_store())
+
+
 with DAG(
     dag_id="shipping",
     start_date=datetime(2026, 1, 1),
@@ -69,5 +76,6 @@ with DAG(
     silver = PythonOperator(task_id="silver", python_callable=task_silver)
     gold = PythonOperator(task_id="gold", python_callable=task_gold)
     verify = PythonOperator(task_id="verify", python_callable=task_verify)
+    streaming = PythonOperator(task_id="streaming", python_callable=task_streaming)
 
-    generate >> bronze >> silver >> gold >> verify
+    generate >> bronze >> silver >> gold >> verify >> streaming

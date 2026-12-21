@@ -8,21 +8,40 @@ Where things live and which doc to read first.
 src/data_platform/      shared platform
   batch.py              dbt shell: Spark Thrift Server lifecycle + dbt CLI (per-domain project, run/build/test, lake-root branding)
   io/                   TableStore seam: DeltaStore (real) + MemoryStore (fake); spark.py Spark/UC session
-                        (delta-spark + unitycatalog-spark + delta-iceberg), uc.py UC client, trino.py Trino HTTP helper,
-                        thriftserver.py local/Compose server launcher, readers.py/writers.py/paths.py
+                        (delta-spark + unitycatalog-spark + delta-iceberg + optional Iceberg REST runtime), uc.py UC client
+                        (+ UniForm freshness), trino.py Trino HTTP helper, thriftserver.py local/Compose server launcher,
+                        readers.py/writers.py (Delta append/options/txn), paths.py
   quarantine.py         shared reject schema (reason_code, rejected_at, source_table)
   auth.py               Entra ID OIDC fixture (U2M/M2M, env-driven, disabled by default)
+  cdc/                  CDC transport + schema gate (AC-21): topics.py (<domain>.<entity>.cdc, natural-key key,
+                        3 partitions default), schema.py (ODCS→Avro envelope, Debezium 2.x wire schema,
+                        structural validation, backward-compatibility check, ODCS↔registered alignment),
+                        registry.py (Apicurio Confluent-compatible ccompat client), producer.py (structural
+                        gate before publish), setup.py (topics + schema alignment + Debezium connector CLI)
+  streaming/            Spark Structured Streaming (AC-22/AC-23, AC-25):
+                        ingest.py (Kafka Avro → contract-gate safety net → bronze Delta CDF + quarantine,
+                        Confluent 5-byte + Apicurio/Debezium 9-byte framing, checkpoint/Delta txn idempotent),
+                        rt.py (Delta CDF → SQL in foreachBatch → natural-key MERGE; trigger 30 min default
+                        1–50 configurable; single-writer *_rt; DeltaRtSink + IcebergRtSink),
+                        iceberg.py (native Iceberg via UC Iceberg REST, no Delta/UniForm),
+                        cli.py (bronze / rt jobs with --available-now)
+  watermark.py          updated_at watermark ingestion for non-CDC reference sources (bronze append-only)
 domains:
   src/shipping/         shipping domain
-    generate/           synthetic sources + dirty-data injector (seeded)
+    generate/           synthetic sources + dirty-data injector (seeded); CPPI reference carries updated_at
     bronze/ingest.py    shared shell: read raw → enforce_source → append bronze + quarantine
     contracts/          check.py (enforce/assert gates) + specs/*.yaml (ODCS)
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_fake/run_real
+    streaming/          gold_port_performance_rt RtProduct (Delta CDF SQL + native Iceberg sink schema)
+    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_fake/run_real
   src/finance/          finance (trade-finance) domain — same platform seams, no shipping imports
     generate/           applicants, letters_of_credit, presentations generator + dirty-data manifest
     bronze/ingest.py    finance ingest shell (source_trade_finance contract gate → bronze + quarantine)
     contracts/          check.py + specs/ (source_trade_finance + 3 gold ODCS contracts)
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_fake/run_real
+    streaming/          gold_document_discrepancies_rt RtProduct
+    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_fake/run_real
+cdc/oltp/               Postgres OLTP DDL per domain (shipping_schema.sql, finance_schema.sql; wal_level=logical)
+cdc/debezium/           Debezium Postgres connector configs per domain (topic routing <domain>.<entity>.cdc,
+                        Avro + Apicurio converter, natural-key key)
 dbt/shared/macros/      shared dbt macros: lake paths, control table, delta_cdf_merge + delta_scd2 materializations
 dbt/shipping/           shipping dbt project (dbt-spark)
   dbt_project.yml       silver/gold config (+schema, tags, CDF/UniForm table properties, vars)
@@ -42,15 +61,20 @@ conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, loc
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
 trino/catalog/          shipping_dev.properties + finance_dev.properties (read-only UC Iceberg REST catalogs, local fs)
                         + uniform_gate.properties (ADR 0008 no-HMS validation gate) + gitignored metastore/
-dags/shipping.py        Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify
-dags/finance.py         Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify
+dags/shipping.py        Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
+dags/finance.py         Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
 tests/
   unit/                 thin-interface/shell tests (MemoryStore), finance generator/contracts/silver/gold/verify,
-                        test_dbt_batch.py (shipping dbt models/CDF/quarantine), test_finance_silver.py / test_finance_gold.py,
+                        test_dbt_batch.py (shipping dbt models/CDF/quarantine/SCD2 snapshot), test_finance_silver.py / test_finance_gold.py,
                         test_domain_isolation.py, test_uniform_gate.py (catalog-managed UniForm V3 gate),
-                        test_trino.py (live serving), test_uc.py, traceability
-  contract/             ODCS YAML validity (shipping + finance)
-  pipeline/             fake-world e2e (run_fake) + determinism (shipping + finance)
+                        test_trino.py (live serving + UniForm freshness), test_uc.py, traceability,
+                        test_kafka_cdc.py (live Kafka topic shape/Avro roundtrip; skips when Kafka absent),
+                        test_streaming_ingest.py (micro-batch gate/quarantine/Debezium framing),
+                        test_streaming_rt.py (CDF micro-batch SQL/MERGE/trigger/native Iceberg sink),
+                        test_watermark_ingest.py (updated_at watermark incrementality/late rows)
+  contract/             ODCS YAML validity (shipping + finance) + ODCS↔Avro alignment/evolution (test_avro_contracts.py)
+  pipeline/             fake-world e2e (run_fake) + determinism (shipping + finance) + streaming fake world
+                        (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_fake_world.py)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run / make run-finance only
 data/reference/         vendored CPPI csv
 docs/functional/
@@ -86,6 +110,10 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run`/`run-finance`/dbt auto-starts one locally if absent)
 - `make dbt-build` / `make dbt-silver` / `make dbt-gold` / `make dbt-test` — run dbt (`build`/`run`/`test`) against the Thrift Server for `data/lake` (`DOMAIN=finance` selects the finance project; `lake-root` override: `LAKE_ROOT=...`)
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
+- `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
+- `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
+- `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
+- `make test-streaming` — streaming unit/contract/fake-world subset (live Kafka tests skip cleanly when services are down)
 - `make test` / `make clean` — suite / cleanup
 
 ## Query with Trino / DBeaver
@@ -103,12 +131,20 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - Serving scope (ADR 0007/0008/0009): local dev Trino reads the mounted `file://` lake with no standing keys.
   Vended MinIO/S3 credentials and Entra ID OIDC (U2M/M2M) require the M5 MinIO target and a real Entra tenant
   supplied via environment (`.env.example`; never committed) — no vending/auth is faked locally.
+- Streaming (M3): `gold_port_performance_rt` / `gold_document_discrepancies_rt` are native Iceberg tables written
+  by Spark through UC's Iceberg REST catalog (`UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` on the local UC
+  service; tables materialize under `data/lake/__unitystorage/tables/...` as `ICEBERG`/`MANAGED` in UC) and
+  read by Trino through the same `shipping_dev`/`finance_dev` catalog — no Delta/UniForm step for `*_rt`.
+  Debezium/Apicurio use the native Apicurio API and Apicurio's Confluent-compatible `ccompat/v7` API serves
+  schema registration/alignment; checkpoints live under `data/lake/<domain>/_streaming/checkpoints` (or `--checkpoint`).
 
 ## Environment
 
 - Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 4.0.5 + Delta 4.4.1 + Unity Catalog 0.8.0 (UC Spark connector `io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0`, UniForm converter `io.delta:delta-iceberg_2.13:4.4.1`), local pip + Java 17
 - dbt: optional `dbt` extra (`dbt-spark[pyhive]==1.11.1`, dbt-core 1.10+ — Spark 4 support); projects in `dbt/shipping/` and `dbt/finance/` (shared macros in `dbt/shared/macros/`)
-- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog` while the batch DAG runs or raise VM memory
+- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog`/streaming services while the batch DAG or streaming Spark jobs run, or raise VM memory
+- Spark streaming extra packages: `org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5` (Kafka source, resolved by the streaming CLI) and `org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0` (native Iceberg REST sink for `*_rt`); both are fetched from Maven via `spark.jars.packages` on first use
+- Streaming stack (Compose profile `streaming`): `kafka` (`apache/kafka:3.9.0` KRaft, port 9092), `apicurio` (`apicurio/apicurio-registry-mem:2.6.2.Final`, port 8088 → ccompat `/apis/ccompat/v7`), `debezium` (`debezium/connect:2.7.3.Final`, port 8083), `oltp-shipping` (5433), `oltp-finance` (5434); connector configs in `cdc/debezium/`, DDL in `cdc/oltp/`
 - Spark Thrift Server: `conf/spark-thriftserver.conf`; Compose service `spark-thriftserver` (`apache/spark:4.0.5-scala2.13-java17-python3-ubuntu`, port 10000); jars resolved into `.dbt_deps/ivy`
 - Auth: Entra ID OIDC fixture is env-driven and disabled by default; names in `.env.example`, contract in `docs/adr/0009-entra-id-oidc-fixture.md` (no secrets in the repo)
 - Java: `/opt/homebrew/opt/openjdk@17` (`export JAVA_HOME=...`)

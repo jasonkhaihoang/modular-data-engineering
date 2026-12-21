@@ -25,7 +25,11 @@ from pyspark.sql.types import (
     StructType,
 )
 
-from data_platform.cdc.schema import avro_schema_from_odcs, decode_confluent, row_avro_schema
+from data_platform.cdc.schema import (
+    avro_schema_from_odcs,
+    debezium_envelope_schema,
+    row_avro_schema,
+)
 from data_platform.cdc.topics import topic_name
 from data_platform.io import paths, writers
 
@@ -69,33 +73,33 @@ def spark_schema_from_contract(contract: dict, table: str) -> StructType:
     return StructType(fields)
 
 
-def _decode_udf(schema: dict, allowed_columns: set[str], required_columns: set[str]):
-    parsed = json.loads(json.dumps(schema))
+def _decode_udf(
+    odcs_envelope_schema: dict,
+    debezium_schema: dict,
+    allowed_columns: set[str],
+    required_columns: set[str],
+):
+    import fastavro
 
-    def decode(value):
-        if value is None:
-            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
-        try:
-            payload = bytes(value)
-            if len(payload) < 5 or payload[0] != 0:
-                return {"error": "poison", "after": None, "op": None, "ts_ms": None}
-            _, record = decode_confluent(parsed, payload)
-        except Exception:
-            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
+    odcs_parsed = fastavro.parse_schema(json.loads(json.dumps(odcs_envelope_schema)))
+    debezium_parsed = fastavro.parse_schema(json.loads(json.dumps(debezium_schema)))
+
+    def _read(parsed, data: bytes):
+        return fastavro.schemaless_reader(io.BytesIO(data), parsed)
+
+    def _normalize(record: dict):
         if not isinstance(record, dict):
-            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
+            return None
         op = record.get("op")
+        source = record.get("source") if isinstance(record.get("source"), dict) else {}
         ts_ms = record.get("ts_ms")
+        if ts_ms is None:
+            ts_ms = source.get("ts_ms")
         after = record.get("after")
         if after is None:
             after = record.get("before") if op == "d" else None
         if not isinstance(after, dict):
-            return {
-                "error": "poison" if op != "d" else "delete_without_before",
-                "after": None,
-                "op": op,
-                "ts_ms": ts_ms,
-            }
+            return {"error": "poison" if op != "d" else "delete_without_before", "after": None, "op": op, "ts_ms": ts_ms}
         keys = set(after)
         missing = required_columns - keys
         unknown = keys - allowed_columns
@@ -106,6 +110,34 @@ def _decode_udf(schema: dict, allowed_columns: set[str], required_columns: set[s
         except Exception:
             return {"error": "poison", "after": None, "op": op, "ts_ms": ts_ms}
         return {"error": None, "after": encoded, "op": op, "ts_ms": ts_ms}
+
+    def decode(value):
+        if value is None:
+            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
+        try:
+            payload = bytes(value)
+        except Exception:
+            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
+        if len(payload) < 5 or payload[0] != 0:
+            return {"error": "poison", "after": None, "op": None, "ts_ms": None}
+        # 1) Confluent wire format (magic + 4-byte schema id) used by the
+        #    producer gate / Confluent-compatible clients.
+        try:
+            result = _normalize(_read(odcs_parsed, payload[5:]))
+            if result is not None:
+                return result
+        except Exception:
+            pass
+        # 2) Apicurio legacy wire format (magic + 8-byte global id) used by the
+        #    Debezium Apicurio Avro converter.
+        if len(payload) >= 9:
+            try:
+                result = _normalize(_read(debezium_parsed, payload[9:]))
+                if result is not None:
+                    return result
+            except Exception:
+                pass
+        return {"error": "poison", "after": None, "op": None, "ts_ms": None}
 
     return F.udf(
         decode,
@@ -182,10 +214,11 @@ def split_cdc_batch(
     stamp = now or datetime.now(timezone.utc)
     raw = _with_wire_columns(batch_df)
     envelope_schema = avro_schema_from_odcs(contract, entity, namespace=domain)
+    debezium_schema = debezium_envelope_schema(contract, entity, namespace=domain)
     row_schema = row_avro_schema(contract, entity, namespace=domain)
     allowed = {f["name"] for f in row_schema["fields"]}
     required = {f["name"] for f in row_schema["fields"] if "default" not in f}
-    decode = _decode_udf(envelope_schema, allowed, required)
+    decode = _decode_udf(envelope_schema, debezium_schema, allowed, required)
 
     with_payload = raw.withColumn("_payload_bytes", F.col("value"))
     decoded = with_payload.withColumn("_d", decode(F.col("_payload_bytes"))).select(

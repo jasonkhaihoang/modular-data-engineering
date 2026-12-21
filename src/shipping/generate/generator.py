@@ -85,6 +85,10 @@ def generate_cppi(rng: random.Random) -> list[dict]:
                     "year": year,
                     "rank": min(350, max(1, rank + rng.randint(-5, 5))),
                     "score": round(min(100, max(0, rng.uniform(0, 100))), 2),
+                    # Non-CDC reference source: updated_at drives watermark ingestion.
+                    "updated_at": (_EPOCH + timedelta(days=(year - 2020) * 30)).strftime(
+                        "%Y-%m-%dT%H:%M:%S"
+                    ),
                 }
             )
     return rows

@@ -47,7 +47,7 @@ EVENT_COLUMNS = [
     "event_time",
     "teu",
 ]
-CPPI_COLUMNS = ["locode", "year", "rank", "score"]
+CPPI_COLUMNS = ["locode", "year", "rank", "score", "updated_at"]
 CPPI_YEARS = (2020, 2021, 2022, 2023, 2024, 2025)
 
 FAULTS = (

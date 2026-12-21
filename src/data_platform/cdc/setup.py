@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 from data_platform.cdc.registry import SchemaRegistryClient
-from data_platform.cdc.schema import avro_schema_from_odcs
+from data_platform.cdc.schema import alignment_errors, avro_schema_from_odcs
 from data_platform.cdc.topics import DEFAULT_BOOTSTRAP, ensure_topics, kafka_available
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -57,6 +57,11 @@ def register_connector(connect_url: str, config: dict, timeout: int = 20) -> str
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read().decode()
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")
+        raise RuntimeError(
+            f"Kafka Connect rejected connector {name} at {connect_url}: HTTP {exc.code} {detail}"
+        ) from None
     except (urllib.error.URLError, OSError) as exc:
         raise RuntimeError(f"Kafka Connect not reachable at {connect_url}: {exc}") from None
 
@@ -83,11 +88,28 @@ def setup_domain(
     if not registry.is_up():
         result["schemas"] = {"status": "registry-unavailable", "url": registry.base_url}
     else:
-        ids: dict[str, int] = {}
+        schemas: dict[str, dict] = {}
         for spec in specs:
-            schema = avro_schema_from_odcs(contract, spec.entity, namespace=domain)
-            ids[spec.value_subject] = registry.register(spec.value_subject, schema)
-        result["schemas"] = ids
+            subject = spec.value_subject
+            existing = registry.latest(subject)
+            if existing is None:
+                schema = avro_schema_from_odcs(contract, spec.entity, namespace=domain)
+                schema_id = registry.register(subject, schema)
+                schemas[subject] = {"id": schema_id, "status": "registered"}
+            else:
+                errors = alignment_errors(contract, spec.entity, existing, namespace=domain)
+                if errors:
+                    raise RuntimeError(
+                        f"{subject}: registered Avro schema is misaligned with ODCS "
+                        f"{contract_name}: {errors}"
+                    )
+                latest = registry._req("GET", f"/subjects/{subject}/versions/latest")
+                schemas[subject] = {
+                    "id": int(latest.get("id", 0)),
+                    "status": "aligned",
+                    "name": existing.get("name"),
+                }
+        result["schemas"] = schemas
 
     if connector_path is not None:
         config = json.loads(Path(connector_path).read_text())

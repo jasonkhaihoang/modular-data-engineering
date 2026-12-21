@@ -34,6 +34,7 @@ EVENT_COLS = [
     "event_time",
     "teu",
 ]
+CPPI_COLS = ["locode", "year", "rank", "score", "updated_at"]
 
 # --- tiny dirty fixture rows (deterministic, covers every reason code) -------
 
@@ -77,6 +78,13 @@ def _write_bronze(spark, lake):
         "vessels": (VESSELS, VESSEL_COLS),
         "voyages": (VOYAGES, VOYAGE_COLS),
         "container_events": (EVENTS, EVENT_COLS),
+        "cppi": (
+            [
+                ("SGSIN", 2024, 1, 95.0, "2024-01-01T00:00:00"),
+                ("NLRTM", 2024, 2, 90.0, "2024-01-01T00:00:00"),
+            ],
+            CPPI_COLS,
+        ),
     }
     for entity, (rows, cols) in frames.items():
         df = spark.createDataFrame(rows, cols)
@@ -414,3 +422,81 @@ def test_full_refresh(incremental_state):
         incremental_state["control_after_full_refresh"]
         == incremental_state["control_after_change"]
     )
+
+
+def test_scd2_snapshot(spark, tmp_path):
+    """TC-63, AC-24: SCD2 snapshot over the watermark-ingested reference source."""
+    lake = tmp_path / "lake"
+    bronze = lake / "shipping" / "bronze" / "cppi"
+    writers.write_delta(
+        spark.createDataFrame(
+            [
+                ("SGSIN", 2024, 1, 95.0, "2024-01-01T00:00:00"),
+                ("NLRTM", 2024, 2, 90.0, "2024-01-01T00:00:00"),
+            ],
+            CPPI_COLS,
+        ),
+        bronze,
+        mode="overwrite",
+        change_data_feed=True,
+    )
+    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+
+    def snapshot():
+        df = _read(spark, lake, "silver", "port_reference_history")
+        return sorted(
+            (r["locode"], int(r["year"]), int(r["rank"]), r["is_current"], r["valid_to"])
+            for r in df.collect()
+        )
+
+    initial = snapshot()
+    assert [(r[0], r[1], r[2], r[3]) for r in initial] == [
+        ("NLRTM", 2024, 2, True),
+        ("SGSIN", 2024, 1, True),
+    ]
+
+    # watermark ingestion appends a changed SGSIN row and an unchanged NLRTM row
+    writers.write_delta(
+        spark.createDataFrame(
+            [
+                ("SGSIN", 2024, 3, 91.0, "2024-02-01T00:00:00"),
+                ("NLRTM", 2024, 2, 90.0, "2024-02-01T00:00:00"),
+            ],
+            CPPI_COLS,
+        ),
+        bronze,
+        mode="append",
+        change_data_feed=True,
+    )
+    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    after_change = snapshot()
+    assert [(r[0], r[1], r[2], r[3]) for r in after_change] == [
+        ("NLRTM", 2024, 2, True),
+        ("SGSIN", 2024, 1, False),
+        ("SGSIN", 2024, 3, True),
+    ]
+    closed = [r for r in after_change if r[0] == "SGSIN" and r[2] == 1][0]
+    assert closed[4] is not None
+    current = [r for r in after_change if r[0] == "SGSIN" and r[2] == 3][0]
+    assert current[4] is None
+
+    # rerun with no new data creates no new version
+    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    assert snapshot() == after_change
+
+    # a later change to NLRTM closes its old version and adds one new version
+    writers.write_delta(
+        spark.createDataFrame(
+            [("NLRTM", 2024, 4, 85.0, "2024-03-01T00:00:00")], CPPI_COLS
+        ),
+        bronze,
+        mode="append",
+        change_data_feed=True,
+    )
+    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    assert [(r[0], r[1], r[2], r[3]) for r in snapshot()] == [
+        ("NLRTM", 2024, 2, False),
+        ("NLRTM", 2024, 4, True),
+        ("SGSIN", 2024, 1, False),
+        ("SGSIN", 2024, 3, True),
+    ]

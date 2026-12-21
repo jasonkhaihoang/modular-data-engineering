@@ -65,6 +65,7 @@ erDiagram
 | `gold_lc_exposure` | applicant × currency | LC count, total issued, total drawn, utilization % |
 | `gold_portfolio_summary` | month × currency | LC count, issued amount, drawn amount, utilization % |
 | `gold_document_discrepancies` | month × doc_type | presentation count, discrepancy count, discrepancy rate % |
+| `gold_document_discrepancies_rt` (streaming candidate, native Iceberg) | month × doc_type | near-real-time version from Delta CDF |
 
 ## 6. Functional requirements
 

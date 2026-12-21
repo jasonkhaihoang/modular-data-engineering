@@ -93,6 +93,7 @@ erDiagram
 | Product | Grain | Key metrics |
 |---------|-------|-------------|
 | `gold_port_performance` | port × month | vessel calls, total TEU, avg dwell hrs, on-time % |
+| `gold_port_performance_rt` (streaming candidate, native Iceberg) | port × month | near-real-time version of `gold_port_performance` from Delta CDF |
 | `gold_voyage_economics` | voyage | lane, utilization %, delay hrs, TEU-miles proxy |
 | `gold_container_journeys` | container | origin → dest, transship count, total dwell hrs |
 

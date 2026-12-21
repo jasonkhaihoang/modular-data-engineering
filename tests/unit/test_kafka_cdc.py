@@ -81,7 +81,10 @@ def test_connector_configs_match_topics_and_avro():
         assert config["topic.prefix"] == domain
         assert config["key.converter"].endswith("AvroConverter")
         assert config["value.converter"].endswith("AvroConverter")
-        assert "ccompat" in config["value.converter.schema.registry.url"]
+        # Apicurio serves the native API to the Connect converter and the
+        # Confluent-compatible ccompat API to consumers/producers/tests.
+        assert config["value.converter.apicurio.registry.url"] == "http://apicurio:8080"
+        assert config["key.converter.apicurio.registry.url"] == "http://apicurio:8080"
         regex = config["transforms.route.regex"]
         replacement = re.sub(r"\$(\d+)", r"\\g<\1>", config["transforms.route.replacement"])
         included = set(config["table.include.list"].split(","))
@@ -117,15 +120,24 @@ def test_topic_partitions_and_avro_roundtrip():
     spec = SHIPPING_TOPICS["container_events"]
     contract = load_shipping_contract("source_container_events")
     envelope = avro_schema_from_odcs(contract, "container_events", namespace="shipping")
-    schema_id = registry.register(spec.value_subject, envelope)
+    existing = registry.latest(spec.value_subject)
+    if existing is None:
+        schema_id = registry.register(spec.value_subject, envelope)
+    else:
+        # Debezium may have auto-registered its own envelope first; the wire
+        # value written by this test's producer is still our ODCS-derived
+        # envelope, so reuse the registered id without re-registering.
+        latest = registry._req("GET", f"/subjects/{spec.value_subject}/versions/latest")
+        schema_id = int(latest["id"])
 
     assert ensure_topics([spec], BOOTSTRAP)[spec.name] in ("created", "exists")
     meta = describe_topics([spec.name], BOOTSTRAP)
     assert meta[spec.name]["partitions"] == spec.partitions == 3
 
+    sample_event = {**SAMPLE_EVENT, "event_id": f"E-TC57-{int(time.time() * 1000)}"}
     publisher = KafkaPublisher(BOOTSTRAP)
     producer = CdcProducer(spec, contract, schema_id, publisher)
-    expected_key = spec.key_bytes(SAMPLE_EVENT)
+    expected_key = spec.key_bytes(sample_event)
     consumer = Consumer(
         {
             "bootstrap.servers": BOOTSTRAP,
@@ -137,14 +149,14 @@ def test_topic_partitions_and_avro_roundtrip():
     try:
         consumer.subscribe([spec.name])
         published, rejected = producer.publish_many(
-            [SAMPLE_EVENT, {**SAMPLE_EVENT, "teu": None}]
+            [sample_event, {**sample_event, "teu": None}]
         )
         assert len(published) == 1 and len(rejected) == 1
         match = _consume_matching(consumer, spec.name, expected_key, timeout=20.0)
         assert match is not None
         decoded_id, decoded = decode_confluent(envelope, match.value())
         assert decoded_id == schema_id
-        assert decoded["after"] == SAMPLE_EVENT
+        assert decoded["after"] == sample_event
         assert decoded["op"] == "c"
         assert match.key() == expected_key
     finally:

@@ -18,6 +18,7 @@ from finance.bronze.ingest import ingest
 from finance.contracts.check import assert_product
 from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
 from finance.generate.generator import generate_all
+from finance.streaming import RT_TABLES
 
 ENTITIES = ["applicants", "letters_of_credit", "presentations"]
 SILVER_TABLES = [
@@ -30,6 +31,7 @@ SILVER_TABLES = [
     "silver_applicants_history",
 ]
 GOLD_TABLES = ["gold_lc_exposure", "gold_portfolio_summary", "gold_document_discrepancies"]
+STREAMING_RT_TABLES = list(RT_TABLES)
 GOLD_ENTITIES = ("lc_exposure", "portfolio_summary", "document_discrepancies")
 ENTITY_CONTRACTS = {entity: "source_trade_finance" for entity in ENTITIES}
 COLUMNS = {
@@ -98,6 +100,19 @@ def run_verify(store: TableStore) -> dict[str, int | bool]:
         ).count()
         == 0,
     }
+
+
+def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
+    """Health summary for streaming-owned *_rt tables (batch DAG streaming task)."""
+    result: dict[str, int | bool | str] = {}
+    for table in STREAMING_RT_TABLES:
+        if store.exists(table):
+            result[f"{table}_rows"] = store.read(table).count()
+        else:
+            result[f"{table}_rows"] = 0
+    if not any(v for k, v in result.items() if k.endswith("_rows")):
+        result["status"] = "not_materialized"
+    return result
 
 
 _FAKE_RUNS = itertools.count(1)

@@ -62,7 +62,11 @@ class DeltaStore:
             writers.write_parquet(df, path, mode)
             return
         writers.write_delta(
-            df, path, mode, change_data_feed=self._cdf_layer(table)
+            df,
+            path,
+            mode,
+            change_data_feed=self._cdf_layer(table),
+            options={"mergeSchema": "true"} if mode == "append" else None,
         )
         self._register(table, df)
 

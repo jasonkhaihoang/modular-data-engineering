@@ -1,11 +1,18 @@
-.PHONY: run run-finance test install clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test
+.PHONY: run run-finance test install clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
 ENV ?= dev
+ENTITY ?= container_events
+PRODUCT ?= gold_port_performance_rt
 UNITY_CATALOG_URL ?= http://localhost:8082
 TRINO_URL ?= http://localhost:8081
 THRIFT_BIND_HOST ?= localhost
+KAFKA_BOOTSTRAP ?= localhost:9092
+SCHEMA_REGISTRY_URL ?= http://localhost:8088/apis/ccompat/v7
+CONNECT_URL ?= http://localhost:8083
+UC_ICEBERG_REST_URI ?= http://localhost:8082/api/2.1/unity-catalog/iceberg
+LAKE_ROOT ?= data/lake
 
 install:
 	pip install -e ".[dev]"
@@ -42,6 +49,34 @@ trino-register-finance:
 	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
 		$(PY) -m data_platform.io.trino --domain finance \
 		--tables lc_exposure,portfolio_summary,document_discrepancies
+
+# --- CDC + streaming (M3) ----------------------------------------------------
+streaming-up:
+	docker compose --profile streaming up -d kafka apicurio debezium oltp-shipping oltp-finance
+
+streaming-down:
+	docker compose --profile streaming stop kafka apicurio debezium oltp-shipping oltp-finance
+
+cdc-setup:
+	PYTHONPATH=src $(PY) -m data_platform.cdc.setup --domain $(DOMAIN) \
+		--bootstrap $(KAFKA_BOOTSTRAP) --registry-url $(SCHEMA_REGISTRY_URL) \
+		--connect-url $(CONNECT_URL)
+
+streaming-bronze:
+	PYTHONPATH=src $(PY) -m data_platform.streaming.cli bronze \
+		--domain $(DOMAIN) --entity $(ENTITY) --lake-root $(LAKE_ROOT) \
+		--bootstrap $(KAFKA_BOOTSTRAP) --available-now
+
+streaming-rt:
+	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
+		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
+		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
+		--lake-root $(LAKE_ROOT) --available-now
+
+test-streaming:
+	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
+		tests/unit/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
+		tests/unit/test_watermark_ingest.py tests/pipeline/test_streaming_fake_world.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

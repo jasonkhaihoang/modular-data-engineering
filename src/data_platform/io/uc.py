@@ -226,8 +226,41 @@ def latest_iceberg_metadata(table_path) -> tuple[str, dict]:
     )
     if not files:
         raise FileNotFoundError(f"no UniForm Iceberg metadata under {table_path}/metadata")
-    latest = files[-1]
+    latest = files[-1].resolve()
     return latest.as_uri(), json.loads(latest.read_text())
+
+
+def latest_delta_version(table_path) -> int:
+    """Latest Delta commit version from the log file names."""
+    from pathlib import Path
+
+    versions = [
+        int(p.stem)
+        for p in (Path(table_path) / "_delta_log").glob("*.json")
+        if p.stem.isdigit()
+    ]
+    if not versions:
+        raise FileNotFoundError(f"no Delta commits under {table_path}/_delta_log")
+    return max(versions)
+
+
+def uniform_freshness(table_path) -> dict[str, int]:
+    """UniForm async conversion freshness: Delta version vs Iceberg sidecar version.
+
+    UC 0.8 caps an external table's stored ``converted-delta-version`` at 0/1
+    (ADR 0008), so freshness is measured from the Iceberg metadata sidecar's
+    ``delta-version`` property against the latest Delta commit version. The
+    sidecar can lag/coalesce rapid commits; native Iceberg ``*_rt`` tables have
+    no such lag.
+    """
+    metadata_location, metadata = latest_iceberg_metadata(table_path)
+    converted = int(metadata.get("properties", {}).get("delta-version", 0))
+    latest = latest_delta_version(table_path)
+    return {
+        "delta_version": latest,
+        "iceberg_delta_version": converted,
+        "lag": max(0, latest - converted),
+    }
 
 
 def _delta_last_commit_ms(table_path) -> int:

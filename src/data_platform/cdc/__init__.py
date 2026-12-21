@@ -23,14 +23,17 @@ from data_platform.cdc.registry import (
 )
 from data_platform.cdc.schema import (
     CompatibilityError,
+    alignment_errors,
     avro_schema_from_odcs,
     compatibility_errors,
+    debezium_envelope_schema,
     decode_confluent,
     decode_value,
     encode_confluent,
     encode_value,
     is_backward_compatible,
     row_avro_schema,
+    row_fields_from_schema,
     validate_record,
 )
 from data_platform.cdc.topics import (
@@ -54,8 +57,10 @@ __all__ = [
     "SchemaRegistryError",
     "StructuralGateError",
     "TopicSpec",
+    "alignment_errors",
     "avro_schema_from_odcs",
     "compatibility_errors",
+    "debezium_envelope_schema",
     "decode_confluent",
     "decode_value",
     "describe_topics",
@@ -65,6 +70,7 @@ __all__ = [
     "is_backward_compatible",
     "kafka_available",
     "row_avro_schema",
+    "row_fields_from_schema",
     "topic_catalog",
     "topic_name",
     "validate_record",

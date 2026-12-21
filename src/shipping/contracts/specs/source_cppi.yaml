@@ -23,11 +23,14 @@ schema:
       - name: score
         type: number
         required: false
+      - name: updated_at
+        type: string
+        required: true
 quality:
   - rule: locode in 15-port dimension
     severity: error
 sla:
-  freshness: static vendored file
+  freshness: reference snapshot ingested incrementally on updated_at watermark
 team:
   - data-platform
 roles:

@@ -15,10 +15,12 @@ from data_platform.io import paths, writers
 from data_platform.io.spark import get_spark
 from data_platform.io.store import DeltaStore, MemoryStore, TableStore
 from data_platform.io import uc
+from data_platform.watermark import ingest_watermark
 from shipping.bronze.ingest import ingest
-from shipping.contracts.check import assert_product
+from shipping.contracts.check import assert_product, enforce_source
 from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
 from shipping.generate.generator import generate_all
+from shipping.streaming import RT_TABLES
 
 ENTITIES = ["vessels", "voyages", "container_events", "cppi"]
 SILVER_TABLES = [
@@ -28,8 +30,10 @@ SILVER_TABLES = [
     "silver_vessels_quarantine",
     "silver_voyages_quarantine",
     "silver_container_events_quarantine",
+    "silver_port_reference_history",
 ]
 GOLD_TABLES = ["gold_port_performance", "gold_voyage_economics", "gold_container_journeys"]
+STREAMING_RT_TABLES = list(RT_TABLES)
 
 ENTITY_CONTRACTS = {
     "vessels": "source_container_events",
@@ -37,6 +41,9 @@ ENTITY_CONTRACTS = {
     "container_events": "source_container_events",
     "cppi": "source_cppi",
 }
+
+# Non-CDC reference sources ingested incrementally on updated_at.
+WATERMARK_KEYS = {"cppi": ("locode", "year")}
 
 
 def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
@@ -55,6 +62,17 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
 
 def run_bronze(store: TableStore, entities: list[str], now: datetime | None = None) -> None:
     for entity in entities:
+        if entity in WATERMARK_KEYS:
+            ingest_watermark(
+                store,
+                entity,
+                lambda e=entity: store.read(f"raw_{e}"),
+                ENTITY_CONTRACTS[entity],
+                enforce_source,
+                key_columns=WATERMARK_KEYS[entity],
+                now=now,
+            )
+            continue
         ingest(
             store,
             entity,
@@ -103,6 +121,20 @@ def run_verify(store: TableStore) -> dict[str, int | bool]:
     return result
 
 
+def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
+    """Health summary for streaming-owned *_rt tables (batch DAG streaming task)."""
+    result: dict[str, int | bool | str] = {}
+    for table in STREAMING_RT_TABLES:
+        if store.exists(table):
+            df = store.read(table)
+            result[f"{table}_rows"] = df.count()
+        else:
+            result[f"{table}_rows"] = 0
+    if not any(v for k, v in result.items() if k.endswith("_rows")):
+        result["status"] = "not_materialized"
+    return result
+
+
 _FAKE_RUNS = itertools.count(1)
 
 
@@ -115,7 +147,7 @@ def run_fake(
     try:
         seed_store(spark, store, seed, scale)
         run_bronze(store, ENTITIES, now=now)
-        for entity in ("vessels", "voyages", "container_events"):
+        for entity in ("vessels", "voyages", "container_events", "cppi"):
             writers.write_delta(
                 store.read(f"bronze_{entity}"),
                 lake / "shipping" / "bronze" / entity,
