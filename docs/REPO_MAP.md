@@ -108,6 +108,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 - Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 4.0.5 + Delta 4.4.1 + Unity Catalog 0.8.0 (UC Spark connector `io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0`, UniForm converter `io.delta:delta-iceberg_2.13:4.4.1`), local pip + Java 17
 - dbt: optional `dbt` extra (`dbt-spark[pyhive]==1.11.1`, dbt-core 1.10+ — Spark 4 support); projects in `dbt/shipping/` and `dbt/finance/` (shared macros in `dbt/shared/macros/`)
+- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog` while the batch DAG runs or raise VM memory
 - Spark Thrift Server: `conf/spark-thriftserver.conf`; Compose service `spark-thriftserver` (`apache/spark:4.0.5-scala2.13-java17-python3-ubuntu`, port 10000); jars resolved into `.dbt_deps/ivy`
 - Auth: Entra ID OIDC fixture is env-driven and disabled by default; names in `.env.example`, contract in `docs/adr/0009-entra-id-oidc-fixture.md` (no secrets in the repo)
 - Java: `/opt/homebrew/opt/openjdk@17` (`export JAVA_HOME=...`)
