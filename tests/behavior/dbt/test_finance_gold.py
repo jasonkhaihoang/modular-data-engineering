@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from finance import pipeline
+from tests.behavior.dbt.helpers import read_table
 
 
 UTC = timezone.utc
@@ -14,13 +15,9 @@ def _epoch(year, month, day=1):
     return int(datetime(year, month, day, tzinfo=UTC).timestamp())
 
 
-def _read(spark, lake, entity):
-    return spark.read.format("delta").load(str(lake / "finance" / "gold" / entity))
-
-
 def test_run_lc_exposure(spark, finance_dbt_lake):
     """TC-43: gold_lc_exposure grain/metrics, non-negative amounts and bounded utilization."""
-    out = _read(spark, finance_dbt_lake["lake"], "lc_exposure")
+    out = read_table(spark, finance_dbt_lake["lake"], "finance", "gold", "lc_exposure")
     assert out.count() == 2
     assert out.filter("total_issued < 0 OR total_drawn < 0").count() == 0
     assert out.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
@@ -37,7 +34,7 @@ def test_run_lc_exposure(spark, finance_dbt_lake):
 
 def test_run_portfolio_summary(spark, finance_dbt_lake):
     """TC-43: gold_portfolio_summary month x currency totals and utilization."""
-    out = _read(spark, finance_dbt_lake["lake"], "portfolio_summary")
+    out = read_table(spark, finance_dbt_lake["lake"], "finance", "gold", "portfolio_summary")
     assert out.count() == 2
     assert out.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
     assert out.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
@@ -54,7 +51,9 @@ def test_run_portfolio_summary(spark, finance_dbt_lake):
 
 def test_run_document_discrepancies(spark, finance_dbt_lake):
     """TC-43: gold_document_discrepancies month x doc type counts and rate bounds."""
-    out = _read(spark, finance_dbt_lake["lake"], "document_discrepancies")
+    out = read_table(
+        spark, finance_dbt_lake["lake"], "finance", "gold", "document_discrepancies"
+    )
     assert out.count() == 3
     assert out.filter("presentation_count < 0 OR discrepancy_count < 0").count() == 0
     assert out.filter("discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100").count() == 0

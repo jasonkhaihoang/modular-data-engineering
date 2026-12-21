@@ -1,24 +1,94 @@
 # Testing — modular-data-engineering
 
-Four altitudes, and only four. Inner pure functions ride along inside shell
-tests; testing them directly couples tests to implementation.
+Tests are organised by altitude so each test answers one question in our own
+scope. Test our Python logic, shells, dbt model SQL, macros, materializations,
+contracts, configuration, and table/control/checkpoint semantics. Do not test
+dbt Core CLI parsing/output, dbt-spark adapter internals, or Spark/Delta/UC/
+Trino/Kafka internals beyond what an ADR or `TC-N` requires; live checks of our
+configuration and observable outcomes are allowed as opt-in `live` tests.
+
+## Layout
+
+```text
+tests/
+├── contract/                  # ODCS YAML + Avro contract checks
+├── unit/                      # pure Python/SQL logic and static checks (fast, no Delta I/O)
+├── behavior/
+│   ├── seam/                  # TableStore + Delta/Spark seam contracts
+│   ├── shell/                 # one Python job: bronze, watermark, verify, streaming ingest, generator CLI
+│   ├── streaming/             # real stream_rt job behavior on temp Delta CDF + sink
+│   └── dbt/                   # one dbt pipeline against temp Delta + Thrift Server
+│       ├── test_shipping_silver.py
+│       ├── test_shipping_gold.py
+│       ├── test_finance_silver.py
+│       ├── test_finance_gold.py
+│       └── test_delta_cdf_merge.py
+├── pipeline/                  # composed multi-job e2e, real temp Delta
+└── live/                      # opt-in UC/Trino/Kafka/Entra/Docker checks
+```
+
+Flat dbt test filenames avoid pytest module-name collisions across domain
+subdirectories.
 
 ## Altitudes
 
-- **Thin interface**: the seam's contract (`TableStore.read/write/merge`,
-  `enforce_source`, `assert_product`). Proves routing, schemas, breach behaviour.
-- **Imperative shell**: one shared shell per layer (`ingest`; batch silver/gold are
-  dbt models tested against tiny Delta fixtures). Seed `MemoryStore` → run shell →
-  read back → assert rows, counts, reason codes. No hand-built frames into cores.
-- **Fake-world e2e**: full `generate → bronze → silver → gold` via `run_fake`
-  against `MemoryStore`. Proves stage wiring, schemas line up, gold invariants
-  hold, zero Delta files touched, deterministic under fixed seed.
-- **Real smoke e2e**: `make run` against `DeltaStore` + Airflow DAG run. Proves
-  the real lake path: Delta tables written, 3 gold products non-empty, DAG tasks
-  green, DAG output matches local run.
+- **Unit + contract (fast logic/static):**
+  - `tests/unit/`: pure Python logic (generators, CDC schema/topic helpers,
+    trigger bounds, catalog/path/config checks, SQL/model logic via Spark temp
+    views, docs/test-reference checks) and static invariants. No Delta I/O and
+    no external services.
+  - `tests/contract/`: ODCS YAML parse/validate checks, YAML-driven gate
+    mutation proofs, ODCS↔Avro alignment/evolution and the producer structural
+    gate (Spark DataFrames only, no lake writes).
+- **Behavior (one job at a time, real temporary Delta):**
+  - `behavior/seam/`: `TableStore` adapters (`DeltaStore` on temp Delta;
+    `MemoryStore` only as the explicit seam adapter covered by TC-20/TC-31),
+    Delta roundtrip/parameterized SQL (TC-15/TC-16).
+  - `behavior/shell/`: one Python job per test — bronze ingest stops at
+    bronze, watermark ingestion, `run_verify`, generator CLI/seed artifacts,
+    streaming bronze micro-batch (decode/gate/quarantine/CDF/replay). Streaming
+    bronze ingestion is separate from the RT transformation job.
+  - `behavior/streaming/`: RT product SQL/MERGE on temp Delta CDF fixtures plus
+    the real `stream_rt(spark, product, store=..., sink=DeltaRtSink(tmp_path),
+    checkpoint_dir=..., available_now=True)` job with seeded snapshots,
+    checkpoint restart after a new CDF version, and idempotent replay. No
+    Kafka/UC/Iceberg required.
+  - `behavior/dbt/`: one dbt pipeline against tiny temp Delta fixtures through
+    the Spark Thrift Server. Shipping silver/gold and finance silver/gold are
+    split into flat files; shared CDF-window/rerun/full-refresh/SCD2
+    materialization cases live in `test_delta_cdf_merge.py`. Assert tables,
+    rows, control versions and dbt test pass/fail outcomes — never CLI stdout
+    or log formatting.
+- **Pipeline (composed wiring):** per-domain fake-world e2e on an explicit temp
+  lake root (`run_fake(spark, seed, scale, now, lake_root)`): `generate →
+  bronze → dbt silver → dbt gold`; returns stage frames; `run_verify` tests read
+  the same temp lake through `DeltaStore`; determinism checks assert equal frames
+  and zero new files under `data/lake/`. The streaming fake world uses
+  fixed-version Delta CDF fixtures and temp Delta sinks.
+- **Live (opt-in):** UC registration/three-part read, Trino reads/bounds/
+  read-only/no static keys, UniForm freshness and catalog-managed V3 gate,
+  Kafka/Apicurio topic/partition/Avro roundtrip, Schema Registry alignment, and
+  Entra/Docker auth denial. Pure config/helper halves stay in unit/behavior.
+  Register the `live` marker in `pyproject.toml` with `--strict-markers`;
+  default `pytest` excludes live tests (`-m "not live"`). Run live explicitly
+  with `pytest tests/live -m live`. The live UniForm gate writes under
+  `data/lake/_gate` (isolated from domain lake paths) and recreates its probe
+  table.
 
-**Invariants** (asserted at every altitude): gold sanity bounds (dwell ≥ 0,
-on-time % ∈ [0,100], TEU > 0), determinism under fixed seed, AC/TC traceability.
+## Real temp Delta rule
+
+Behavior and pipeline fixtures live under pytest temp directories as real Delta
+tables (Parquet data + `_delta_log`), read/written through `DeltaStore`/Spark
+Delta with a `lake_root` override (or a scoped `paths.LAKE_ROOT` in seam tests).
+
+- `data/lake/` is never modified by tests; both shipping and finance
+  fake-world determinism tests assert zero production lake changes.
+- `MemoryStore` remains only as the explicit `TableStore` seam adapter coverage
+  where TC-20/TC-31 require it (`tests/behavior/seam/test_store.py`). No
+  `MemoryStore` in behavior/fake-world paths.
+- `run_fake` takes an explicit `lake_root`; when it creates its own temp root it
+  cleans it up. `run_verify` tests receive a `DeltaStore`/temp lake instead of
+  reconstructing a `MemoryStore` from frames.
 
 ## Functional specs and test cases
 
@@ -43,22 +113,37 @@ Rules:
 - `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test,
   unique TC IDs, and the `## Test cases` section. Canonical design docs are
   `docs/design/master/*.md` and `docs/design/domains/*.md`.
-- Test cases pick one of the four altitudes above; they do not add a fifth.
+- `tests/unit/test_docs_references.py` checks test file/function references in
+  functional specs, design docs, the explainer and top-level docs resolve to
+  real test files and functions.
+- No AC/TC IDs are pending: serving-auth live tests cover TC-65/AC-26; MinIO
+  credential vending and Entra ID token propagation remain M5/user-tenant items
+  (ADR 0008/0009).
+- Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures
 
-- Session `spark` in `tests/conftest.py` (real local Spark, `get_spark`).
-- Function-scoped `mem_store` per test file (fresh namespace, auto-dropped).
-  Shared-fixture migration is pending — see plan.
-- Live catalog/query tests (`test_uc.py`, `test_trino.py`, `test_uniform_gate.py`)
-  skip unless Unity Catalog (`8082`) / Trino (`8081`) are up and `make run` (or the
-  gate fixture) has produced the tables.
-- dbt model tests (`test_dbt_batch.py`) run the shipping dbt project through the
-  Spark Thrift Server against isolated temp Delta fixtures.
+- Root `tests/conftest.py`: session `spark` (real local Spark via `get_spark`,
+  Spark 4 local stability with `spark.default.parallelism=2`), `entra`, and
+  shared shipping/finance fake-world fixtures on explicit temp lake roots with
+  cleanup.
+- `tests/behavior/dbt/conftest.py`: session-scoped `base_lake`,
+  `incremental_state`, `finance_dbt_lake`, `finance_history_lake` (shared
+  helpers in `tests/behavior/dbt/helpers.py`) so splitting dbt tests by
+  pipeline does not multiply dbt runs.
+- Behavior shell/streaming fixtures use `tmp_path`/`tmp_path_factory` real temp
+  Delta lakes via `DeltaStore(lake_root=...)` and `DeltaRtSink(tmp_path)`.
+- Live tests live under `tests/live/` (marked `live`) and skip cleanly when
+  Compose/Docker services are down; pure config assertions are in unit tests.
+- dbt model tests run the shipping and finance dbt projects through the Spark
+  Thrift Server against isolated temp Delta fixtures.
 
 ## Conventions
 
-- Shell tests assert counts, tables, reason codes — never row contents
-  (row equality belongs to e2e determinism checks only).
+- Behavior tests assert tables, counts, reason codes, control versions and
+  contract outcomes — never dbt CLI stdout/log formatting or engine internals
+  beyond what an ADR/TC requires.
 - Quarantine/reject paths asserted, not just happy paths.
-- Suite budget: unit + contract suite < 5 min on a laptop (AC-9); fake-world/behaviour suite may take longer and is wired into CI/CD later.
+- Suite budget: unit + contract suite < 5 min on a laptop (AC-9); moving
+  Delta-heavy tests into behavior/pipeline keeps the fast suite fast.
+  Behavior/pipeline suites may take longer locally and join CI/CD later.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
@@ -12,10 +13,12 @@ def _merge_condition(keys: list[str]) -> str:
     return " AND ".join(f"t.{k} = s.{k}" for k in keys)
 
 
-def delta_path(table: str, domain: str = "shipping"):
+def delta_path(table: str, domain: str = "shipping", lake_root: str | Path | None = None):
     layer, sep, entity = table.partition("_")
     if not sep or layer not in paths.LAYERS or not entity:
         raise ValueError(f"unknown logical table: {table!r}")
+    if lake_root is not None:
+        return Path(lake_root) / domain / layer / entity
     return paths.lake_path(domain, layer, entity)
 
 
@@ -34,15 +37,20 @@ class DeltaStore:
         env: str = "dev",
         catalog_url: str | None = None,
         catalog: str | None = None,
+        lake_root: str | Path | None = None,
     ):
         self._spark = spark
         self._domain = domain
         self._env = env
         self._catalog = uc.catalog_name(domain, env, catalog)
         self._catalog_url = catalog_url
+        self._lake_root = Path(lake_root) if lake_root is not None else None
+
+    def path(self, table: str):
+        return delta_path(table, self._domain, self._lake_root)
 
     def _path(self, table: str):
-        return delta_path(table, self._domain)
+        return self.path(table)
 
     def read(self, table: str) -> DataFrame:
         path = self._path(table)

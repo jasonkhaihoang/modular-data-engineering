@@ -2,9 +2,17 @@
 
 from datetime import datetime, timezone
 
+from data_platform.io import paths
 from shipping.pipeline import run_fake
 
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
+
+
+def _lake_files():
+    root = paths.LAKE_ROOT
+    if not root.exists():
+        return set()
+    return {str(p) for p in root.rglob("*") if p.is_file()}
 
 
 def test_fake_world_end_to_end(fake_world_out):
@@ -29,13 +37,21 @@ def _comparable(df):
     )
 
 
-def test_fake_world_deterministic(spark):
+def test_fake_world_deterministic(spark, tmp_path):
+    before = _lake_files()
     kwargs = {"seed": 7, "scale": "tiny", "now": FIXED_NOW}
-    one = {k: _comparable(v) for k, v in run_fake(spark, **kwargs).items()}
-    two = {k: _comparable(v) for k, v in run_fake(spark, **kwargs).items()}
+    one = {
+        k: _comparable(v)
+        for k, v in run_fake(spark, lake_root=tmp_path / "run1", **kwargs).items()
+    }
+    two = {
+        k: _comparable(v)
+        for k, v in run_fake(spark, lake_root=tmp_path / "run2", **kwargs).items()
+    }
     assert one.keys() == two.keys()
     for k in one:
         assert one[k] == two[k], k
+    assert _lake_files() == before
 
 
 def test_fake_world_wiring_schemas_line_up(fake_world_out):

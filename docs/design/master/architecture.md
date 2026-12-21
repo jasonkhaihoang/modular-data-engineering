@@ -10,7 +10,7 @@ Domain designs carry business semantics only — ubiquitous language, semantic l
 2. One shared platform (`data_platform`); domains (`shipping`, `finance`) own their data models, contracts, SQL, streaming jobs, dbt projects and semantic models. Platform holds no domain logic; domains do not import each other.
 3. **One writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze.
 4. Contracts are code: ODCS source and product contracts per domain; Avro + Schema Registry are the wire form of CDC source contracts; structural gate at the producer; lakehouse business rules enforced by dbt data tests and unit tests at silver/gold; bronze quarantine is the safety net.
-5. Store injection seam: pipelines and shells take a `TableStore` (`DeltaStore` for Delta, `MemoryStore` for fake-world tests).
+5. Store injection seam: pipelines and shells take a `TableStore` (`DeltaStore` for real and temporary Delta lakes; `MemoryStore` only as the explicit seam adapter test for TC-20/TC-31).
 6. Airflow orchestrates, never executes: one DAG per domain triggers dbt, streaming jobs and verify tasks.
 7. Batch is the default path; streaming is selective for near-real-time products; `dev | test | prod` separated at catalog level (`<domain>_<env>`, schemas `bronze|silver|gold`); Ossie is the canonical semantic model executed by Cube.
 
@@ -202,7 +202,7 @@ scripts/start_thriftserver.sh  local/Compose Thrift Server launcher
 semantic/shipping/     canonical Ossie semantic model
 semantic/finance/      canonical Ossie semantic model
 dags/                  one Airflow DAG per domain (shipping.py, finance.py)
-tests/                 unit/ (shells, dbt models, traceability, live UC/Trino/gate) + pipeline/ (fake-world batch & streaming per domain) + contract/ (schema validation per domain)
+tests/                 unit/ (pure/static logic) + contract/ (schema validation per domain) + behavior/ (seam, shell, streaming, dbt on real temp Delta) + pipeline/ (composed fake-world batch & streaming per domain) + live/ (opt-in UC/Trino/Kafka/Entra/Docker)
 data/lake/<domain>/    delta lake: raw/bronze/silver/gold + control (local FS dev / MinIO target)
 data/reference/        vendored reference data (shipping CPPI)
 trino/catalog/         one properties file per <domain>_<env> (read-only UC Iceberg REST) + gate catalog + gitignored metastore/
@@ -225,22 +225,107 @@ Platform shells hold mechanics parameterized by domain rules; domain bindings in
 
 ## 9. Testing strategy
 
-Four altitudes, extended for dbt and streaming:
+Tests are organised by altitude (layout, boundary and real-temp-Delta rules in
+`docs/design/standard/testing.md`): unit/contract (pure logic, static checks,
+contracts) → behavior (one job at a time on real temporary Delta: seam, shell,
+streaming, dbt) → pipeline (composed fake-world e2e on temp Delta) → live
+(opt-in external services). Test our Python logic, shells, dbt model SQL,
+macros, materializations, contracts, configuration and table/control/checkpoint
+semantics — never dbt Core CLI stdout/log formatting, dbt-spark adapter
+internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 
-- **Thin interface / shell:** shared ingestion shells with `MemoryStore`; `foreachBatch` functions as pure `DataFrame → DataFrame`; dbt models (`tests/unit/test_dbt_batch.py`) tested against tiny Delta fixtures through the Spark Thrift Server. Defends AC-1, AC-2, AC-8, AC-14.
-- **Contract tests:** every domain's ODCS YAMLs parse and validate against the official ODCS JSON schema; gates fire on breach; YAML-driven mutation proofs. Defends AC-3.
-- **Fake-world e2e:** per-domain batch fake world, plus a **streaming fake world** using Delta CDF fixtures at fixed versions and Delta sinks in temp paths — deterministic, no Kafka required (CDF `startingVersion` / fixed fixture tables). Schema evolution/contract breaches exercised in quarantine tests. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18, AC-19.
-- **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow DAG runs (`make run`, `make run-finance`); optional live Kafka integration test skips when services are down. Defends AC-4, AC-10, AC-11.
-- **Live catalog/query checks:** `tests/unit/test_uc.py`, `tests/unit/test_trino.py` and `tests/unit/test_uniform_gate.py` cover UC registration + three-part Spark reads, Trino-via-UC-Iceberg-REST count parity/bounds, and the no-HMS catalog-managed UniForm V3 gate (MERGE/CDF/REST listing/Trino read); skip unless Compose services are up and the pipeline/gate tables exist. Defends AC-12, AC-13.
-- **Serving governance:** `tests/unit/test_trino.py` + `tests/unit/test_uniform_gate.py` cover UC Iceberg REST metadata/read-only/no static S3 keys, the catalog-managed V3 gate, and UniForm freshness/RT no-lag; Entra token denial / serving auth (`test_serving_auth.py`, TC-65) remains pending with AC-26. Defends AC-26.
-- **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each domain's catalog/path names and that domains do not share or collide namespaces. Defends AC-20.
-- **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py` checks ODCS ↔ Avro alignment (including the registered `after` row fields), incompatible-schema rejection and the producer structural gate; `tests/unit/test_kafka_cdc.py` covers topic shape/partitions/Avro roundtrip (live, skips when Kafka absent) and connector routing; `tests/unit/test_streaming_ingest.py` covers micro-batch gate/quarantine/checkpoint replay both wire framings. Defends AC-21, AC-22.
-- **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers Delta CDF micro-batch SQL transforms, natural-key MERGE, trigger bounds and single-writer ownership; `tests/pipeline/test_streaming_fake_world.py` covers RT examples, bronze CDF replay and deterministic CDF fixtures without external services. Defends AC-23, AC-25.
-- **Watermark ingestion:** `tests/unit/test_watermark_ingest.py` covers `updated_at` watermark incrementality/late rows; `tests/unit/test_dbt_batch.py::test_scd2_snapshot` covers SCD2 version creation from watermark snapshots. Defends AC-24.
-- **Live M3 validation:** Compose profile `streaming` (Kafka KRaft, Apicurio, Debezium Connect, OLTP Postgres) exercised Debezium → Kafka → Spark Structured Streaming bronze (CDF + checkpoint resume) and Spark → UC Iceberg REST → native Iceberg RT → Trino reads (`shipping_dev.gold.port_performance_rt`, `finance_dev.gold.document_discrepancies_rt`), with replay idempotency checked against the Iceberg sink. Live Kafka/registry tests skip cleanly when the services are stopped; MinIO vending and Entra OIDC remain user-tenant/M5 items.
-- **I/O discipline:** ingestion/streaming cores take DataFrames and never import `io` (verified by grep in review). Defends AC-8.
-- **Suite budget:** unit + contract suite < 5 min; the fake-world/behaviour suite may run longer — both run locally now and join CI/CD later (see roadmap). Defends AC-9, AC-17.
-- **Traceability:** `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the `## Test cases` section; canonical design docs = master architecture + domain designs. dbt tests and streaming tests carry AC/TC citations.
+- **Unit + contract (fast logic/static):** `tests/unit/` covers pure Python
+  logic (generators, CDC schema/topics, trigger bounds, catalog/path config,
+  RT product SQL via Spark temp views, docs/test-reference checks);
+  `tests/contract/` covers ODCS YAML validity, YAML-driven gates, ODCS↔Avro
+  alignment/evolution and the producer structural gate (Spark frames only, no
+  lake writes). Defends AC-1, AC-2, AC-3, AC-8, AC-9.
+- **Behavior — seam / shell / streaming / dbt (real temporary Delta):**
+  `tests/behavior/seam/` covers TableStore adapters (`MemoryStore` only as the
+  explicit seam adapter for TC-20/TC-31) and Delta/parameterized-SQL
+  primitives; `tests/behavior/shell/` covers one Python job at a time (bronze,
+  watermark, verify, generator CLI/seed, streaming bronze micro-batch) on temp
+  Delta; `tests/behavior/streaming/` covers RT SQL/MERGE and the real
+  `stream_rt` job on temp Delta CDF fixtures/snapshots with checkpoint restart
+  and idempotent replay; `tests/behavior/dbt/` splits shipping/finance
+  silver/gold plus CDF-window/rerun/full-refresh/SCD2 materialization against
+  tiny temp Delta fixtures through the Spark Thrift Server, with session
+  fixtures in `tests/behavior/dbt/conftest.py` so splitting files does not
+  multiply dbt runs. No production `data/lake/` writes; `MemoryStore` is not
+  used in behavior/fake-world paths. Defends AC-1, AC-2, AC-14.
+- **Pipeline — composed fake world (real temporary Delta):**
+  `tests/pipeline/test_fake_world.py` and
+  `tests/pipeline/test_fake_world_finance.py` run `run_fake(... lake_root=...)`
+  for generate → bronze → dbt silver → dbt gold; `run_verify` tests read the
+  same temp lake via `DeltaStore`; determinism asserts equal frames and zero
+  production lake changes; `tests/pipeline/test_streaming_fake_world.py` covers
+  fixed-version CDF fixtures, temp Delta sinks and deterministic streaming
+  fake-world runs. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18,
+  AC-19, AC-25.
+- **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
+  Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
+  DAG runs (`make run`, `make run-finance`). Defends AC-4, AC-10, AC-11.
+- **Live (opt-in, `live` marker, default excluded):** `tests/live/test_uc.py`
+  covers UC registration + three-part Spark reads; `tests/live/test_trino.py`
+  covers Trino-via-UC-Iceberg-REST count parity, bounds and freshness;
+  `tests/live/test_uniform_gate.py` covers the no-HMS catalog-managed UniForm
+  V3 gate (writes under `data/lake/_gate`, drops/recreates its probe);
+  `tests/live/test_kafka_cdc.py` covers topic partitions/Avro roundtrip;
+  `tests/live/test_avro_registry.py` covers registered-schema alignment;
+  `tests/live/test_serving_auth.py` covers UC token denial and read-only Trino
+  DDL/DML rejection. Pure catalog-config assertions stay in unit/behavior.
+  Defends AC-12, AC-13, AC-21, AC-26.
+- **Serving governance:** `tests/unit/test_trino.py`,
+  `tests/unit/test_uniform_gate.py` and `tests/unit/test_serving_auth.py`
+  cover UC Iceberg REST metadata/read-only/no static S3 keys and UniForm
+  freshness metadata; live Trino/UC/UniForm-gate tests cover observable
+  outcomes. TC-65/AC-26 are covered; MinIO credential vending and Entra OIDC
+  token propagation remain M5/user-tenant items (ADR 0008/0009). Defends
+  AC-26.
+- **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each
+  domain's catalog/path names and that domains do not share or collide
+  namespaces. Defends AC-20.
+- **CDC transport + streaming ingest:** `tests/contract/test_avro_contracts.py`
+  checks ODCS ↔ Avro alignment (including `after` row fields),
+  incompatible-schema rejection and the producer structural gate;
+  `tests/unit/test_kafka_cdc.py` covers topic shape/natural-key ordering and
+  connector routing; `tests/behavior/shell/test_streaming_ingest.py` covers
+  micro-batch gate/quarantine/checkpoint replay for both wire framings;
+  `tests/live/test_kafka_cdc.py` + `tests/live/test_avro_registry.py` cover
+  live Kafka/Apicurio outcomes. Defends AC-21, AC-22.
+- **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers trigger
+  bounds, native Iceberg sink config, single-writer ownership and no UniForm
+  lag; `tests/unit/test_rt_sql.py` covers RT product SQL logic on temp views;
+  `tests/behavior/streaming/test_streaming_rt.py` covers CDF micro-batch
+  SQL/MERGE on temp Delta fixtures;
+  `tests/behavior/streaming/test_streaming_rt_job.py` covers the real
+  `stream_rt` job with seeded CDF snapshots, checkpoint restart and replay;
+  `tests/pipeline/test_streaming_fake_world.py` covers RT examples, bronze CDF
+  replay and deterministic CDF fixtures without external services. Defends
+  AC-23, AC-25.
+- **Watermark ingestion:** `tests/behavior/shell/test_watermark_ingest.py`
+  covers `updated_at` watermark incrementality/late rows on temp Delta;
+  `tests/behavior/dbt/test_delta_cdf_merge.py::test_scd2_snapshot` covers SCD2
+  version creation from watermark snapshots. Defends AC-24.
+- **Live M3 validation:** Compose profile `streaming` (Kafka KRaft, Apicurio,
+  Debezium Connect, OLTP Postgres) exercised Debezium → Kafka → Spark
+  Structured Streaming bronze (CDF + checkpoint resume) and Spark → UC Iceberg
+  REST → native Iceberg RT → Trino reads (`shipping_dev.gold.port_performance_rt`,
+  `finance_dev.gold.document_discrepancies_rt`), with replay idempotency
+  checked against the Iceberg sink. Live Kafka/registry tests live under
+  `tests/live/` and skip cleanly when services are stopped; MinIO vending and
+  Entra OIDC remain user-tenant/M5 items.
+- **I/O discipline:** ingestion/streaming cores take DataFrames and never
+  import `io` (verified by grep in review). Defends AC-8.
+- **Suite budget:** unit + contract suite < 5 min; the behavior/pipeline suite
+  may run longer — both run locally now and join CI/CD later (see roadmap).
+  Defends AC-9, AC-17.
+- **Traceability and docs references:** `tests/unit/test_traceability.py`
+  enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the
+  `## Test cases` section; `tests/unit/test_docs_references.py` checks documented
+  test file/function references resolve. Canonical design docs = master
+  architecture + domain designs. dbt tests and streaming tests carry AC/TC
+  citations.
 
 ## 10. Deployment and storage
 
@@ -334,4 +419,4 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 ## 12. Roadmap
 
-See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Remaining serving-auth coverage (TC-65) stays pending with AC-26.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving-auth live tests cover TC-65/AC-26; MinIO credential vending and Entra OIDC token propagation remain M5/user-tenant items.

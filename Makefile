@@ -1,4 +1,4 @@
-.PHONY: run run-finance test install clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run run-finance test test-live install clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -18,7 +18,10 @@ install:
 	pip install -e ".[dev]"
 
 test:
-	$(PY) -m pytest
+	$(PY) -m pytest tests/ -q
+
+test-live:
+	$(PY) -m pytest tests/live -m live -q
 
 run:
 	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny
@@ -75,8 +78,9 @@ streaming-rt:
 
 test-streaming:
 	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
-		tests/unit/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
-		tests/unit/test_watermark_ingest.py tests/pipeline/test_streaming_fake_world.py -q
+		tests/behavior/shell/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
+		tests/behavior/streaming/test_streaming_rt.py tests/behavior/streaming/test_streaming_rt_job.py \
+		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_fake_world.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

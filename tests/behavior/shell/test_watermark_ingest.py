@@ -1,19 +1,17 @@
-"""AC-24, TC-62: watermark ingestion of non-CDC reference sources (CPPI with updated_at)."""
+"""AC-24, TC-62: watermark ingestion of non-CDC reference sources (CPPI with updated_at) on temp Delta."""
 
 from __future__ import annotations
 
 import pytest
 
-from data_platform.io import MemoryStore
+from data_platform.io import DeltaStore
 from data_platform.watermark import ingest_watermark, watermark_table
 from shipping.contracts.check import enforce_source
 
 
 @pytest.fixture()
-def store(spark):
-    s = MemoryStore(spark, namespace="test_watermark")
-    yield s
-    s.drop_namespace()
+def store(spark, tmp_path):
+    return DeltaStore(spark, domain="shipping", lake_root=tmp_path / "lake")
 
 
 COLS = ["locode", "year", "rank", "score", "updated_at"]

@@ -122,7 +122,7 @@ def ingest_watermark(
         )
         quarantine = quarantine_frame(quarantine, name, now=stamp)
 
-    bronze_rows = bronze_rows.cache()
+    bronze_rows = bronze_rows.localCheckpoint(eager=True)
     quarantine = quarantine.cache()
     if not bronze_rows.isEmpty():
         store.write(f"bronze_{name}", bronze_rows, mode="append")

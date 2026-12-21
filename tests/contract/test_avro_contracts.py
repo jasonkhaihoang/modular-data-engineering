@@ -338,25 +338,3 @@ def test_schema_registry_registers_odcs_schemas():
     assert first == second == 1
     assert store["finance.presentations.cdc-value"][1] == schema
     assert sum(1 for method, _, _ in calls if method == "POST") == 1
-
-
-def test_schema_registry_live_alignment_skips_when_down():
-    """TC-56: when a registry is running, registered Avro schemas align with ODCS."""
-    from data_platform.cdc.schema import alignment_errors
-
-    client = SchemaRegistryClient()
-    if not client.is_up():
-        pytest.skip("Schema Registry not reachable at " + client.base_url)
-    for domain, contract, entity, spec in _all_entities():
-        existing = client.latest(spec.value_subject)
-        if existing is None:
-            schema = avro_schema_from_odcs(contract, entity, namespace=domain)
-            schema_id = client.register(spec.value_subject, schema)
-            assert schema_id > 0
-            assert client.check_compatibility(spec.value_subject, schema)
-            existing = client.latest(spec.value_subject)
-        assert existing is not None
-        # Registered schema (the ODCS-derived envelope or Debezium's own
-        # Envelope auto-registered by the connector) must align with the ODCS
-        # source contract row fields.
-        assert alignment_errors(contract, entity, existing, namespace=domain) == []

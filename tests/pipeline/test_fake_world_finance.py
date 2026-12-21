@@ -46,11 +46,21 @@ def _comparable(df):
     )
 
 
-def test_fake_world_deterministic(spark):
+def test_fake_world_deterministic(spark, tmp_path):
     """TC-48: two same-seed runs are equal and touch zero production lake files."""
     before = _lake_files()
-    one = {k: _comparable(v) for k, v in run_fake(spark, seed=7, scale="tiny", now=FIXED_NOW).items()}
-    two = {k: _comparable(v) for k, v in run_fake(spark, seed=7, scale="tiny", now=FIXED_NOW).items()}
+    one = {
+        k: _comparable(v)
+        for k, v in run_fake(
+            spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run1"
+        ).items()
+    }
+    two = {
+        k: _comparable(v)
+        for k, v in run_fake(
+            spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run2"
+        ).items()
+    }
     assert one.keys() == two.keys()
     for k in one:
         assert one[k] == two[k], k

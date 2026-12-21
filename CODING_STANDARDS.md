@@ -1,7 +1,8 @@
 # Coding standards — modular-data-engineering
 
 Read during review, not implementation. Mechanical rules are enforced by tests
-(including AC/TC traceability in `tests/unit/test_traceability.py`); this file
+(including AC/TC traceability in `tests/unit/test_traceability.py` and docs
+test-reference checks in `tests/unit/test_docs_references.py`); this file
 holds the judgement calls a reviewer must weigh.
 
 ## Shape
@@ -28,12 +29,16 @@ holds the judgement calls a reviewer must weigh.
 ## Tests
 
 - Put a test at the lowest altitude that proves the behaviour (see
-  `docs/design/standard/testing.md`): thin interface/seam, shell via `MemoryStore`,
-  fake-world e2e, or real smoke e2e.
-- Assert the observable contract (tables, counts, reason codes, bounds) over
-  implementation details. Do not mock cores.
+  `docs/design/standard/testing.md`): pure/static unit or contract, behavior for
+  one job against real temporary Delta (`seam`, `shell`, `streaming`, `dbt`),
+  composed pipeline fake-world e2e, or opt-in live checks.
+- Assert the observable contract (tables, counts, reason codes, control versions,
+  bounds) over implementation details. Do not mock cores, assert dbt CLI
+  stdout/log formatting, or test engine internals beyond ADR/TC requirements.
+  `MemoryStore` is only the explicit TableStore seam adapter test; behavior and
+  pipeline paths use real temporary Delta tables.
 - Every functional `TC-N` is cited by its test; new edge cases get a `TC-N` before
-  they get a test.
+  they get a test. Keep documented test file/function references current.
 
 ## Docs
 

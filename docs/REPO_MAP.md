@@ -7,7 +7,7 @@ Where things live and which doc to read first.
 ```
 src/data_platform/      shared platform
   batch.py              dbt shell: Spark Thrift Server lifecycle + dbt CLI (per-domain project, run/build/test, lake-root branding)
-  io/                   TableStore seam: DeltaStore (real) + MemoryStore (fake); spark.py Spark/UC session
+  io/                   TableStore seam: DeltaStore (real/temp lakes with lake_root override) + MemoryStore (explicit seam adapter test only); spark.py Spark/UC session
                         (delta-spark + unitycatalog-spark + delta-iceberg + optional Iceberg REST runtime), uc.py UC client
                         (+ UniForm freshness), trino.py Trino HTTP helper, thriftserver.py local/Compose server launcher,
                         readers.py/writers.py (Delta append/options/txn), paths.py
@@ -64,17 +64,36 @@ trino/catalog/          shipping_dev.properties + finance_dev.properties (read-o
 dags/shipping.py        Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
 dags/finance.py         Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
 tests/
-  unit/                 thin-interface/shell tests (MemoryStore), finance generator/contracts/silver/gold/verify,
-                        test_dbt_batch.py (shipping dbt models/CDF/quarantine/SCD2 snapshot), test_finance_silver.py / test_finance_gold.py,
-                        test_domain_isolation.py, test_uniform_gate.py (catalog-managed UniForm V3 gate),
-                        test_trino.py (live serving + UniForm freshness), test_uc.py, traceability,
-                        test_kafka_cdc.py (live Kafka topic shape/Avro roundtrip; skips when Kafka absent),
-                        test_streaming_ingest.py (micro-batch gate/quarantine/Debezium framing),
-                        test_streaming_rt.py (CDF micro-batch SQL/MERGE/trigger/native Iceberg sink),
-                        test_watermark_ingest.py (updated_at watermark incrementality/late rows)
+  unit/                 pure Python/SQL logic + static checks (fast, no Delta I/O):
+                        test_auth.py, test_dag.py, test_domain_isolation.py, test_paths.py,
+                        test_generate.py / test_finance_generate.py (generator determinism/faults),
+                        test_cdc_schema.py, test_kafka_cdc.py (topic/connector config),
+                        test_trino.py / test_uniform_gate.py / test_serving_auth.py (catalog config,
+                        UniForm freshness metadata), test_uc.py (naming/ensure idempotency),
+                        test_streaming_rt.py (trigger/native Iceberg/single-writer config),
+                        test_rt_sql.py (RT product SQL via Spark temp views),
+                        test_traceability.py, test_docs_references.py
   contract/             ODCS YAML validity (shipping + finance) + ODCS↔Avro alignment/evolution (test_avro_contracts.py)
-  pipeline/             fake-world e2e (run_fake) + determinism (shipping + finance) + streaming fake world
+  behavior/
+    seam/               test_store.py (TableStore adapters; MemoryStore only here for TC-20/TC-31),
+                        test_io.py (Delta roundtrip, parameterized SQL)
+    shell/              test_bronze.py, test_watermark_ingest.py, test_verify.py,
+                        test_finance_verify.py, test_streaming_ingest.py,
+                        test_generate.py, test_finance_generate.py (CLI/seed artifacts) — all temp Delta
+    streaming/          test_streaming_rt.py (CDF micro-batch SQL/MERGE on temp Delta),
+                        test_streaming_rt_job.py (real stream_rt job: seeded CDF snapshots,
+                        checkpoint restart, idempotent replay; no Kafka/UC/Iceberg)
+    dbt/                conftest.py (session fixtures, no multiplied dbt runs) + helpers.py;
+                        test_shipping_silver.py, test_shipping_gold.py,
+                        test_finance_silver.py, test_finance_gold.py,
+                        test_delta_cdf_merge.py (CDF window/rerun/full-refresh/SCD2)
+  pipeline/             fake-world e2e on explicit temp lake roots (run_fake) + determinism
+                        (shipping + finance, zero production data/lake changes) + streaming fake world
                         (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_fake_world.py)
+  live/                 opt-in live marker checks (UC registration/three-part read, Trino
+                        reads/bounds/freshness/read-only, UniForm V3 gate writing data/lake/_gate,
+                        Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth);
+                        default pytest excludes them via -m "not live".
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run / make run-finance only
 data/reference/         vendored CPPI csv
 docs/functional/
@@ -97,14 +116,17 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |
 | Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0009 Entra ID OIDC fixture) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
-| How do we test? | `docs/design/standard/testing.md` (4 altitudes, TC rules, fixtures) |
+| How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, TC rules, fixtures) |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | How do we ship / CI? | `docs/design/standard/cicd.md` |
 | What are the review standards? | `CODING_STANDARDS.md` |
 
 ## Commands
 
-- `.venv/bin/python -m pytest tests/` — full suite (needs `JAVA_HOME` → Java 17)
+- `.venv/bin/python -m pytest tests/ -q` — default suite (excludes `live` via `-m "not live"`; needs `JAVA_HOME` → Java 17)
+- `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
+- `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
+- `.venv/bin/python -m pytest tests/live -m live -q` (`make test-live`) — opt-in live checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra/Docker)
 - `make run` — shipping real run (`python -m shipping.pipeline --scale tiny`); bronze ingest → dbt silver → dbt gold → verify; registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip) and publishes gold UniForm metadata for Trino
 - `make run-finance` — finance real run (`python -m finance.pipeline --scale tiny`); same stages and serving path under `finance_dev` / `data/lake/finance/`
 - `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run`/`run-finance`/dbt auto-starts one locally if absent)
@@ -113,8 +135,8 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
-- `make test-streaming` — streaming unit/contract/fake-world subset (live Kafka tests skip cleanly when services are down)
-- `make test` / `make clean` — suite / cleanup
+- `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming fake world; live Kafka tests are opt-in under `tests/live`)
+- `make test` / `make test-live` / `make clean` — default suite / opt-in live suite / cleanup
 
 ## Query with Trino / DBeaver
 

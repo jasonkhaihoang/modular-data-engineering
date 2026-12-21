@@ -21,7 +21,7 @@ dbt = [
   "dbt-spark[pyhive]==1.11.1",
 ]
 streaming = [
-  # Live Kafka/Apicurio tests and the CDC producer/setup CLI; unit tests skip cleanly if absent.
+  # Opt-in live Kafka/Apicurio checks live under tests/live (pytest -m live).
   "confluent-kafka>=2.4",
 ]
 
@@ -34,3 +34,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers -m 'not live'"
+markers = [
+  "live: opt-in live checks against Compose/Docker services (UC, Trino, Kafka, Entra); run with pytest tests/live -m live",
+]

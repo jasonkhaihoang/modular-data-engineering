@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import itertools
 import os
 import shutil
 import tempfile
@@ -11,9 +10,9 @@ from pathlib import Path
 from pyspark.sql import DataFrame
 
 from data_platform import batch
-from data_platform.io import paths, uc, writers
+from data_platform.io import paths, uc
 from data_platform.io.spark import get_spark
-from data_platform.io.store import DeltaStore, MemoryStore, TableStore
+from data_platform.io.store import DeltaStore, TableStore
 from finance.bronze.ingest import ingest
 from finance.contracts.check import assert_product
 from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
@@ -115,25 +114,24 @@ def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
     return result
 
 
-_FAKE_RUNS = itertools.count(1)
-
-
 def run_fake(
-    spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
+    spark,
+    seed: int = 7,
+    scale: str = "tiny",
+    now: datetime | None = None,
+    lake_root: str | Path | None = None,
 ) -> dict[str, DataFrame]:
-    """Fake-world e2e: MemoryStore ingestion shells + isolated Delta dbt models."""
-    store = MemoryStore(spark, namespace=f"finance_fake_{seed}_{scale}_{next(_FAKE_RUNS)}")
-    lake = Path(tempfile.mkdtemp(prefix="finance_fake_lake_"))
+    """Fake-world e2e on real temporary Delta tables (never the production lake)."""
+    owns_lake = lake_root is None
+    lake = (
+        Path(lake_root)
+        if lake_root is not None
+        else Path(tempfile.mkdtemp(prefix="finance_fake_lake_"))
+    )
+    store = DeltaStore(spark, domain="finance", lake_root=lake)
     try:
         seed_store(spark, store, seed, scale)
         run_bronze(store, ENTITIES, now=now)
-        for entity in ENTITIES:
-            writers.write_delta(
-                store.read(f"bronze_{entity}"),
-                lake / "finance" / "bronze" / entity,
-                mode="overwrite",
-                change_data_feed=True,
-            )
         batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake, project="finance")
         out: dict[str, DataFrame] = {}
         for logical, layer, entity in (
@@ -148,8 +146,8 @@ def run_fake(
             out[logical] = df
         return out
     finally:
-        store.drop_namespace()
-        shutil.rmtree(lake, ignore_errors=True)
+        if owns_lake:
+            shutil.rmtree(lake, ignore_errors=True)
 
 
 def run_real(

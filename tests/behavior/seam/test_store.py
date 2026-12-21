@@ -1,9 +1,13 @@
-"""AC-7, AC-14, TC-20, TC-31: TableStore seam (Delta + Memory adapters, namespace isolation)."""
+"""AC-7, AC-14, TC-20, TC-31: TableStore seam (Delta + Memory adapters, namespace isolation).
+
+MemoryStore remains only as the explicit TableStore seam adapter covered by
+TC-20/TC-31; behavior and pipeline tests use real temporary Delta tables.
+"""
 
 import pytest
 from chispa import assert_df_equality
 
-from data_platform.io import DeltaStore, MemoryStore
+from data_platform.io import DeltaStore, MemoryStore, paths
 
 
 @pytest.fixture()
@@ -42,13 +46,20 @@ def test_memory_overwrite_and_append(spark, memory):
 
 
 def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
-    from data_platform.io import paths
-
     monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
     store = DeltaStore(spark)
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("bronze_vessels", df)
     assert_df_equality(store.read("bronze_vessels"), df, ignore_row_order=True)
+
+
+def test_delta_store_lake_root_override_isolated(spark, tmp_path):
+    store = DeltaStore(spark, lake_root=tmp_path)
+    df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
+    store.write("silver_vessels", df)
+    assert (tmp_path / "shipping" / "silver" / "vessels" / "_delta_log").exists()
+    assert store.read("silver_vessels").count() == 1
+    assert store.path("silver_vessels") == tmp_path / "shipping" / "silver" / "vessels"
 
 
 def test_memory_merge_insert_update(spark, memory):
@@ -62,18 +73,13 @@ def test_memory_merge_insert_update(spark, memory):
 
 
 def test_memory_merge_rejects_dup_keys(spark, memory):
-    import pytest as _pytest
-
     dup = spark.createDataFrame([(1, "a"), (1, "b")], ["id", "v"])
-    with _pytest.raises(ValueError, match="not unique"):
+    with pytest.raises(ValueError, match="not unique"):
         memory.merge("silver_vessels", dup, ["id"])
 
 
-def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
-    from data_platform.io import paths
-
-    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
-    store = DeltaStore(spark)
+def test_delta_store_merge_upsert(spark, tmp_path):
+    store = DeltaStore(spark, lake_root=tmp_path)
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])
     two = spark.createDataFrame([(2, "B"), (3, "c")], ["id", "v"])
@@ -84,10 +90,9 @@ def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
 
 def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
     """AC-12: MERGE into an existing Delta table still registers it in Unity Catalog."""
-    from data_platform.io import paths, uc
+    from data_platform.io import uc
     from data_platform.io.store import DeltaStore
 
-    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
     registered: list[tuple[str, str, str]] = []
     monkeypatch.setattr(uc, "ensure_catalog", lambda *a, **k: None)
     monkeypatch.setattr(uc, "ensure_schema", lambda *a, **k: None)
@@ -98,7 +103,7 @@ def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
             (catalog, schema, table)
         ),
     )
-    store = DeltaStore(spark, catalog_url="http://uc")
+    store = DeltaStore(spark, catalog_url="http://uc", lake_root=tmp_path)
     one = spark.createDataFrame([(1, "a")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])
     registered.clear()

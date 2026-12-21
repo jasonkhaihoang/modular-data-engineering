@@ -37,7 +37,7 @@ Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session 
 `pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
 
 **Fake-world test**:
-A full `generate → bronze → silver → gold` run against `MemoryStore` with zero Delta files touched.
+A full `generate → bronze → silver → gold` run against an explicit temporary Delta lake root with zero production `data/lake/` files touched.
 
 **ETL**:
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.

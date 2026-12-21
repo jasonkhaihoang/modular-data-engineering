@@ -24,15 +24,11 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
-# Approved but not yet implemented: serving-auth tail (#29/#30).
-# Implemented in #28 (dbt batch + UC Iceberg REST gold serving): TC-54, TC-55, TC-64.
-# Implemented in #29 (finance mart + finance serving/isolation): TC-37..TC-53, AC-18..AC-20.
-# Implemented in #30 (CDC + streaming + Delta CDF + watermark + native Iceberg RT):
-#   AC-21..AC-25, TC-56..TC-63, TC-66 (UniForm freshness metadata check + RT no-lag).
-# Remaining pending: serving auth (TC-65) keeps AC-26 open until it lands.
-# Remove each ID as its ticket lands; stale entries fail below.
-_PENDING_AC = {"AC-26"}
-_PENDING_TC = {"TC-65"}
+# Approved but not yet implemented IDs: none. Serving-auth live tests (TC-65,
+# AC-26) land under tests/live; MinIO credential vending and Entra OIDC token
+# propagation remain M5/user-tenant items (ADR 0008/0009).
+_PENDING_AC: set[str] = set()
+_PENDING_TC: set[str] = set()
 
 DESIGN_DOCS = sorted(
     [

@@ -12,7 +12,7 @@ import pytest
 
 from data_platform.cdc.producer import CdcProducer, CdcRecord
 from data_platform.cdc.schema import avro_schema_from_odcs
-from data_platform.io import writers
+from data_platform.io import paths, writers
 from data_platform.streaming import (
     DeltaRtSink,
     apply_rt_micro_batch,
@@ -158,6 +158,10 @@ def test_rt_examples(spark, tmp_path):
 
 def test_streaming_fake_world_deterministic(spark, tmp_path):
     """TC-61, AC-25: two runs over the same fixed CDF fixtures produce equal frames."""
+    root = paths.LAKE_ROOT
+    before = (
+        {str(p) for p in root.rglob("*") if p.is_file()} if root.exists() else set()
+    )
     s1, f1 = _run_world(spark, tmp_path / "run1")
     s2, f2 = _run_world(spark, tmp_path / "run2")
     shipping_cols = ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"]
@@ -173,6 +177,10 @@ def test_streaming_fake_world_deterministic(spark, tmp_path):
     # temp Delta sinks only; the production lake is untouched
     assert (tmp_path / "run1" / "shipping" / "gold" / "port_performance_rt" / "_delta_log").exists()
     assert (tmp_path / "run2" / "shipping" / "gold" / "port_performance_rt" / "_delta_log").exists()
+    after = (
+        {str(p) for p in root.rglob("*") if p.is_file()} if root.exists() else set()
+    )
+    assert after == before
 
 
 class _CollectingPublisher:

@@ -3,10 +3,6 @@
 from data_platform.io import readers, writers
 
 
-def test_spark_session(spark):
-    assert spark.version.startswith("4.0")
-
-
 def test_delta_roundtrip(spark, tmp_path):
     df = spark.createDataFrame([(1, "SGSIN"), (2, "NLRTM")], ["id", "locode"])
     path = tmp_path / "delta_test"

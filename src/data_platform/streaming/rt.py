@@ -245,7 +245,13 @@ def stream_rt(
     assert_streaming_owned(product.name)
     if trigger_minutes is not None:
         product = product.with_trigger(trigger_minutes)
-    source_path = paths.lake_path(product.domain, *product.upstream.split("_", 1))
+
+    def table_path(logical: str) -> Path:
+        if hasattr(store, "path"):
+            return store.path(logical)
+        return paths.lake_path(product.domain, *logical.split("_", 1))
+
+    source_path = table_path(product.upstream)
     reader = spark.readStream.format("delta").option("readChangeFeed", "true")
     offsets = Path(checkpoint_dir) / "offsets"
     has_checkpoint = offsets.exists() and any(offsets.iterdir())
@@ -264,9 +270,7 @@ def stream_rt(
         # references both ``rt_changes`` and the snapshot views) resolves.
         session = changes_df.sparkSession
         snapshots = {
-            logical: session.read.format("delta").load(
-                str(paths.lake_path(product.domain, *logical.split("_", 1)))
-            )
+            logical: session.read.format("delta").load(str(table_path(logical)))
             for logical in product.snapshots
         }
         apply_rt_micro_batch(session, product, changes_df, snapshots, sink)

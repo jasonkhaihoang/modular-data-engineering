@@ -4,30 +4,39 @@ Start here: `docs/REPO_MAP.md` (layout, which doc first, commands).
 
 ## Testing doctrine
 
-Test only the thin interface, imperative shell, and invariants. Four altitudes, and only four.
+Test our Python logic, shells, dbt SQL/macros/materializations, contracts,
+configuration, and table/control/checkpoint semantics. Do not test dbt Core CLI
+stdout/log formatting, dbt-spark adapter internals, or Spark/Delta/UC/Trino/Kafka
+internals beyond what an ADR or `TC-N` requires. Full rules:
+`docs/design/standard/testing.md`.
 
-- **Thin interface**: the seam's contract (`TableStore.read/write`, `enforce_source`,
-  `assert_product`). Test that the contract holds: routing, schemas, breach behaviour.
-- **Imperative shell**: one shared shell per layer (`ingest`; batch silver/gold are dbt models tested against tiny Delta fixtures).
-  Test through the store: seed `MemoryStore` → run the shell → read the tables back
-  → assert rows, counts, reason codes with chispa. No hand-built frames passed
-  straight into cores.
-- **Fake-world e2e**: full `generate → bronze → silver → gold` against `MemoryStore`
-  (`run_fake`). Asserts stage wiring, schemas line up, gold invariants hold, zero Delta
-  files touched, deterministic under fixed seed.
-- **Real smoke e2e**: `make run` against `DeltaStore` plus the Airflow DAG run. Asserts
-  the real lake path works end to end: Delta tables written, 3 gold products non-empty,
-  DAG tasks green, DAG output matches local run.
-- **Invariants**: cross-cutting truths asserted at every altitude above (gold sanity
-  bounds, determinism under fixed seed, AC/TC traceability). Functional specs carry
-  normative `TC-N` test cases covering edge cases — see `docs/design/standard/testing.md`.
+- **Unit + contract (`tests/unit`, `tests/contract`):** pure Python logic,
+  static config/path/traceability/docs-reference checks, SQL/model logic via
+  Spark temp views, ODCS/Avro contracts and YAML-driven gate mutation proofs.
+  Fast, no Delta I/O, no services.
+- **Behavior (`tests/behavior/{seam,shell,streaming,dbt}`):** one job at a time
+  against real temporary Delta tables (`tmp_path`/`tmp_path_factory`, Parquet +
+  `_delta_log`) through `DeltaStore`/Spark. Seam = `TableStore` adapters
+  (`MemoryStore` only as the explicit seam adapter for TC-20/TC-31); shell =
+  bronze/watermark/verify/streaming ingest/generator CLI; streaming = RT SQL
+  and the real `stream_rt` job on temp Delta CDF fixtures with checkpoint
+  restart/replay; dbt = shipping/finance silver/gold on temp Delta through the
+  Thrift Server with shared session fixtures. No `MemoryStore` in behavior or
+  fake-world paths; `data/lake/` untouched.
+- **Pipeline (`tests/pipeline`):** composed fake-world e2e per domain on an
+  explicit temp `lake_root` (`run_fake`), stage wiring/schema alignment, gold
+  invariants, determinism with zero production `data/lake/` changes, `run_verify`
+  over the temp lake via `DeltaStore`, and streaming CDF fixtures/temp sinks.
+- **Live (`tests/live`, opt-in):** registered `live` marker; default `pytest`
+  excludes them (`-m "not live"`), run with `pytest tests/live -m live`.
+  UC/Trino/UniForm gate/Kafka/Apicurio/Entra/Docker checks skip when services
+  are down; pure config halves stay in unit/behavior.
+- **Invariants:** gold sanity bounds (dwell ≥ 0, on-time % ∈ [0,100], TEU > 0),
+  determinism under fixed seed, AC/TC traceability, and docs test-reference
+  checks.
 
-Inner pure functions (`clean_events`, `clean_vessels`, `generate_all`, …) ride
-along inside shell tests; testing them directly couples tests to implementation
-and makes refactors fragile. If a shell test cannot reach some behaviour, the
-shell is missing a seam — fix the seam, not the test altitude.
-
-Full rules: `docs/design/standard/testing.md`.
+Functional specs carry normative `TC-N` test cases covering edge cases — see
+`docs/design/standard/testing.md`.
 
 ## Module vocabulary
 
