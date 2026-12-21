@@ -14,6 +14,7 @@ TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 ICEBERG_REST = f"{CATALOG_URL}/api/2.1/unity-catalog/iceberg"
 GOLD = ("port_performance", "voyage_economics", "container_journeys")
+FINANCE_GOLD = ("lc_exposure", "portfolio_summary", "document_discrepancies")
 CATALOG_DIR = Path(__file__).resolve().parents[2] / "trino" / "catalog"
 
 
@@ -60,16 +61,17 @@ def registered():
 
 def test_trino_config_uses_uc_iceberg_rest():
     """TC-64, AC-26: Trino reads gold via the UC Iceberg REST catalog, read-only."""
-    props = _props("shipping_dev")
-    assert props["connector.name"] == "iceberg"
-    assert props["iceberg.catalog.type"] == "rest"
-    assert props["iceberg.rest-catalog.uri"] == (
-        "http://unitycatalog:8080/api/2.1/unity-catalog/iceberg"
-    )
-    assert props["iceberg.rest-catalog.warehouse"] == "shipping_dev"
-    assert props["iceberg.security"] == "read_only"
-    # Local dev reads the mounted file:// lake; MinIO/S3 vending arrives in M5.
-    assert props["fs.local.enabled"] == "true"
+    for catalog in ("shipping_dev", "finance_dev"):
+        props = _props(catalog)
+        assert props["connector.name"] == "iceberg"
+        assert props["iceberg.catalog.type"] == "rest"
+        assert props["iceberg.rest-catalog.uri"] == (
+            "http://unitycatalog:8080/api/2.1/unity-catalog/iceberg"
+        )
+        assert props["iceberg.rest-catalog.warehouse"] == catalog
+        assert props["iceberg.security"] == "read_only"
+        # Local dev reads the mounted file:// lake; MinIO/S3 vending arrives in M5.
+        assert props["fs.local.enabled"] == "true"
 
 
 def test_trino_config_has_no_static_s3_keys():
@@ -141,3 +143,52 @@ def test_trino_gold_spot_checks(registered):
         registered,
     )[0][0]
     assert econ_bad == 0
+
+
+@pytest.fixture(scope="module")
+def finance_registered():
+    if not _trino_up():
+        pytest.skip("Trino not reachable at " + TRINO_URL)
+    if not _uc_up():
+        pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
+    if not all((paths.lake_path("finance", "gold", name) / "_delta_log").exists() for name in FINANCE_GOLD):
+        pytest.skip("finance gold tables missing — run `make run-finance` first")
+    trino.register_gold_tables(
+        "finance", FINANCE_GOLD, env="dev", url=TRINO_URL, catalog_url=CATALOG_URL
+    )
+    return TRINO_URL
+
+
+def test_trino_finance_count_matches_lake(spark, finance_registered):
+    """TC-51, AC-13: Trino finance gold counts match the finance lake."""
+    store = DeltaStore(spark, domain="finance")
+    for name in FINANCE_GOLD:
+        via_trino = trino.query(
+            f"SELECT count(*) FROM finance_dev.gold.{name}", finance_registered
+        )[0][0]
+        assert via_trino == store.read(f"gold_{name}").count(), name
+
+
+def test_trino_finance_spot_checks(finance_registered):
+    """TC-51, AC-13: Trino finance gold bounds spot checks return zero violations."""
+    exposure_bad = trino.query(
+        "SELECT count(*) FROM finance_dev.gold.lc_exposure "
+        "WHERE total_issued < 0 OR total_drawn < 0 "
+        "OR utilization_pct < 0 OR utilization_pct > 100",
+        finance_registered,
+    )[0][0]
+    assert exposure_bad == 0
+    summary_bad = trino.query(
+        "SELECT count(*) FROM finance_dev.gold.portfolio_summary "
+        "WHERE issued_amount < 0 OR drawn_amount < 0 "
+        "OR utilization_pct < 0 OR utilization_pct > 100",
+        finance_registered,
+    )[0][0]
+    assert summary_bad == 0
+    disc_bad = trino.query(
+        "SELECT count(*) FROM finance_dev.gold.document_discrepancies "
+        "WHERE presentation_count < 0 OR discrepancy_count < 0 "
+        "OR discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100",
+        finance_registered,
+    )[0][0]
+    assert disc_bad == 0

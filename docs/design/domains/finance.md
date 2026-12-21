@@ -72,7 +72,7 @@ A presentation inherits its currency and applicant from its LC.
 
 - **Recognized values:** `currency ∈ {USD, EUR, GBP, CNY}`; `doc_type ∈ {INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST}`; `credit_rating ∈ {A, B, C}`; `discrepancy_code ∈ {NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT}`.
 - **Validity rules:** natural keys (`applicant_id`, `lc_id`, `presentation_id`) are required and unique; amounts must be strictly positive; expiry must not precede issue; dates and timestamps must be parseable; references to an LC must be present on presentations.
-- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `invalid_currency`, `invalid_doc_type`, `invalid_rating`, `bad_amount` (null or non-positive amount), `bad_timestamp` (unparseable date/time), `expiry_before_issue`. Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
+- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `invalid_currency`, `invalid_doc_type`, `invalid_discrepancy_code`, `invalid_rating`, `bad_amount` (null or non-positive amount), `bad_timestamp` (unparseable date/time), `expiry_before_issue`. Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
 - **Business agreements (contracts):** the source agreement (`source_trade_finance`) pins accepted shapes for `applicants`, `letters_of_credit`, and `presentations`; product agreements guarantee `gold_lc_exposure`, `gold_portfolio_summary`, and `gold_document_discrepancies` — required columns plus non-negative amount guarantees.
 - **Domain boundary:** finance owns trade-finance entities, terminology and products. It does not import or reuse the shipping model; cross-domain analysis, if ever needed, is a separate initiative across domain boundaries.
 
@@ -81,6 +81,7 @@ A presentation inherits its currency and applicant from its LC.
 - **Conceptual model:** `Applicant` (natural key `applicant_id`) 1—* `Letter of credit` (natural key `lc_id`, currency, amount, issue date, expiry date) 1—* `Presentation` (natural key `presentation_id`, document type, amount, presentation date, discrepancy code). No foreign keys cross into another domain.
 - **Dimensional view:** presentations and LC amounts are the facts; dimensions are applicant (country, credit rating), currency, month, and document type. A presentation's currency is the currency of its LC.
 - **Product grains:** `gold_lc_exposure` keyed by (`applicant_id`, `currency`); `gold_portfolio_summary` keyed by (`month`, `currency`); `gold_document_discrepancies` keyed by (`month`, `doc_type`).
+- **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
 - **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
 
 ## 5. Acceptance mapping

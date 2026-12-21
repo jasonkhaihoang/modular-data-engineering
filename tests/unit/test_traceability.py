@@ -24,11 +24,12 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
-# Approved but not yet implemented: finance/streaming/auth milestones (#29/#30).
+# Approved but not yet implemented: streaming/serving-auth milestones (#30/#29 serving tail).
 # Implemented in #28 (dbt batch + UC Iceberg REST gold serving): TC-54, TC-55, TC-64.
+# Implemented in #29 (finance mart + finance serving/isolation): TC-37..TC-53, AC-18..AC-20.
 # Remove each ID as its ticket lands; stale entries fail below.
-_PENDING_AC = {f"AC-{n}" for n in range(18, 27)}
-_PENDING_TC = {f"TC-{n}" for n in range(37, 67)} - {"TC-54", "TC-55", "TC-64"}
+_PENDING_AC = {f"AC-{n}" for n in range(21, 27)}
+_PENDING_TC = {f"TC-{n}" for n in range(56, 67)} - {"TC-64"}
 
 DESIGN_DOCS = sorted(
     [

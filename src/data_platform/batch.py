@@ -28,6 +28,7 @@ _local_proc: subprocess.Popen | None = None
 _local_base: Path | None = None
 _log_handle = None
 _prepared_lakes: set[str] = set()
+_active_lake: str | None = None
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -89,7 +90,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
 
 
 def stop_thrift_server(timeout: float = 20.0) -> None:
-    global _local_proc, _local_base, _log_handle
+    global _local_proc, _local_base, _log_handle, _active_lake
     if _local_proc is not None and _local_proc.poll() is None:
         _local_proc.terminate()
         try:
@@ -113,6 +114,7 @@ def stop_thrift_server(timeout: float = 20.0) -> None:
     _local_base = None
     _log_handle = None
     _prepared_lakes.clear()
+    _active_lake = None
 
 
 def _dbt_executable() -> str:
@@ -142,11 +144,12 @@ def run_dbt(
     extra_args: list[str] | None = None,
     project: str | Path = "shipping",
 ) -> subprocess.CompletedProcess:
+    global _active_lake
     ensure_thrift_server()
     project_path = project_dir(project)
     root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
     root = root.resolve()
-    reset_catalog = str(root) not in _prepared_lakes
+    reset_catalog = str(root) not in _prepared_lakes or _active_lake != str(root)
     work = Path(tempfile.mkdtemp(prefix="dbt_run_"))
     env = os.environ.copy()
     env.update(
@@ -188,13 +191,16 @@ def run_dbt(
     )
     if proc.returncode != 0:
         _prepared_lakes.discard(str(root))
+        _active_lake = None
         output = (proc.stdout + "\n" + proc.stderr).strip()
         shutil.rmtree(work, ignore_errors=True)
         raise RuntimeError(
-            f"dbt {command} failed ({proc.returncode}):\n{output[-4000:]}"
+            f"dbt {command} failed ({proc.returncode}):\n"
+            f"{output[:2500]}\n...\n{output[-4000:]}"
         )
     if command in ("run", "build"):
         _prepared_lakes.add(str(root))
+        _active_lake = str(root)
     shutil.rmtree(work, ignore_errors=True)
     return proc
 

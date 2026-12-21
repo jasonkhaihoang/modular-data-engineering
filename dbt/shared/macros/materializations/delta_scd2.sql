@@ -35,12 +35,19 @@
     {%- set source_sql = "SELECT * FROM " ~ upstream ~ " WHERE false" -%}
   {%- endif -%}
   {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ view ~ " AS " ~ source_sql) -%}
+  {%- set dest = schema_name ~ "." ~ identifier -%}
+  {%- if not rebuild and latest < (last + 1) -%}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
+    ) -%}
+    {%- call statement('main') -%}SELECT 1{%- endcall -%}
+    {{ return({'relations': [this]}) }}
+  {%- endif -%}
 
   {%- set result_view = model_name ~ '__result' -%}
   {%- do run_query(
       "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
   ) -%}
-  {%- set dest = schema_name ~ "." ~ identifier -%}
   {%- set control_updates = [] -%}
   {%- if latest >= 0 -%}
     {%- do control_updates.append([upstream, latest]) -%}
@@ -50,7 +57,7 @@
     {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
     {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' AS SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
     {%- call statement('main') -%}{{ main_sql }}{%- endcall -%}
-  {%- elif latest >= (last + 1) -%}
+  {%- else -%}
     {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
     {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
     {%- set key_match = [] -%}
@@ -65,9 +72,9 @@
     {%- if diffs | length > 0 -%}
       {%- set changed = "(" ~ (diffs | join(' OR ')) ~ ")" -%}
       {%- do run_query(
-          "UPDATE " ~ dest ~ " t SET valid_to = current_timestamp(), is_current = false "
-          ~ "WHERE t.is_current = true AND EXISTS (SELECT 1 FROM " ~ result_view ~ " c WHERE "
-          ~ on_keys ~ " AND " ~ changed ~ ")"
+          "MERGE INTO " ~ dest ~ " t USING " ~ result_view ~ " c ON " ~ on_keys
+          ~ " AND t.is_current = true AND " ~ changed
+          ~ " WHEN MATCHED THEN UPDATE SET valid_to = current_timestamp(), is_current = false"
       ) -%}
     {%- endif -%}
     {%- set same = [] -%}
@@ -77,11 +84,6 @@
     {%- set still_current = on_keys ~ (" AND " ~ (same | join(' AND ')) if same | length > 0 else "") -%}
     {%- set main_sql = "INSERT INTO " ~ dest ~ " SELECT c.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " c WHERE NOT EXISTS (SELECT 1 FROM " ~ dest ~ " t WHERE t.is_current = true AND " ~ still_current ~ ")" -%}
     {%- call statement('main') -%}{{ main_sql }}{%- endcall -%}
-  {%- else -%}
-    {%- do run_query(
-        "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
-    ) -%}
-    {%- call statement('main') -%}SELECT 1{%- endcall -%}
   {%- endif -%}
 
   {%- do control_set_many(control, model_name, control_updates) -%}

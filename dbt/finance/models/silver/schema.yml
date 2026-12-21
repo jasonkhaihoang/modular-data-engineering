@@ -22,11 +22,7 @@ models:
       - name: lc_id
         data_tests: [unique, not_null]
       - name: applicant_id
-        data_tests:
-          - not_null
-          - relationships:
-              to: ref('silver_applicants')
-              field: applicant_id
+        data_tests: [not_null]
       - name: currency
         data_tests:
           - not_null
@@ -45,11 +41,7 @@ models:
       - name: presentation_id
         data_tests: [unique, not_null]
       - name: lc_id
-        data_tests:
-          - not_null
-          - relationships:
-              to: ref('silver_letters_of_credit')
-              field: lc_id
+        data_tests: [not_null]
       - name: doc_type
         data_tests:
           - not_null

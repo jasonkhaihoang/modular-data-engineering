@@ -15,8 +15,8 @@ candidates as (
         applicant_id,
         currency,
         amount,
-        to_timestamp(issue_date) as issue_date,
-        to_timestamp(expiry_date) as expiry_date,
+        try_to_timestamp(issue_date) as issue_date,
+        try_to_timestamp(expiry_date) as expiry_date,
         _commit_version,
         _commit_timestamp
     from src
@@ -27,7 +27,7 @@ candidates as (
       and amount > 0
       and try_to_timestamp(issue_date) is not null
       and try_to_timestamp(expiry_date) is not null
-      and to_timestamp(expiry_date) >= to_timestamp(issue_date)
+      and try_to_timestamp(expiry_date) >= try_to_timestamp(issue_date)
 ),
 deduped as (
     select

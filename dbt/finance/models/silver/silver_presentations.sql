@@ -15,7 +15,7 @@ candidates as (
         lc_id,
         doc_type,
         amount,
-        to_timestamp(presented_date) as presented_date,
+        try_to_timestamp(presented_date) as presented_date,
         discrepancy_code,
         _commit_version,
         _commit_timestamp

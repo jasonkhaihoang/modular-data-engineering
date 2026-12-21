@@ -47,10 +47,10 @@ parseable as (
 expiry_before_issue as (
     select lc_id, applicant_id, currency, amount, issue_date, expiry_date, 'expiry_before_issue' as reason_code
     from parseable
-    where to_timestamp(expiry_date) < to_timestamp(issue_date)
+    where try_to_timestamp(expiry_date) < try_to_timestamp(issue_date)
 ),
 ordered_dates as (
-    select * from parseable where to_timestamp(expiry_date) >= to_timestamp(issue_date)
+    select * from parseable where try_to_timestamp(expiry_date) >= try_to_timestamp(issue_date)
 ),
 ranked as (
     select

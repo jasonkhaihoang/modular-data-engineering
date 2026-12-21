@@ -92,6 +92,72 @@ def test_uc_name_mapping():
     assert uc.uc_name("bronze_vessels") == "shipping_dev.bronze.vessels"
     assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
     assert uc.uc_name("gold_port_performance") == "shipping_dev.gold.port_performance"
+    assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
+
+
+@pytest.fixture(scope="module")
+def uc_finance_store(spark, tmp_path_factory):
+    if not _uc_up():
+        pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
+    saved_root = paths.LAKE_ROOT
+    paths.LAKE_ROOT = tmp_path_factory.mktemp("uc_finance_lake")
+    try:
+        for table in PROBE_TABLES:
+            uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
+        store = DeltaStore(spark, domain="finance", env="dev", catalog_url=CATALOG_URL)
+        df = spark.createDataFrame(
+            [("A1", "US", "A", "USD", 1, 1000.0, 300.0, 30.0)],
+            [
+                "applicant_id",
+                "country",
+                "credit_rating",
+                "currency",
+                "lc_count",
+                "total_issued",
+                "total_drawn",
+                "utilization_pct",
+            ],
+        )
+        for table in PROBE_TABLES:
+            store.write(table, df)
+        yield store
+    finally:
+        paths.LAKE_ROOT = saved_root
+        for table in PROBE_TABLES:
+            uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
+
+
+def test_uc_finance_registered(uc_finance_store):
+    """TC-50, AC-12: finance tables are listed under finance_dev.gold.*."""
+    tables = uc.list_tables(CATALOG_URL, catalog="finance_dev")
+    for table in PROBE_TABLES:
+        assert uc.uc_name(table, domain="finance") in tables
+    info = uc.get_table(CATALOG_URL, "finance_dev.gold.uc_probe")
+    assert info["data_source_format"] == "DELTA"
+    assert info["storage_location"].startswith("file:///")
+    assert "/finance/gold/uc_probe" in info["storage_location"]
+
+
+def test_uc_finance_three_part_read(uc_finance_store):
+    """TC-50, AC-12: Spark reads finance_dev.gold.uc_probe by three-part name."""
+    script = (
+        "import os\n"
+        "from data_platform.io.spark import get_spark\n"
+        "spark = get_spark('uc-finance-three-part', "
+        "catalog_url=os.environ['UNITY_CATALOG_URL'], catalog='finance_dev')\n"
+        "print('COUNT=' + str(spark.table('finance_dev.gold.uc_probe').count()))\n"
+        "spark.stop()\n"
+    )
+    env = dict(os.environ, UNITY_CATALOG_URL=CATALOG_URL)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    )
+    counts = [line for line in result.stdout.splitlines() if line.startswith("COUNT=")]
+    assert counts and counts[-1] == "COUNT=1"
 
 
 def test_uc_ensure_is_idempotent_on_already_exists(monkeypatch):
