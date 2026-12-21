@@ -9,6 +9,7 @@ from pyspark.sql import SparkSession
 from data_platform.auth import UC_TOKEN, EntraOidcConfig
 
 UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
+DELTA_ICEBERG_PACKAGE = "io.delta:delta-iceberg_2.13:4.4.1"
 
 
 def get_spark(
@@ -45,6 +46,6 @@ def get_spark(
         for key, value in auth_conf.items():
             builder = builder.config(key, value)
         return configure_spark_with_delta_pip(
-            builder, extra_packages=[UC_SPARK_PACKAGE]
+            builder, extra_packages=[UC_SPARK_PACKAGE, DELTA_ICEBERG_PACKAGE]
         ).getOrCreate()
     return configure_spark_with_delta_pip(builder).getOrCreate()

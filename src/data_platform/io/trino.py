@@ -6,6 +6,8 @@ import os
 import time
 import urllib.request
 
+from data_platform.io import paths, uc
+
 DEFAULT_URL = "http://localhost:8081"
 DEFAULT_DOMAIN = "shipping"
 DEFAULT_TABLES = ("port_performance", "voyage_economics", "container_journeys")
@@ -42,22 +44,36 @@ def register_gold_tables(
     env: str | None = None,
     url: str | None = None,
     catalog: str | None = None,
-) -> None:
+    catalog_url: str | None = None,
+) -> dict[str, int]:
+    """Publish gold UniForm metadata to UC and verify Trino sees the tables.
+
+    Trino reads ``<domain>_<env>.gold.*`` through UC's Iceberg REST catalog, so
+    there is no Trino-side ``register_table`` step: publishing the external
+    Delta UniForm table via UC's Delta API is the registration.
+    """
     env = env or os.environ.get("ENV", "dev")
     catalog = catalog or f"{domain}_{env}"
-    query(f"CREATE SCHEMA IF NOT EXISTS {catalog}.gold", url)
-    root = f"file:///opt/uc-data/lake/{domain}/gold"
+    uc_url = catalog_url or os.environ.get("UNITY_CATALOG_URL")
+    if uc_url:
+        for table in tables:
+            uc.publish_uniform_table(
+                uc_url,
+                catalog=catalog,
+                schema="gold",
+                table=table,
+                table_path=paths.lake_path(domain, "gold", table),
+            )
+    counts: dict[str, int] = {}
     for table in tables:
         try:
-            query(
-                f"CALL {catalog}.system.register_table("
-                f"schema_name => 'gold', table_name => '{table}', "
-                f"table_location => '{root}/{table}')",
-                url,
-            )
+            rows = query(f"SELECT count(*) FROM {catalog}.gold.{table}", url)
         except RuntimeError as exc:
-            if "already exists" not in str(exc):
-                raise
+            raise RuntimeError(
+                f"{catalog}.gold.{table} is not visible through Trino via UC Iceberg REST: {exc}"
+            ) from None
+        counts[table] = int(rows[0][0])
+    return counts
 
 
 if __name__ == "__main__":
@@ -65,9 +81,14 @@ if __name__ == "__main__":
     parser.add_argument("--domain", default=os.environ.get("DOMAIN", DEFAULT_DOMAIN))
     parser.add_argument("--tables", default=",".join(DEFAULT_TABLES))
     parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
+    parser.add_argument(
+        "--catalog-url", default=os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
+    )
     args = parser.parse_args()
-    register_gold_tables(
+    counts = register_gold_tables(
         domain=args.domain,
         tables=tuple(t for t in args.tables.split(",") if t),
         env=args.env,
+        catalog_url=args.catalog_url,
     )
+    print("trino gold counts:", counts)

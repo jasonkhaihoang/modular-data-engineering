@@ -36,8 +36,15 @@ def _req(base_url: str, method: str, path: str, body: dict | None = None) -> dic
         ) from None
 
 
-def ensure_catalog(base_url: str, name: str = CATALOG) -> None:
-    _req(base_url, "POST", "/api/2.1/unity-catalog/catalogs", {"name": name})
+def ensure_catalog(
+    base_url: str,
+    name: str = CATALOG,
+    storage_root: str | None = None,
+) -> None:
+    body: dict = {"name": name}
+    if storage_root:
+        body["storage_root"] = storage_root
+    _req(base_url, "POST", "/api/2.1/unity-catalog/catalogs", body)
 
 
 def ensure_schema(base_url: str, schema: str, catalog: str = CATALOG) -> None:
@@ -223,6 +230,23 @@ def latest_iceberg_metadata(table_path) -> tuple[str, dict]:
     return latest.as_uri(), json.loads(latest.read_text())
 
 
+def _delta_last_commit_ms(table_path) -> int:
+    """Latest Delta commit timestamp in ms (falls back to metadata createdTime)."""
+    import time
+    from pathlib import Path
+
+    latest = 0
+    for log_file in sorted((Path(table_path) / "_delta_log").glob("*.json")):
+        for line in log_file.read_text().splitlines():
+            if not line.strip():
+                continue
+            action = json.loads(line)
+            commit = action.get("commitInfo")
+            if commit and commit.get("timestamp"):
+                latest = max(latest, int(commit["timestamp"]))
+    return latest or int(time.time() * 1000)
+
+
 def publish_uniform_table(
     base_url: str,
     catalog: str,
@@ -233,10 +257,11 @@ def publish_uniform_table(
 ) -> None:
     """Publish a path-based Delta UniForm table through UC's Delta API.
 
-    UC 0.8 expects UniForm metadata on catalog-managed creates and caps the
-    external create-time `converted-delta-version` at 0/1 with no update path
-    for external tables, so re-publish refreshes the table pointing at the
-    latest Iceberg metadata sidecar.
+    UC 0.8 only persists `uniform` metadata on the Delta API create
+    (`/delta/v1/catalogs/{catalog}/schemas/{schema}/tables`), and caps the
+    external `converted-delta-version` at 0/1 with no update path for external
+    tables, so re-publish refreshes the table pointing at the latest Iceberg
+    metadata sidecar.
     """
     import time
     from pathlib import Path
@@ -245,23 +270,26 @@ def publish_uniform_table(
     protocol, metadata = delta_log_metadata(path)
     metadata_location, iceberg_metadata = latest_iceberg_metadata(path)
     schema_json = json.loads(metadata["schemaString"])
-    columns = [
-        _column_from_delta_field(field, i)
-        for i, field in enumerate(schema_json.get("fields", []))
-    ]
     converted = int(iceberg_metadata.get("properties", {}).get("delta-version", 0))
+    delta_protocol: dict = {
+        "min-reader-version": protocol.get("minReaderVersion", 1),
+        "min-writer-version": protocol.get("minWriterVersion", 2),
+    }
+    if protocol.get("readerFeatures") is not None:
+        delta_protocol["reader-features"] = protocol["readerFeatures"]
+    if protocol.get("writerFeatures") is not None:
+        delta_protocol["writer-features"] = protocol["writerFeatures"]
     ensure_catalog(base_url, catalog)
     ensure_schema(base_url, schema, catalog=catalog)
     delete_table(base_url, f"{catalog}.{schema}.{table}")
     body = {
         "name": table,
-        "catalog_name": catalog,
-        "schema_name": schema,
-        "table_type": "EXTERNAL",
-        "data_source_format": "DELTA",
-        "storage_location": path.as_uri(),
-        "columns": columns,
+        "location": path.as_uri(),
+        "table-type": "EXTERNAL",
+        "columns": schema_json,
+        "protocol": delta_protocol,
         "properties": metadata.get("configuration", {}),
+        "last-commit-timestamp-ms": _delta_last_commit_ms(path),
         "uniform": {
             "iceberg": {
                 "metadata-location": metadata_location,
@@ -270,4 +298,4 @@ def publish_uniform_table(
             }
         },
     }
-    _req(base_url, "POST", "/api/2.1/unity-catalog/tables", body)
+    _req(base_url, "POST", f"/api/2.1/unity-catalog/delta/v1/catalogs/{catalog}/schemas/{schema}/tables", body)

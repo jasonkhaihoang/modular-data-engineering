@@ -7,9 +7,9 @@ tests; testing them directly couples tests to implementation.
 
 - **Thin interface**: the seam's contract (`TableStore.read/write/merge`,
   `enforce_source`, `assert_product`). Proves routing, schemas, breach behaviour.
-- **Imperative shell**: one shared shell per layer (`ingest`, `clean_stage`,
-  `run_product`). Seed `MemoryStore` → run shell → read back → assert rows,
-  counts, reason codes. No hand-built frames into cores.
+- **Imperative shell**: one shared shell per layer (`ingest`; batch silver/gold are
+  dbt models tested against tiny Delta fixtures). Seed `MemoryStore` → run shell →
+  read back → assert rows, counts, reason codes. No hand-built frames into cores.
 - **Fake-world e2e**: full `generate → bronze → silver → gold` via `run_fake`
   against `MemoryStore`. Proves stage wiring, schemas line up, gold invariants
   hold, zero Delta files touched, deterministic under fixed seed.
@@ -50,8 +50,11 @@ Rules:
 - Session `spark` in `tests/conftest.py` (real local Spark, `get_spark`).
 - Function-scoped `mem_store` per test file (fresh namespace, auto-dropped).
   Shared-fixture migration is pending — see plan.
-- Live catalog/query tests (`test_uc.py`, `test_trino.py`) skip unless Unity
-  Catalog (`8082`) / Trino (`8081`) are up and `make run` has produced gold.
+- Live catalog/query tests (`test_uc.py`, `test_trino.py`, `test_uniform_gate.py`)
+  skip unless Unity Catalog (`8082`) / Trino (`8081`) are up and `make run` (or the
+  gate fixture) has produced the tables.
+- dbt model tests (`test_dbt_batch.py`) run the shipping dbt project through the
+  Spark Thrift Server against isolated temp Delta fixtures.
 
 ## Conventions
 

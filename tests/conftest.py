@@ -19,3 +19,11 @@ def entra() -> EntraOidcConfig:
     if config is None:
         pytest.skip("Entra ID not configured — set ENTRA_TENANT_ID (ADR 0009)")
     return config
+
+
+@pytest.fixture(scope="session")
+def fake_world_out(spark):
+    """One default fake-world run shared by e2e and verify tests (dbt is slow)."""
+    from shipping.pipeline import run_fake
+
+    return run_fake(spark, seed=7, scale="tiny")

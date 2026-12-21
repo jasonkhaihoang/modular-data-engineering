@@ -7,19 +7,17 @@ from shipping.pipeline import run_fake
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
 
-def test_fake_world_end_to_end(spark):
-    out = run_fake(spark, seed=7, scale="tiny")
+def test_fake_world_end_to_end(fake_world_out):
     for name in ("gold_port_performance", "gold_voyage_economics", "gold_container_journeys"):
-        assert out[name].count() > 0, name
+        assert fake_world_out[name].count() > 0, name
 
 
-def test_fake_world_gold_invariants(spark):
-    out = run_fake(spark, seed=7, scale="tiny")
-    perf = out["gold_port_performance"]
+def test_fake_world_gold_invariants(fake_world_out):
+    perf = fake_world_out["gold_port_performance"]
     assert perf.filter("avg_dwell_hrs < 0").count() == 0
     assert perf.filter("on_time_pct < 0 OR on_time_pct > 100").count() == 0
     assert perf.filter("total_teu <= 0").count() == 0
-    journeys = out["gold_container_journeys"]
+    journeys = fake_world_out["gold_container_journeys"]
     assert journeys.filter("total_dwell_hrs < 0").count() == 0
     assert journeys.filter("transship_count < 0").count() == 0
 
@@ -40,11 +38,10 @@ def test_fake_world_deterministic(spark):
         assert one[k] == two[k], k
 
 
-def test_fake_world_wiring_schemas_line_up(spark):
-    out = run_fake(spark, seed=7, scale="tiny")
-    bronze_cols = set(out["bronze_vessels"].columns)
+def test_fake_world_wiring_schemas_line_up(fake_world_out):
+    bronze_cols = set(fake_world_out["bronze_vessels"].columns)
     assert {"vessel_id", "imo", "capacity_teu", "_ingest_ts", "_source_file"} <= bronze_cols
-    silver_cols = set(out["silver_vessels"].columns)
+    silver_cols = set(fake_world_out["silver_vessels"].columns)
     assert {"vessel_id", "imo", "capacity_teu"} <= silver_cols
-    perf_cols = set(out["gold_port_performance"].columns)
+    perf_cols = set(fake_world_out["gold_port_performance"].columns)
     assert {"locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"} <= perf_cols

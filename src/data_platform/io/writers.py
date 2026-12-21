@@ -1,8 +1,39 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from pyspark.sql import DataFrame
+
+
+def _cdf_enabled(path: Path) -> bool:
+    latest: dict = {}
+    for log_file in sorted((path / "_delta_log").glob("*.json")):
+        for line in log_file.read_text().splitlines():
+            if not line.strip():
+                continue
+            action = json.loads(line)
+            if "metaData" in action:
+                latest = action["metaData"]
+    config = latest.get("configuration", {})
+    return str(config.get("delta.enableChangeDataFeed", "")).lower() == "true"
+
+
+def _enable_cdf(df: DataFrame, path: Path) -> None:
+    """Enable Delta CDF on an existing table before the next commit.
+
+    Delta's writer option sets the table property at creation only; appending to
+    a table created before CDF was enabled needs an explicit ALTER first so the
+    new commit records change data.
+    """
+    if _cdf_enabled(path):
+        return
+    spark = df.sparkSession
+    resolved = str(path.resolve())
+    spark.sql(
+        f"ALTER TABLE delta.`{resolved}` "
+        "SET TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"
+    )
 
 
 def write_delta(
@@ -11,6 +42,9 @@ def write_delta(
     mode: str = "overwrite",
     change_data_feed: bool = False,
 ) -> None:
+    path = Path(path)
+    if change_data_feed and (path / "_delta_log").exists():
+        _enable_cdf(df, path)
     writer = df.write.format("delta").mode(mode)
     if mode == "overwrite":
         writer = writer.option("overwriteSchema", "true")

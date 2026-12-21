@@ -13,6 +13,9 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+on-run-start:
+  - "{{ prepare_lake_tables() }}"
+
 vars:
   domain: shipping
   # Mirrors shipping.generate.LOCODE_SET (the 15 world ports).

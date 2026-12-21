@@ -33,18 +33,18 @@ Each layer answers one question: unit = "logic right?", shell = "routing right?"
 
 ## 4. The shared shells under test
 
-One shell per layer — not one per entity. Shells are thin: read → call core → write.
+One shell per layer — not one per entity. Shells are thin: read → call core → write. Batch silver/gold moved from Python shells to dbt models; only bronze ingestion stays a Python shell.
 
 ```mermaid
 flowchart LR
     subgraph BRZ[bronze shell: ingest]
         R1([store.read<br/>raw_X]) --> C1[enforce_source] --> W1([store.write<br/>bronze_X + quarantine])
     end
-    subgraph SLV[silver shell: clean_stage]
-        R2([store.read<br/>bronze_X]) --> C2[clean_X core] --> W2([store.write<br/>silver_X + quarantine])
+    subgraph SLV[silver: dbt models]
+        R2([bronze Delta CDF window]) --> C2[silver SQL + quarantine SQL] --> W2([MERGE silver_X + quarantine])
     end
-    subgraph GLD[gold shell: run_product]
-        R3([store.read<br/>silver_*]) --> C3[spark.sql<br/>queries/X.sql] --> W3([store.write<br/>gold_X])
+    subgraph GLD[gold: dbt models]
+        R3([silver Delta CDF window]) --> C3[gold SQL models] --> W3([MERGE gold_X])
     end
     BRZ --> SLV --> GLD
 ```
@@ -52,8 +52,8 @@ flowchart LR
 | Shell | Interface | Varies by entity? |
 |-------|-----------|-------------------|
 | `ingest(store, name, read_fn)` | read raw → enforce source contract → stamp → write bronze + quarantine | Only `read_fn`: CSV (CPPI) vs Parquet (generated) |
-| `clean_stage(store, name, clean_fn)` | read bronze → pure clean core → write silver + quarantine | Only `clean_fn`, injected |
-| `run_product(spark, store, name, views, args)` | register views → `spark.sql` file text → assert product contract → write gold | Data only: SQL file, YAML, view names |
+| dbt silver models (`delta_cdf_merge` materialization) | CDF window → model SQL → dbt tests → MERGE silver + append quarantine | SQL + keys/tags per entity |
+| dbt gold models (`delta_cdf_merge` materialization) | CDF window → model SQL → dbt tests → MERGE gold | SQL + keys per product |
 
 ## 5. Requirements
 
@@ -88,7 +88,7 @@ def test_fake_world_gold_sane(spark):
 | ID | Covers | Edge case / scenario | Expected | Test |
 |----|--------|----------------------|----------|------|
 | TC-31 | FH-1, AC-14 | MemoryStore namespace isolation + teardown | same table in another namespace invisible; `drop_namespace` clears state | `tests/unit/test_store.py::test_memory_roundtrip`, `test_memory_namespace_isolation` |
-| TC-32 | FH-2, AC-14 | shell tests per shared shell assert routing via MemoryStore | routing (tables, counts, quarantine) asserted for ingest/clean_stage/run_product | `tests/unit/test_bronze.py::test_ingest_routing_via_store`, `tests/unit/test_silver.py::test_clean_stage_routes_via_store`, `tests/unit/test_gold.py::test_run_port_performance` |
+| TC-32 | FH-2, AC-14 | shell tests per shared shell assert routing | routing (tables, counts, quarantine) asserted for ingest + dbt silver/gold models | `tests/unit/test_bronze.py::test_ingest_routing_via_store`, `tests/unit/test_dbt_batch.py::test_dbt_silver_routing_via_store`, `test_gold_models_sql` |
 | TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_fake` e2e | 3 gold frames non-empty; invariants hold; zero Delta files touched | `tests/pipeline/test_fake_world.py::test_fake_world_end_to_end`, `test_fake_world_gold_invariants` |
 | TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_fake_world.py::test_fake_world_wiring_schemas_line_up` |
 | TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |

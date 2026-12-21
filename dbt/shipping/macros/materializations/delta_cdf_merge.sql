@@ -13,6 +13,9 @@
 
   Full refresh (`dbt run --full-refresh`) reads the full upstream tables and
   replaces the destination so a rebuild matches a fresh run.
+
+  `on-run-start` executes `prepare_lake_tables()` once per dbt run/build to
+  create schemas and brand the Spark catalog with the active lake root.
 #}
 {% materialization delta_cdf_merge, adapter='spark' %}
   {%- set model_name = model.name -%}
@@ -39,21 +42,26 @@
     {%- set upstreams = [config.get('upstream')] -%}
   {%- endif -%}
 
-  {%- set control = ensure_control_table() -%}
+  {%- set control = 'control.dbt_model_versions' -%}
+  {%- set control_state = control_get_all(control, model_name) -%}
 
   {#- Read control state first to decide first load vs incremental. -#}
   {%- set history = [] -%}
-  {%- set has_control = false -%}
+  {%- set flags = namespace(has_control=false) -%}
   {%- for upstream in upstreams -%}
-    {%- set last = control_get(control, model_name, upstream) -%}
-    {%- if last is not none -%}{%- set has_control = true -%}{%- endif -%}
+    {%- if upstream in control_state -%}
+      {%- set last = control_state[upstream] -%}
+      {%- set flags.has_control = true -%}
+    {%- else -%}
+      {%- set last = none -%}
+    {%- endif -%}
     {%- do history.append([upstream, last]) -%}
   {%- endfor -%}
-  {%- set rebuild = should_full_refresh() or (not has_control) -%}
+  {%- set rebuild = should_full_refresh() or (not flags.has_control) -%}
 
   {#- Build one input temp view per upstream. -#}
   {%- set control_updates = [] -%}
-  {%- set any_changes = rebuild -%}
+  {%- set steps = namespace(any_changes=rebuild) -%}
   {%- for entry in history -%}
     {%- set upstream = entry[0] -%}
     {%- set last = entry[1] -%}
@@ -68,15 +76,15 @@
     {%- elif last is none -%}
       {%- if cdf_enabled(upstream) -%}
         {%- set source_sql = "SELECT * FROM table_changes('" ~ upstream ~ "', 0, " ~ latest ~ ")" -%}
-        {%- set any_changes = true -%}
+        {%- set steps.any_changes = true -%}
       {%- else -%}
         {#- Legacy upstream without CDF: bootstrap from a full snapshot. -#}
         {%- set source_sql = "SELECT *, cast(-1 as bigint) AS _commit_version, current_timestamp() AS _commit_timestamp FROM " ~ upstream -%}
-        {%- set any_changes = true -%}
+        {%- set steps.any_changes = true -%}
       {%- endif -%}
     {%- elif latest >= (last + 1) -%}
       {%- set source_sql = "SELECT * FROM table_changes('" ~ upstream ~ "', " ~ (last + 1) ~ ", " ~ latest ~ ")" -%}
-      {%- set any_changes = true -%}
+      {%- set steps.any_changes = true -%}
     {%- else -%}
       {%- set source_sql = "SELECT * FROM " ~ upstream ~ " WHERE false" -%}
     {%- endif -%}
@@ -86,10 +94,15 @@
     {%- endif -%}
   {%- endfor -%}
 
-  {%- if not any_changes -%}
-    {%- for upstream in upstreams -%}
-      {%- do run_query("DROP VIEW IF EXISTS " ~ cdf_changes(upstream)) -%}
-    {%- endfor -%}
+  {%- if not steps.any_changes -%}
+    {#- The lake catalog is branded per invocation; ensure the destination
+        relation still resolves for dbt tests even when there are no changes. -#}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
+        ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
+    ) -%}
+    {#- dbt requires the `main` statement to be called even on a no-op run. -#}
+    {%- call statement('main') -%}SELECT 1{%- endcall -%}
     {{ return({'relations': [this]}) }}
   {%- endif -%}
 
@@ -102,7 +115,11 @@
         ~ "FROM (" ~ compiled_code ~ ") q"
     ) -%}
   {%- else -%}
-    {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS " ~ compiled_code) -%}
+    {#- DISTINCT guards natural-key MERGE against duplicate CDF-window rows. -#}
+    {%- do run_query(
+        "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+        ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
+    ) -%}
   {%- endif -%}
 
   {%- set dest = schema_name ~ "." ~ identifier -%}
@@ -116,14 +133,12 @@
       {%- set alter_sql = "ALTER TABLE " ~ dest ~ " SET " ~ properties_clause(uniform_props) -%}
     {%- endif -%}
   {%- elif append -%}
-    {%- do run_query("CREATE SCHEMA IF NOT EXISTS " ~ schema_name) -%}
     {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
     {%- set main_sql = "INSERT INTO TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
   {%- else -%}
-    {%- do run_query("CREATE SCHEMA IF NOT EXISTS " ~ schema_name) -%}
     {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
     {%- set conditions = [] -%}
     {%- for key in keys -%}
       {%- do conditions.append("t." ~ key ~ " = s." ~ key) -%}
@@ -135,14 +150,7 @@
     {%- do run_query(alter_sql) -%}
   {%- endif -%}
 
-  {%- do run_query("DROP VIEW IF EXISTS " ~ result_view) -%}
-  {%- for upstream in upstreams -%}
-    {%- do run_query("DROP VIEW IF EXISTS " ~ cdf_changes(upstream)) -%}
-  {%- endfor -%}
-
-  {%- for update in control_updates -%}
-    {%- do control_set(control, model_name, update[0], update[1]) -%}
-  {%- endfor -%}
+  {%- do control_set_many(control, model_name, control_updates) -%}
 
   {{ return({'relations': [this]}) }}
 {% endmaterialization %}

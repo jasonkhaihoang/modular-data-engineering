@@ -49,7 +49,7 @@ select
     100.0 * coalesce(t.loaded_teu, 0) / nullif(ves.capacity_teu, 0) as utilization_pct,
     (unix_timestamp(to_timestamp(v.arr_actual)) - unix_timestamp(to_timestamp(v.arr_planned))) / 3600.0 as delay_hrs,
     coalesce(t.loaded_teu, 0) as teu_proxy
-from affected a
-join silver.voyages v on v.voyage_id = a.voyage_id
+from silver.voyages v
 left join voyage_teu t on t.voyage_id = v.voyage_id
 left join silver.vessels ves on ves.vessel_id = v.vessel_id
+where v.voyage_id in (select voyage_id from affected)

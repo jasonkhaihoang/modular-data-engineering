@@ -43,22 +43,27 @@ affected as (
     union
     select * from affected_from_voyages
 ),
+valid_voyages as (
+    select voyage_id from silver.voyages
+),
 calls as (
     select
-        port as locode,
-        date_trunc('month', to_timestamp(event_time)) as month,
-        voyage_id,
-        teu
-    from silver.container_events
-    where event_type in ('LOAD', 'DISCHARGE')
+        ce.port as locode,
+        date_trunc('month', to_timestamp(ce.event_time)) as month,
+        ce.voyage_id,
+        ce.teu
+    from silver.container_events ce
+    join valid_voyages v on v.voyage_id = ce.voyage_id
+    where ce.event_type in ('LOAD', 'DISCHARGE')
 ),
 dwell as (
     select
-        voyage_id,
-        port as locode,
-        (unix_timestamp(to_timestamp(max(event_time))) - unix_timestamp(to_timestamp(min(event_time)))) / 3600.0 as dwell_hrs
-    from silver.container_events
-    group by voyage_id, port
+        ce.voyage_id,
+        ce.port as locode,
+        (unix_timestamp(to_timestamp(max(ce.event_time))) - unix_timestamp(to_timestamp(min(ce.event_time)))) / 3600.0 as dwell_hrs
+    from silver.container_events ce
+    join valid_voyages v on v.voyage_id = ce.voyage_id
+    group by ce.voyage_id, ce.port
 ),
 ontime as (
     select

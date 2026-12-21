@@ -1,14 +1,13 @@
 """AC-11, TC-24, TC-25: run_verify reports row counts and sanity booleans over gold tables."""
 
 from data_platform.io import MemoryStore
-from shipping.pipeline import run_fake, run_verify
+from shipping.pipeline import run_verify
 
 
-def test_run_verify_all_ok(spark):
-    out = run_fake(spark, seed=7, scale="tiny")
+def test_run_verify_all_ok(spark, fake_world_out):
     store = MemoryStore(spark, namespace="test_verify")
     try:
-        for name, df in out.items():
+        for name, df in fake_world_out.items():
             if name.startswith("gold_"):
                 store.write(name, df)
         result = run_verify(store)
@@ -21,11 +20,10 @@ def test_run_verify_all_ok(spark):
         store.drop_namespace()
 
 
-def test_run_verify_flags_empty_gold(spark):
+def test_run_verify_flags_empty_gold(spark, fake_world_out):
     store = MemoryStore(spark, namespace="test_verify_empty")
     try:
-        out = run_fake(spark, seed=7, scale="tiny")
-        for name, df in out.items():
+        for name, df in fake_world_out.items():
             if name.startswith("gold_"):
                 store.write(name, df.limit(0))
         result = run_verify(store)

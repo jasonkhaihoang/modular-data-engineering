@@ -7,6 +7,7 @@ on DBT_THRIFT_HOST:DBT_THRIFT_PORT, e.g. the Compose `spark-thriftserver`).
 
 from __future__ import annotations
 
+import argparse
 import atexit
 import os
 import shutil
@@ -25,6 +26,7 @@ THRIFT_PORT = int(os.environ.get("DBT_THRIFT_PORT", "10000"))
 _local_proc: subprocess.Popen | None = None
 _local_base: Path | None = None
 _log_handle = None
+_prepared_lakes: set[str] = set()
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -85,7 +87,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
     raise RuntimeError(f"Spark Thrift Server did not start:\n{_tail(log_path)}")
 
 
-def stop_thrift_server() -> None:
+def stop_thrift_server(timeout: float = 20.0) -> None:
     global _local_proc, _local_base, _log_handle
     if _local_proc is not None and _local_proc.poll() is None:
         _local_proc.terminate()
@@ -93,6 +95,15 @@ def stop_thrift_server() -> None:
             _local_proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             _local_proc.kill()
+            try:
+                _local_proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+    # The JVM can linger briefly after its Python parent exits; wait until the
+    # Thrift port is actually closed so a fresh server can bind immediately.
+    deadline = time.time() + timeout
+    while time.time() < deadline and _port_open(THRIFT_HOST, THRIFT_PORT):
+        time.sleep(0.2)
     if _log_handle is not None:
         _log_handle.close()
     if _local_base is not None:
@@ -100,6 +111,7 @@ def stop_thrift_server() -> None:
     _local_proc = None
     _local_base = None
     _log_handle = None
+    _prepared_lakes.clear()
 
 
 def _dbt_executable() -> str:
@@ -122,6 +134,7 @@ def run_dbt(
     ensure_thrift_server()
     root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
     root = root.resolve()
+    reset_catalog = str(root) not in _prepared_lakes
     work = Path(tempfile.mkdtemp(prefix="dbt_run_"))
     env = os.environ.copy()
     env.update(
@@ -133,6 +146,7 @@ def run_dbt(
             "DBT_LOG_PATH": str(work / "logs"),
             "DBT_TARGET_PATH": str(work / "target"),
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+            "DBT_RESET_CATALOG": "true" if reset_catalog else "false",
         }
     )
     args = [
@@ -161,11 +175,14 @@ def run_dbt(
         timeout=600,
     )
     if proc.returncode != 0:
+        _prepared_lakes.discard(str(root))
         output = (proc.stdout + "\n" + proc.stderr).strip()
         shutil.rmtree(work, ignore_errors=True)
         raise RuntimeError(
             f"dbt {command} failed ({proc.returncode}):\n{output[-4000:]}"
         )
+    if command in ("run", "build"):
+        _prepared_lakes.add(str(root))
     shutil.rmtree(work, ignore_errors=True)
     return proc
 
@@ -182,3 +199,58 @@ def run_layer(
         full_refresh=full_refresh,
         lake_root=lake_root,
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="data-platform-batch")
+    parser.add_argument("command", choices=["run", "build", "test"], nargs="?", default="build")
+    parser.add_argument("--select", default=None)
+    parser.add_argument("--layer", choices=["silver", "gold"], default=None)
+    parser.add_argument("--full-refresh", action="store_true")
+    parser.add_argument("--lake-root", default=None)
+    args = parser.parse_args(argv)
+    select = args.select
+    if args.layer and not select:
+        select = f"tag:{args.layer}"
+    proc = run_dbt(
+        args.command,
+        select=select,
+        full_refresh=args.full_refresh,
+        lake_root=args.lake_root,
+    )
+    print(proc.stdout)
+
+
+if __name__ == "__main__":
+    main()
+
+
+def _select_for(layers: list[str], select: str | None) -> str:
+    if select:
+        return select
+    # dbt uses spaces for union and commas for intersection.
+    return " ".join(f"tag:{layer}" for layer in (layers or ["silver", "gold"]))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="data_platform.batch")
+    parser.add_argument("command", nargs="?", default="build", choices=["build", "run", "test"])
+    parser.add_argument("--layer", action="append", choices=["silver", "gold"], default=None)
+    parser.add_argument("--select", default=None)
+    parser.add_argument("--full-refresh", action="store_true")
+    parser.add_argument("--lake-root", default=None)
+    args = parser.parse_args(argv)
+    proc = run_dbt(
+        args.command,
+        select=_select_for(args.layer, args.select),
+        full_refresh=args.full_refresh,
+        lake_root=args.lake_root,
+    )
+    if proc.stdout:
+        print(proc.stdout)
+
+
+if __name__ == "__main__":
+    main()

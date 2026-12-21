@@ -8,8 +8,8 @@ Run the domain pipelines reliably: one local pipeline command per domain and an 
 
 ## 2. Requirements
 
-- **FR-7 Pipeline:** one command per domain (`make run` / `python -m shipping.pipeline`; `make run-finance` / `python -m finance.pipeline`) runs the domain batch pipeline end to end locally: seed/bronze ingest → dbt silver → dbt gold → verify.
-- **FR-9 Orchestration (Airflow):** one DAG per domain (`shipping`, `finance`) with one task per stage (generate/ingest → dbt silver → dbt gold → verify → streaming health). Airflow triggers dbt (`dbt run`/`dbt test`) against the Spark Thrift Server and manages streaming jobs; it never executes Spark itself. Local deploy via Docker Compose (scheduler + webserver + metadata DB), repo `src/`/dbt mounted so DAGs import domain packages directly.
+- **FR-7 Pipeline:** one command per domain (`make run` / `python -m shipping.pipeline`; `make run-finance` / `python -m finance.pipeline`) runs the domain batch pipeline end to end locally: seed/bronze ingest → dbt silver → dbt gold → verify. dbt reaches the Spark Thrift Server through `data_platform.batch` (auto-starts a local server or reuses the Compose `spark-thriftserver` service); `make thriftserver`, `make dbt-silver`, `make dbt-gold`, `make dbt-build`, `make dbt-test` expose the same shells for local dev.
+- **FR-9 Orchestration (Airflow):** one DAG per domain (`shipping`, `finance`) with one task per stage (generate/ingest → dbt silver → dbt gold → verify → streaming health). Airflow triggers dbt (`dbt run`/`dbt test`) against the Spark Thrift Server and manages streaming jobs; it never executes Spark itself. Local deploy via Docker Compose (scheduler + webserver + metadata DB + `spark-thriftserver`), repo `src/`/dbt mounted so DAGs import domain packages directly.
 
 ## 3. Acceptance
 

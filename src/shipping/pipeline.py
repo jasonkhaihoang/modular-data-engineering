@@ -122,8 +122,7 @@ def run_fake(
                 mode="overwrite",
                 change_data_feed=True,
             )
-        batch.run_dbt("run", select="tag:silver", lake_root=lake)
-        batch.run_dbt("run", select="tag:gold", lake_root=lake)
+        batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake)
         out: dict[str, DataFrame] = {}
         for logical, layer, entity in (
             ("bronze_vessels", "bronze", "vessels"),

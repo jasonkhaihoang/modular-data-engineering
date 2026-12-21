@@ -10,6 +10,7 @@ classpath *before* Spark starts, so every HiveServer2 session sees them
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -18,6 +19,54 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PACKAGES = "io.delta:delta-spark_4.0_2.13:4.4.1,io.delta:delta-iceberg_2.13:4.4.1"
 DEFAULT_CONF = REPO_ROOT / "conf" / "spark-thriftserver.conf"
+
+
+def _spark_bundled_artifacts() -> set[str]:
+    """Artifact names already shipped inside PySpark's jars directory."""
+    import pyspark
+
+    jars_dir = Path(pyspark.__file__).resolve().parent / "jars"
+    artifacts: set[str] = set()
+    for jar in jars_dir.glob("*.jar"):
+        match = re.match(r"^(.+?)-\d[0-9A-Za-z.\-]*\.jar$", jar.name)
+        artifacts.add(match.group(1) if match else jar.name[:-4])
+    return artifacts
+
+
+def _ivy_artifact(jar: Path) -> tuple[str, str]:
+    """Return (artifact, version) for an Ivy cache jar like `group_artifact-version.jar`."""
+    stem = jar.name[:-4]
+    if "_" in stem:
+        _, rest = stem.split("_", 1)
+    else:
+        rest = stem
+    match = re.match(r"^(.+?)-(\d[0-9A-Za-z.\-]*)$", rest)
+    if match:
+        return match.group(1), match.group(2)
+    return rest, ""
+
+
+def _needed_jars(jars: list[Path]) -> list[Path]:
+    """Keep only jars Spark does not bundle, and only Delta for this Spark version.
+
+    Putting transitive Ivy jars such as Jackson 2.13 on the driver classpath
+    shadows Spark 4's bundled Jackson 2.18 and breaks session-extension loading.
+    """
+    import pyspark
+
+    spark_major_minor = ".".join(pyspark.__version__.split(".")[:2])
+    bundled = _spark_bundled_artifacts()
+    kept: list[Path] = []
+    for jar in jars:
+        artifact, _ = _ivy_artifact(jar)
+        if artifact in bundled:
+            continue
+        if artifact.startswith("delta-spark_") and not artifact.endswith(
+            f"_{spark_major_minor}_2.13"
+        ):
+            continue
+        kept.append(jar)
+    return kept
 
 
 def _read_conf(path: Path) -> dict[str, str]:
@@ -59,12 +108,13 @@ def resolve_jars(ivy_dir: Path) -> list[Path]:
         )
         jars = sorted(ivy_dir.rglob("*.jar"))
         marker.write_text("\n".join(str(j) for j in jars))
-    return jars
+    return _needed_jars(jars)
 
 
 def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
     jars = resolve_jars(ivy_dir)
     classpath = os.pathsep.join(str(j) for j in jars)
+    print(f"THRIFTSERVER_CLASSPATH jars={len(jars)}", flush=True)
     os.environ["PYSPARK_SUBMIT_ARGS"] = f"--driver-class-path {classpath} pyspark-shell"
 
     from pyspark.sql import SparkSession
@@ -83,7 +133,10 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
         .config("spark.sql.hive.thriftServer.host", host)
         .config("spark.sql.hive.thriftServer.port", str(port))
     )
-    return builder.getOrCreate()
+    spark = builder.getOrCreate()
+    for schema in ("bronze", "silver", "gold", "control"):
+        spark.sql(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+    return spark
 
 
 def main() -> None:

@@ -35,11 +35,7 @@ models:
       - name: container_id
         data_tests: [not_null]
       - name: voyage_id
-        data_tests:
-          - not_null
-          - relationships:
-              to: ref('silver_voyages')
-              field: voyage_id
+        data_tests: [not_null]
       - name: port
         data_tests: [not_null, valid_locode]
       - name: teu

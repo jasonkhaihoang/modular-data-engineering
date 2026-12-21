@@ -1,10 +1,10 @@
 {%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
-  {%- do run_query("CREATE SCHEMA IF NOT EXISTS " ~ schema_name) -%}
-  {%- do run_query("DROP TABLE IF EXISTS " ~ schema_name ~ "." ~ identifier) -%}
-  {%- do run_query(
-      "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
-      ~ " USING DELTA LOCATION '" ~ path ~ "' " ~ properties_clause(properties)
-  ) -%}
+  {%- if (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
+        ~ " USING DELTA LOCATION '" ~ path ~ "' " ~ properties_clause(properties)
+    ) -%}
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- macro cdf_enabled(table_name) -%}
@@ -39,6 +39,36 @@
   {{ return('control.dbt_model_versions') }}
 {%- endmacro -%}
 
+{#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
+{%- macro prepare_lake_tables() -%}
+  {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
+    {%- for layer, entity in [
+        ('bronze', 'vessels'),
+        ('bronze', 'voyages'),
+        ('bronze', 'container_events'),
+        ('silver', 'vessels'),
+        ('silver', 'voyages'),
+        ('silver', 'container_events'),
+    ] -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
+    {%- endfor -%}
+    {%- do ensure_control_table() -%}
+  {%- endif -%}
+  {{ return('') }}
+{%- endmacro -%}
+
+{%- macro control_get_all(table_name, model_name) -%}
+  {%- set res = run_query(
+      "SELECT upstream, last_version FROM " ~ table_name
+      ~ " WHERE model = '" ~ model_name ~ "'"
+  ) -%}
+  {%- set state = {} -%}
+  {%- for row in res.rows -%}
+    {%- do state.update({row[0]: row[1] | int}) -%}
+  {%- endfor -%}
+  {{ return(state) }}
+{%- endmacro -%}
+
 {%- macro control_get(table_name, model_name, upstream) -%}
   {%- set res = run_query(
       "SELECT last_version FROM " ~ table_name
@@ -49,17 +79,28 @@
 {%- endmacro -%}
 
 {%- macro control_set(table_name, model_name, upstream, version) -%}
-  {%- do run_query(
-      "CREATE OR REPLACE TEMP VIEW _dbt_control_src AS "
-      ~ "SELECT '" ~ model_name ~ "' AS model, '" ~ upstream ~ "' AS upstream, "
-      ~ version ~ " AS last_version, current_timestamp() AS updated_at"
-  ) -%}
-  {%- do run_query(
-      "MERGE INTO " ~ table_name ~ " t USING _dbt_control_src s "
-      ~ "ON t.model = s.model AND t.upstream = s.upstream "
-      ~ "WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
-  ) -%}
-  {%- do run_query("DROP VIEW IF EXISTS _dbt_control_src") -%}
+  {%- do control_set_many(table_name, model_name, [[upstream, version]]) -%}
+{%- endmacro -%}
+
+{%- macro control_set_many(table_name, model_name, updates) -%}
+  {%- if updates and (updates | length) > 0 -%}
+    {%- set selects = [] -%}
+    {%- for update in updates -%}
+      {%- do selects.append(
+          "SELECT '" ~ model_name ~ "' AS model, '" ~ update[0] ~ "' AS upstream, "
+          ~ update[1] ~ " AS last_version, current_timestamp() AS updated_at"
+      ) -%}
+    {%- endfor -%}
+    {%- do run_query(
+        "CREATE OR REPLACE TEMP VIEW _dbt_control_src AS "
+        ~ (selects | join(' UNION ALL '))
+    ) -%}
+    {%- do run_query(
+        "MERGE INTO " ~ table_name ~ " t USING _dbt_control_src s "
+        ~ "ON t.model = s.model AND t.upstream = s.upstream "
+        ~ "WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
+    ) -%}
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- macro properties_clause(props) -%}

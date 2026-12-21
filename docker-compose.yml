@@ -14,9 +14,10 @@ services:
       UC_SERVER_ENV: dev
       # Local roots UC may manage for external Iceberg tables (serving work, ADR 0007).
       UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake,${PWD}/data/lake
-      # ADR 0008 no-HMS validation gate: line up UniForm IcebergCompatV2 (which
-      # requires deletion vectors off) with catalog-managed Delta (which defaults
-      # them on). Without this UC rejects gold UniForm managed tables.
+      # ADR 0008 no-HMS validation gate: UniForm IcebergCompatV2 requires deletion
+      # vectors off; this flag relaxes that check, but V2 catalog-managed tables are
+      # still rejected by UC 0.8. The validated path is catalog-managed UniForm
+      # IcebergCompatV3 (see ADR 0008 M2b validation results).
       UC_SERVER_MANAGED_TABLE_UNIFORM_ICEBERG_V2_ALLOW_MISSING_DV: "true"
       # Entra ID OIDC (U2M + M2M): unset keeps auth disabled for local dev. Set the
       # values in your shell/.env and uncomment to enable. Secrets stay in env only.
@@ -45,6 +46,36 @@ services:
       - ./trino/metastore:/var/trino/metastore
       - ./data:/opt/uc-data:ro
       - ./data:${PWD}/data:ro
+
+  spark-thriftserver:
+    image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
+    hostname: spark-thriftserver
+    ports:
+      - "10000:10000"
+    working_dir: ${PWD}
+    volumes:
+      # Same host paths inside the container so dbt (host) and the Thrift Server
+      # (container) agree on Delta table locations under data/lake.
+      - ./src:${PWD}/src
+      - ./conf:${PWD}/conf
+      - ./dbt:${PWD}/dbt
+      - ./scripts:${PWD}/scripts
+      - ./.dbt_deps:${PWD}/.dbt_deps
+      - ./data:${PWD}/data
+    environment:
+      PYTHONPATH: ${PWD}/src
+      THRIFT_BIND_HOST: 0.0.0.0
+      DBT_THRIFT_PORT: "10000"
+      THRIFTSERVER_BASE_DIR: /tmp/thriftserver
+      THRIFTSERVER_IVY_DIR: ${PWD}/.dbt_deps/ivy
+      SPARK_DRIVER_HOST: localhost
+    command: ["bash", "scripts/start_thriftserver.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/10000' 2>/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   postgres:
     image: postgres:16
