@@ -23,6 +23,7 @@ class TableStore(Protocol):
     def read(self, table: str) -> DataFrame: ...
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None: ...
     def merge(self, table: str, df: DataFrame, keys: list[str]) -> None: ...
+    def exists(self, table: str) -> bool: ...
 
 
 class DeltaStore:
@@ -48,6 +49,12 @@ class DeltaStore:
         if table.startswith("raw_"):
             return readers.read_parquet(self._spark, path)
         return readers.read_delta(self._spark, path)
+
+    def exists(self, table: str) -> bool:
+        path = self._path(table)
+        if table.startswith("raw_"):
+            return path.exists()
+        return (path / "_delta_log").exists()
 
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
         path = self._path(table)
@@ -118,6 +125,9 @@ class MemoryStore:
 
     def read(self, table: str) -> DataFrame:
         return self._spark.table(self._view(table))
+
+    def exists(self, table: str) -> bool:
+        return self._view(table) in self._views
 
     def _cache(self, df: DataFrame) -> DataFrame:
         cached = df.persist()

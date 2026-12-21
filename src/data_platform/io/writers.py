@@ -41,6 +41,7 @@ def write_delta(
     path: str | Path,
     mode: str = "overwrite",
     change_data_feed: bool = False,
+    options: dict[str, str] | None = None,
 ) -> None:
     path = Path(path)
     if change_data_feed and (path / "_delta_log").exists():
@@ -50,6 +51,8 @@ def write_delta(
         writer = writer.option("overwriteSchema", "true")
     if change_data_feed:
         writer = writer.option("delta.enableChangeDataFeed", "true")
+    for key, value in (options or {}).items():
+        writer = writer.option(key, str(value))
     writer.save(str(path))
 
 

@@ -10,12 +10,15 @@ from data_platform.auth import UC_TOKEN, EntraOidcConfig
 
 UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
 DELTA_ICEBERG_PACKAGE = "io.delta:delta-iceberg_2.13:4.4.1"
+KAFKA_SPARK_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5"
 
 
 def get_spark(
     app_name: str = "shipping-mart",
     catalog_url: str | None = None,
     catalog: str = "shipping_dev",
+    extra_packages: list[str] | None = None,
+    extra_conf: dict[str, str] | None = None,
 ) -> SparkSession:
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     builder = (
@@ -28,6 +31,9 @@ def get_spark(
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.default.parallelism", "2")
     )
+    for key, value in (extra_conf or {}).items():
+        builder = builder.config(key, value)
+    packages: list[str] = list(extra_packages or [])
     if catalog_url:
         builder = (
             builder.config(
@@ -45,7 +51,7 @@ def get_spark(
         )
         for key, value in auth_conf.items():
             builder = builder.config(key, value)
-        return configure_spark_with_delta_pip(
-            builder, extra_packages=[UC_SPARK_PACKAGE, DELTA_ICEBERG_PACKAGE]
-        ).getOrCreate()
+        packages += [UC_SPARK_PACKAGE, DELTA_ICEBERG_PACKAGE]
+    if packages:
+        return configure_spark_with_delta_pip(builder, extra_packages=packages).getOrCreate()
     return configure_spark_with_delta_pip(builder).getOrCreate()
