@@ -7,6 +7,7 @@ dependencies = [
   "pyspark==4.0.5",
   "delta-spark==4.4.1",
   "PyYAML==6.0.2",
+  "fastavro==1.9.7",
 ]
 
 [project.optional-dependencies]
@@ -18,6 +19,10 @@ dev = [
 dbt = [
   "dbt-core>=1.10,<2",
   "dbt-spark[pyhive]==1.11.1",
+]
+streaming = [
+  # Live Kafka/Apicurio tests and the CDC producer/setup CLI; unit tests skip cleanly if absent.
+  "confluent-kafka>=2.4",
 ]
 
 [build-system]
