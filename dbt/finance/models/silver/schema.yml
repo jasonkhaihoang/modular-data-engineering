@@ -1,0 +1,121 @@
+version: 2
+
+models:
+  - name: silver_applicants
+    description: Cleaned applicants (valid rating, deduped), fed by bronze Delta CDF.
+    columns:
+      - name: applicant_id
+        data_tests: [unique, not_null]
+      - name: applicant_name
+        data_tests: [not_null]
+      - name: country
+        data_tests: [not_null]
+      - name: credit_rating
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["A", "B", "C"]
+
+  - name: silver_letters_of_credit
+    description: Cleaned letters of credit (currency, positive amount, expiry >= issue, deduped).
+    columns:
+      - name: lc_id
+        data_tests: [unique, not_null]
+      - name: applicant_id
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('silver_applicants')
+              field: applicant_id
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["USD", "EUR", "GBP", "CNY"]
+      - name: amount
+        data_tests: [not_null, positive]
+      - name: issue_date
+        data_tests: [not_null]
+      - name: expiry_date
+        data_tests: [not_null]
+
+  - name: silver_presentations
+    description: Cleaned presentations (doc type, discrepancy code, positive amount, parseable date, deduped).
+    columns:
+      - name: presentation_id
+        data_tests: [unique, not_null]
+      - name: lc_id
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('silver_letters_of_credit')
+              field: lc_id
+      - name: doc_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["INVOICE", "BILL_OF_LADING", "INSURANCE", "PACKING_LIST"]
+      - name: amount
+        data_tests: [not_null, positive]
+      - name: presented_date
+        data_tests: [not_null]
+      - name: discrepancy_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["NONE", "LATE_PRESENTATION", "AMOUNT_MISMATCH", "MISSING_DOCUMENT"]
+
+  - name: silver_applicants_history
+    description: SCD2 history of applicants (valid_from/valid_to/is_current), fed by bronze Delta CDF.
+    columns:
+      - name: applicant_id
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: is_current
+        data_tests: [not_null]
+
+  - name: silver_applicants_quarantine
+    description: Reason-coded rejects from silver applicant cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["null_key", "invalid_rating", "duplicate"]
+      - name: source_table
+        data_tests: [not_null]
+
+  - name: silver_letters_of_credit_quarantine
+    description: Reason-coded rejects from silver letter-of-credit cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values:
+                - null_key
+                - invalid_currency
+                - bad_amount
+                - bad_timestamp
+                - expiry_before_issue
+                - duplicate
+      - name: source_table
+        data_tests: [not_null]
+
+  - name: silver_presentations_quarantine
+    description: Reason-coded rejects from silver presentation cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values:
+                - null_key
+                - invalid_doc_type
+                - invalid_discrepancy_code
+                - bad_amount
+                - bad_timestamp
+                - duplicate
+      - name: source_table
+        data_tests: [not_null]

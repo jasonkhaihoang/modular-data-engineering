@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: gold_lc_exposure
+    description: Applicant x currency LC exposure and utilization (Delta UniForm).
+    columns:
+      - name: applicant_id
+        data_tests: [not_null]
+      - name: country
+        data_tests: [not_null]
+      - name: credit_rating
+        data_tests: [not_null]
+      - name: currency
+        data_tests: [not_null]
+      - name: lc_count
+        data_tests: [not_null]
+      - name: total_issued
+        data_tests: [not_null]
+      - name: total_drawn
+        data_tests: [not_null]
+      - name: utilization_pct
+        data_tests: [not_null]
+
+  - name: gold_portfolio_summary
+    description: Month x currency portfolio summary (Delta UniForm).
+    columns:
+      - name: month
+        data_tests: [not_null]
+      - name: currency
+        data_tests: [not_null]
+      - name: lc_count
+        data_tests: [not_null]
+      - name: issued_amount
+        data_tests: [not_null]
+      - name: drawn_amount
+        data_tests: [not_null]
+      - name: utilization_pct
+        data_tests: [not_null]
+
+  - name: gold_document_discrepancies
+    description: Month x document type discrepancy rates (Delta UniForm).
+    columns:
+      - name: month
+        data_tests: [not_null]
+      - name: doc_type
+        data_tests: [not_null]
+      - name: presentation_count
+        data_tests: [not_null]
+      - name: discrepancy_count
+        data_tests: [not_null]
+      - name: discrepancy_rate_pct
+        data_tests: [not_null]

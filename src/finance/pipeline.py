@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import argparse
+import itertools
+import os
+import shutil
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from pyspark.sql import DataFrame
+
+from data_platform import batch
+from data_platform.io import paths, uc, writers
+from data_platform.io.spark import get_spark
+from data_platform.io.store import DeltaStore, MemoryStore, TableStore
+from finance.bronze.ingest import ingest
+from finance.contracts.check import assert_product
+from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
+from finance.generate.generator import generate_all
+
+ENTITIES = ["applicants", "letters_of_credit", "presentations"]
+SILVER_TABLES = [
+    "silver_applicants",
+    "silver_letters_of_credit",
+    "silver_presentations",
+    "silver_applicants_quarantine",
+    "silver_letters_of_credit_quarantine",
+    "silver_presentations_quarantine",
+    "silver_applicants_history",
+]
+GOLD_TABLES = ["gold_lc_exposure", "gold_portfolio_summary", "gold_document_discrepancies"]
+GOLD_ENTITIES = ("lc_exposure", "portfolio_summary", "document_discrepancies")
+ENTITY_CONTRACTS = {entity: "source_trade_finance" for entity in ENTITIES}
+COLUMNS = {
+    "applicants": APPLICANT_COLUMNS,
+    "letters_of_credit": LC_COLUMNS,
+    "presentations": PRESENTATION_COLUMNS,
+}
+
+
+def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
+    data = generate_all(seed, scale)
+    data.pop("_manifest", None)
+    for entity, rows in data.items():
+        df = spark.createDataFrame(rows).select(*COLUMNS[entity])
+        store.write(f"raw_{entity}", df)
+
+
+def run_bronze(store: TableStore, entities: list[str], now: datetime | None = None) -> None:
+    for entity in entities:
+        ingest(
+            store,
+            entity,
+            lambda e=entity: store.read(f"raw_{e}"),
+            ENTITY_CONTRACTS[entity],
+            now=now,
+        )
+
+
+def run_silver(lake_root: str | Path | None = None, full_refresh: bool = False) -> None:
+    """Run the dbt finance silver models (valid, quarantine and SCD2 history)."""
+    batch.run_layer("silver", full_refresh=full_refresh, lake_root=lake_root, project="finance")
+
+
+def run_gold(
+    lake_root: str | Path | None = None,
+    full_refresh: bool = False,
+    store: TableStore | None = None,
+) -> dict[str, DataFrame]:
+    """Run the dbt finance gold models and assert YAML product contracts."""
+    batch.run_layer("gold", full_refresh=full_refresh, lake_root=lake_root, project="finance")
+    out: dict[str, DataFrame] = {}
+    if store is not None:
+        for name in GOLD_TABLES:
+            df = store.read(name)
+            assert_product(df, name)
+            out[name] = df
+    return out
+
+
+def run_verify(store: TableStore) -> dict[str, int | bool]:
+    exposure = store.read("gold_lc_exposure")
+    summary = store.read("gold_portfolio_summary")
+    discrepancies = store.read("gold_document_discrepancies")
+    return {
+        "lc_exposure_rows": exposure.count(),
+        "portfolio_summary_rows": summary.count(),
+        "document_discrepancies_rows": discrepancies.count(),
+        "amounts_ok": exposure.filter("total_issued < 0 OR total_drawn < 0").count() == 0
+        and summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
+        and discrepancies.filter("presentation_count < 0 OR discrepancy_count < 0").count() == 0,
+        "utilization_ok": exposure.filter("utilization_pct < 0 OR utilization_pct > 100").count()
+        == 0
+        and summary.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0,
+        "discrepancy_rate_ok": discrepancies.filter(
+            "discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100"
+        ).count()
+        == 0,
+    }
+
+
+_FAKE_RUNS = itertools.count(1)
+
+
+def run_fake(
+    spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
+) -> dict[str, DataFrame]:
+    """Fake-world e2e: MemoryStore ingestion shells + isolated Delta dbt models."""
+    store = MemoryStore(spark, namespace=f"finance_fake_{seed}_{scale}_{next(_FAKE_RUNS)}")
+    lake = Path(tempfile.mkdtemp(prefix="finance_fake_lake_"))
+    try:
+        seed_store(spark, store, seed, scale)
+        run_bronze(store, ENTITIES, now=now)
+        for entity in ENTITIES:
+            writers.write_delta(
+                store.read(f"bronze_{entity}"),
+                lake / "finance" / "bronze" / entity,
+                mode="overwrite",
+                change_data_feed=True,
+            )
+        batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake, project="finance")
+        out: dict[str, DataFrame] = {}
+        for logical, layer, entity in (
+            ("bronze_applicants", "bronze", "applicants"),
+            ("silver_applicants", "silver", "applicants"),
+            ("gold_lc_exposure", "gold", "lc_exposure"),
+            ("gold_portfolio_summary", "gold", "portfolio_summary"),
+            ("gold_document_discrepancies", "gold", "document_discrepancies"),
+        ):
+            df = spark.read.format("delta").load(str(lake / "finance" / layer / entity)).cache()
+            df.count()
+            out[logical] = df
+        return out
+    finally:
+        store.drop_namespace()
+        shutil.rmtree(lake, ignore_errors=True)
+
+
+def run_real(
+    seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
+) -> None:
+    env = env or os.environ.get("ENV", "dev")
+    catalog = f"finance_{env}"
+    if catalog_url:
+        uc.ensure_catalog(catalog_url, catalog)
+    spark = get_spark("finance-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
+    store = DeltaStore(spark, domain="finance", env=env, catalog_url=catalog_url)
+    try:
+        seed_store(spark, store, seed, scale)
+        run_bronze(store, ENTITIES)
+        run_silver()
+        for table in SILVER_TABLES:
+            store.register(table)
+        run_gold(store=store)
+        if catalog_url:
+            for table in GOLD_ENTITIES:
+                uc.publish_uniform_table(
+                    catalog_url,
+                    catalog=catalog,
+                    schema="gold",
+                    table=table,
+                    table_path=paths.lake_path("finance", "gold", table),
+                )
+        result = run_verify(store)
+        failed = [
+            k
+            for k, v in result.items()
+            if v is False or (k.endswith("_rows") and v == 0)
+        ]
+        if failed:
+            raise ValueError(f"verify failed: {failed} :: {result}")
+    finally:
+        spark.stop()
+        batch.stop_thrift_server()
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="finance-mart")
+    parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
+    parser.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
+    parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
+    args = parser.parse_args(argv)
+    run_real(args.seed, args.scale, args.catalog_url, args.env)
+
+
+if __name__ == "__main__":
+    main()

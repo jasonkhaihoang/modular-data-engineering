@@ -1,0 +1,45 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_portfolio_summary
+name: Portfolio summary product
+version: 1.0.0
+status: active
+description: Month x currency portfolio summary of issued/drawn LC amounts and utilization.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_portfolio_summary
+    columns:
+      - name: month
+        type: timestamp
+        required: true
+      - name: currency
+        type: string
+        required: true
+      - name: lc_count
+        type: integer
+        required: true
+      - name: issued_amount
+        type: number
+        required: true
+      - name: drawn_amount
+        type: number
+        required: true
+      - name: utilization_pct
+        type: number
+        required: true
+quality:
+  - rule: issued_amount and drawn_amount non-negative
+    severity: error
+  - rule: utilization_pct between 0 and 100
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: finance-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com
