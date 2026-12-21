@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 from datetime import datetime
 
@@ -82,10 +83,13 @@ def run_verify(store: TableStore) -> dict[str, int | bool]:
     return result
 
 
+_FAKE_RUNS = itertools.count(1)
+
+
 def run_fake(
     spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
 ) -> dict[str, DataFrame]:
-    store = MemoryStore(spark, namespace=f"fake_{seed}_{scale}")
+    store = MemoryStore(spark, namespace=f"fake_{seed}_{scale}_{next(_FAKE_RUNS)}")
     try:
         seed_store(spark, store, seed, scale)
         run_bronze(store, ["vessels", "voyages", "container_events", "cppi"], now=now)

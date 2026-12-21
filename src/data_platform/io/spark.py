@@ -6,7 +6,9 @@ import sys
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
-UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_2.12:0.2.1"
+from data_platform.auth import UC_TOKEN, EntraOidcConfig
+
+UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
 
 
 def get_spark(
@@ -23,6 +25,7 @@ def get_spark(
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
         .config("spark.sql.shuffle.partitions", "4")
+        .config("spark.default.parallelism", "2")
     )
     if catalog_url:
         builder = (
@@ -33,6 +36,14 @@ def get_spark(
             .config(f"spark.sql.catalog.{catalog}.uri", catalog_url)
             .config("spark.sql.defaultCatalog", catalog)
         )
+        entra = EntraOidcConfig.load()
+        auth_conf = (
+            entra.spark_catalog_conf(catalog, catalog_url)
+            if entra
+            else {f"spark.sql.catalog.{catalog}.token": os.environ.get(UC_TOKEN, "")}
+        )
+        for key, value in auth_conf.items():
+            builder = builder.config(key, value)
         return configure_spark_with_delta_pip(
             builder, extra_packages=[UC_SPARK_PACKAGE]
         ).getOrCreate()

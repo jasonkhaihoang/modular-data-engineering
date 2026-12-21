@@ -5,7 +5,7 @@ Where things live and which doc to read first.
 ## Layout
 
 ```
-src/data_platform/      shared platform: io (TableStore seam, Spark/UC/Trino, storage root), quarantine
+src/data_platform/      shared platform: io (TableStore seam, Spark/UC/Trino, storage root), quarantine, auth (Entra ID OIDC fixture)
 domains: src/shipping/  shipping domain: generator, contracts, bronze/silver/gold, pipeline
   generate/            synthetic sources + dirty-data injector (seeded)
   bronze/ingest.py     shared shell: read raw → enforce_source → append bronze + quarantine
@@ -31,7 +31,7 @@ docs/functional/
 docs/design/
   master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
-docs/adr/                architecture decision records (0001 catalog = domain × env … 0006 MinIO)
+docs/adr/                architecture decision records (0001 catalog = domain × env … 0009 Entra ID OIDC fixture)
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 
@@ -43,7 +43,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
 | How does the system fit together? | `docs/design/master/architecture.md` (platform practice, living architecture) + `docs/design/domains/` (shipping, finance) |
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |
-| Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0006 MinIO) |
+| Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0009 Entra ID OIDC fixture) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
 | How do we test? | `docs/design/standard/testing.md` (4 altitudes, TC rules, fixtures) |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
@@ -69,6 +69,8 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 ## Environment
 
-- Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 3.5 + Delta 3.2, local pip + Java 17
+- Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 4.0.5 + Delta 4.4.1 + Unity Catalog 0.8.0 (UC Spark connector `io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0`), local pip + Java 17
+- dbt deps: optional `dbt` extra (`dbt-spark[pyhive]==1.11.1`, dbt-core 1.10+ — Spark 4 support; M2b uses it)
+- Auth: Entra ID OIDC fixture is env-driven and disabled by default; names in `.env.example`, contract in `docs/adr/0009-entra-id-oidc-fixture.md` (no secrets in the repo)
 - Java: `/opt/homebrew/opt/openjdk@17` (`export JAVA_HOME=...`)
 - Colima `fakeworld-pool-0` VM exists but has no Java/py3.11 — local run is the path

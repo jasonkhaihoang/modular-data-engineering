@@ -4,7 +4,7 @@ from data_platform.io import readers, writers
 
 
 def test_spark_session(spark):
-    assert spark.version.startswith("3.5")
+    assert spark.version.startswith("4.0")
 
 
 def test_delta_roundtrip(spark, tmp_path):

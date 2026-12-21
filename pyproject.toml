@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Modular shipping data mart across 15 world ports"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-  "pyspark==3.5.5",
-  "delta-spark==3.2.0",
+  "pyspark==4.0.5",
+  "delta-spark==4.4.1",
   "PyYAML==6.0.2",
 ]
 
@@ -14,6 +14,10 @@ dev = [
   "pytest==8.3.4",
   "chispa==0.9.3",
   "jsonschema==4.23.0",
+]
+dbt = [
+  "dbt-core>=1.10,<2",
+  "dbt-spark[pyhive]==1.11.1",
 ]
 
 [build-system]

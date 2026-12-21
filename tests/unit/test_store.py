@@ -80,3 +80,28 @@ def test_delta_store_merge_upsert(spark, tmp_path, monkeypatch):
     store.merge("silver_vessels", two, ["id"])
     out = {r["id"]: r["v"] for r in store.read("silver_vessels").collect()}
     assert out == {1: "a", 2: "B", 3: "c"}
+
+
+def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
+    """AC-12: MERGE into an existing Delta table still registers it in Unity Catalog."""
+    from data_platform.io import paths, uc
+    from data_platform.io.store import DeltaStore
+
+    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
+    registered: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(uc, "ensure_catalog", lambda *a, **k: None)
+    monkeypatch.setattr(uc, "ensure_schema", lambda *a, **k: None)
+    monkeypatch.setattr(
+        uc,
+        "register_external",
+        lambda base, schema, table, columns, location, catalog: registered.append(
+            (catalog, schema, table)
+        ),
+    )
+    store = DeltaStore(spark, catalog_url="http://uc")
+    one = spark.createDataFrame([(1, "a")], ["id", "v"])
+    store.merge("silver_vessels", one, ["id"])
+    registered.clear()
+    two = spark.createDataFrame([(1, "A"), (2, "b")], ["id", "v"])
+    store.merge("silver_vessels", two, ["id"])
+    assert registered == [("shipping_dev", "silver", "vessels")]

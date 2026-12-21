@@ -92,3 +92,39 @@ def test_uc_name_mapping():
     assert uc.uc_name("bronze_vessels") == "shipping_dev.bronze.vessels"
     assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
     assert uc.uc_name("gold_port_performance") == "shipping_dev.gold.port_performance"
+
+
+def test_uc_ensure_is_idempotent_on_already_exists(monkeypatch):
+    """UC 0.8 answers duplicate creates with 400 + *_ALREADY_EXISTS; treat them as no-ops."""
+    import io
+    import urllib.error
+
+    def already_exists(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://uc",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error_code":"CATALOG_ALREADY_EXISTS"}'),
+        )
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", already_exists)
+    uc.ensure_catalog("http://uc", "shipping_dev")
+
+
+def test_uc_ensure_reraises_other_errors(monkeypatch):
+    import io
+    import urllib.error
+
+    def bad_request(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://uc",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error_code":"INVALID_PARAMETER_VALUE"}'),
+        )
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", bad_request)
+    with pytest.raises(urllib.error.HTTPError):
+        uc.ensure_catalog("http://uc", "shipping_dev")

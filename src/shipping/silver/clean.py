@@ -72,10 +72,10 @@ def clean_events(df: DataFrame, valid_locodes: list[str]) -> tuple[DataFrame, Da
     non_null = df.filter(
         F.col("event_id").isNotNull() & F.col("voyage_id").isNotNull()
     )
-    bad_ts = non_null.filter(F.to_timestamp("event_time").isNull()).withColumn(
+    bad_ts = non_null.filter(F.try_to_timestamp("event_time").isNull()).withColumn(
         "reason_code", F.lit("bad_timestamp")
     )
-    ok_ts = non_null.filter(F.to_timestamp("event_time").isNotNull())
+    ok_ts = non_null.filter(F.try_to_timestamp("event_time").isNotNull())
     bad_loc = ok_ts.filter(~F.col("port").isin(valid_locodes)).withColumn(
         "reason_code", F.lit("invalid_locode")
     )

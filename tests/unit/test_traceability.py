@@ -24,6 +24,11 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
+# Approved but not yet implemented: finance/serving/streaming milestones (#28-#30).
+# Remove each ID as its ticket lands; stale entries fail below.
+_PENDING_AC = {f"AC-{n}" for n in range(18, 27)}
+_PENDING_TC = {f"TC-{n}" for n in range(37, 67)}
+
 DESIGN_DOCS = sorted(
     [
         *(REPO / "docs" / "design" / "master").glob("*.md"),
@@ -89,8 +94,9 @@ def test_every_ac_mapped_in_design():
 def test_every_ac_cited_by_a_test():
     acs = {ac for ids in _spec_acs().values() for ac in ids}
     assert acs, "no AC-N found in any functional spec"
+    assert _PENDING_AC <= acs, f"stale pending AC ids: {sorted(_PENDING_AC - acs)}"
     tests = _test_text()
-    missing = sorted(ac for ac in acs if not _cited(ac, tests))
+    missing = sorted(ac for ac in acs - _PENDING_AC if not _cited(ac, tests))
     assert not missing, f"AC-N with no defending test: {missing}"
 
 
@@ -127,6 +133,9 @@ def test_every_ac_has_a_test_case():
 
 def test_every_tc_cited_by_a_test():
     declarations, _ = _tc_declarations()
+    assert _PENDING_TC <= set(declarations), (
+        f"stale pending TC ids: {sorted(_PENDING_TC - set(declarations))}"
+    )
     tests = _test_text()
-    missing = sorted(tc for tc in declarations if not _cited(tc, tests))
+    missing = sorted(tc for tc in declarations if tc not in _PENDING_TC and not _cited(tc, tests))
     assert not missing, f"TC-N with no defending test: {missing}"

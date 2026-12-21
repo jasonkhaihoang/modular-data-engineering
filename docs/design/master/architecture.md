@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0006](../../adr/0006-minio-object-storage.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
@@ -306,6 +306,7 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 | Storage | local FS dev/tests; MinIO S3-compatible target ([ADR 0006](../../adr/0006-minio-object-storage.md)) | same lake for Spark/dbt/UC/Trino; tiering planned |
 | Serving governance | Trino read-only Iceberg REST via UC; standard gold Delta UniForm, `*_rt` native Iceberg ([ADR 0007](../../adr/0007-trino-uc-iceberg-uniform.md)) | UC governs Trino metadata/privileges/credentials; no UniForm lag for RT |
 | Stack upgrade | Spark 4.x + Delta 4.x + UC 0.8 + UC Spark connector 0.8; no-HMS validation gate first, HMS fallback ([ADR 0008](../../adr/0008-spark4-delta4-uc08-upgrade.md)) | catalog-managed UniForm may drop HMS; newest supported pairing |
+| Auth | Entra ID OIDC, U2M + M2M, env-driven fixture ([ADR 0009](../../adr/0009-entra-id-oidc-fixture.md)) | one IdP for humans and service principals; no secrets in the repo |
 | Spark runtime | local pip + Java 17 | zero infra, fast tests |
 | Format | raw Parquet → Delta bronze/silver/gold | Parquet landing; Delta time-travel + schema enforcement |
 | Generator | seeded, in-repo, per domain | reproducible dirty data, no credentials |

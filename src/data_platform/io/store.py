@@ -55,6 +55,9 @@ class DeltaStore:
             writers.write_parquet(df, path, mode)
             return
         writers.write_delta(df, path, mode)
+        self._register(table, df)
+
+    def _register(self, table: str, df: DataFrame) -> None:
         if not self._catalog_url:
             return
         layer, _, entity = table.partition("_")
@@ -68,7 +71,7 @@ class DeltaStore:
                 uc.column_def(f.name, type(f.dataType).__name__, i)
                 for i, f in enumerate(df.schema.fields)
             ],
-            location=path.resolve().as_uri(),
+            location=self._path(table).resolve().as_uri(),
             catalog=self._catalog,
         )
 
@@ -87,6 +90,7 @@ class DeltaStore:
             .whenNotMatchedInsertAll()
             .execute()
         )
+        self._register(table, df)
 
 
 class MemoryStore:
@@ -94,6 +98,7 @@ class MemoryStore:
         self._spark = spark
         self._namespace = namespace
         self._views: list[str] = []
+        self._persisted: list[DataFrame] = []
 
     def _view(self, table: str) -> str:
         return f"{self._namespace}__{table}"
@@ -101,10 +106,16 @@ class MemoryStore:
     def read(self, table: str) -> DataFrame:
         return self._spark.table(self._view(table))
 
+    def _cache(self, df: DataFrame) -> DataFrame:
+        cached = df.persist()
+        self._persisted.append(cached)
+        return cached
+
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
         view = self._view(table)
         if mode == "append" and view in self._views:
             df = self._spark.table(view).union(df)
+        df = self._cache(df)
         df.createOrReplaceTempView(view)
         if view not in self._views:
             self._views.append(view)
@@ -114,6 +125,7 @@ class MemoryStore:
         if df.dropDuplicates(keys).count() != df.count():
             raise ValueError(f"merge keys {keys} not unique in {table}")
         if view not in self._views:
+            df = self._cache(df)
             df.createOrReplaceTempView(view)
             self._views.append(view)
             return
@@ -121,10 +133,13 @@ class MemoryStore:
         if existing.dropDuplicates(keys).count() != existing.count():
             raise ValueError(f"merge keys {keys} not unique in {table}")
         kept = existing.join(df.select(*keys).distinct(), on=keys, how="left_anti")
-        merged = kept.unionByName(df, allowMissingColumns=True)
+        merged = self._cache(kept.unionByName(df, allowMissingColumns=True))
         merged.createOrReplaceTempView(view)
 
     def drop_namespace(self) -> None:
+        for df in self._persisted:
+            df.unpersist()
+        self._persisted.clear()
         for view in self._views:
             self._spark.catalog.dropTempView(view)
         self._views.clear()

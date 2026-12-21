@@ -1,19 +1,33 @@
 services:
   unitycatalog:
-    image: unitycatalog/unitycatalog:v0.2.1
+    image: unitycatalog/unitycatalog:v0.8.0
     hostname: unitycatalog
     ports:
       - "8082:8080"
     volumes:
-      - ucdata:/opt/unitycatalog/etc/conf
+      - ucdb:/home/unitycatalog/etc/db
       - ./data:/opt/uc-data
     environment:
-      UNITY_CATALOG_SERVER_ENV: dev
+      UC_SERVER_ENV: dev
+      # Local roots UC may manage for external Iceberg tables (serving work, ADR 0007).
+      UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake
+      # Entra ID OIDC (U2M + M2M): unset keeps auth disabled for local dev. Set the
+      # values in your shell/.env and uncomment to enable. Secrets stay in env only.
+      # See docs/adr/0009-entra-id-oidc-fixture.md for the full env var contract.
+      # UC_SERVER_AUTHORIZATION: enable
+      # UC_SERVER_AUTHORIZATION_URL: https://login.microsoftonline.com/${ENTRA_TENANT_ID}/oauth2/v2.0/authorize
+      # UC_SERVER_TOKEN_URL: https://login.microsoftonline.com/${ENTRA_TENANT_ID}/oauth2/v2.0/token
+      # UC_SERVER_CLIENT_ID: ${ENTRA_U2M_CLIENT_ID}
+      # UC_SERVER_ALLOWED_ISSUERS: https://login.microsoftonline.com/${ENTRA_TENANT_ID}/v2.0
+      # UC_SERVER_AUDIENCES: ${ENTRA_UC_AUDIENCE}
+      # UC_SERVER_AUTHORIZATION_PROVIDER: opa
+      # UC_SERVER_AUTHORIZATION_OPA_DECISION_URL: http://opa:8181/v1/data/uc/authz
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O- http://localhost:8080/api/2.1/unity-catalog/catalogs || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/api/2.1/unity-catalog/catalogs || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 20s
 
   trino:
     image: trinodb/trino:484
@@ -77,4 +91,4 @@ services:
 
 volumes:
   pgdata:
-  ucdata:
+  ucdb:

@@ -28,7 +28,12 @@ def _req(base_url: str, method: str, path: str, body: dict | None = None) -> dic
     except urllib.error.HTTPError as e:
         if e.code == 409:
             return {}
-        raise
+        body = e.read().decode()
+        if e.code == 400 and "_ALREADY_EXISTS" in body:
+            return {}
+        raise urllib.error.HTTPError(
+            e.url, e.code, f"{e.msg}: {body}" if body else e.msg, e.headers, None
+        ) from None
 
 
 def ensure_catalog(base_url: str, name: str = CATALOG) -> None:
