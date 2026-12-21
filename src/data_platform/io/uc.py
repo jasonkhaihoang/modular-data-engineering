@@ -158,3 +158,116 @@ def delete_table(base_url: str, full_name: str) -> None:
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
+
+
+_TYPE_BY_SPARK = {
+    "string": ("string", "STRING"),
+    "long": ("long", "LONG"),
+    "bigint": ("long", "LONG"),
+    "integer": ("int", "INT"),
+    "int": ("int", "INT"),
+    "double": ("double", "DOUBLE"),
+    "float": ("float", "FLOAT"),
+    "boolean": ("boolean", "BOOLEAN"),
+    "timestamp": ("timestamp", "TIMESTAMP"),
+    "date": ("date", "DATE"),
+}
+
+
+def _column_from_delta_field(field: dict, position: int) -> dict:
+    spark_type = str(field.get("type", "string"))
+    text, type_name = _TYPE_BY_SPARK.get(spark_type, ("string", "STRING"))
+    if spark_type.startswith("decimal"):
+        text, type_name = spark_type, "DECIMAL"
+    return {
+        "name": field["name"],
+        "type_text": text,
+        "type_name": type_name,
+        "position": position,
+        "type_json": json.dumps(field),
+        "nullable": field.get("nullable", True),
+    }
+
+
+def delta_log_metadata(table_path) -> tuple[dict, dict]:
+    """Return (protocol, metaData) from the latest Delta log actions on disk."""
+    from pathlib import Path
+
+    log_dir = Path(table_path) / "_delta_log"
+    protocol: dict = {}
+    metadata: dict = {}
+    for log_file in sorted(log_dir.glob("*.json")):
+        for line in log_file.read_text().splitlines():
+            if not line.strip():
+                continue
+            action = json.loads(line)
+            if "protocol" in action:
+                protocol = action["protocol"]
+            if "metaData" in action:
+                metadata = action["metaData"]
+    if not metadata:
+        raise FileNotFoundError(f"no Delta metadata under {log_dir}")
+    return protocol, metadata
+
+
+def latest_iceberg_metadata(table_path) -> tuple[str, dict]:
+    from pathlib import Path
+
+    files = sorted(
+        (Path(table_path) / "metadata").glob("*.metadata.json"),
+        key=lambda p: p.stat().st_mtime,
+    )
+    if not files:
+        raise FileNotFoundError(f"no UniForm Iceberg metadata under {table_path}/metadata")
+    latest = files[-1]
+    return latest.as_uri(), json.loads(latest.read_text())
+
+
+def publish_uniform_table(
+    base_url: str,
+    catalog: str,
+    schema: str,
+    table: str,
+    table_path,
+    now_ms: int | None = None,
+) -> None:
+    """Publish a path-based Delta UniForm table through UC's Delta API.
+
+    UC 0.8 expects UniForm metadata on catalog-managed creates and caps the
+    external create-time `converted-delta-version` at 0/1 with no update path
+    for external tables, so re-publish refreshes the table pointing at the
+    latest Iceberg metadata sidecar.
+    """
+    import time
+    from pathlib import Path
+
+    path = Path(table_path).resolve()
+    protocol, metadata = delta_log_metadata(path)
+    metadata_location, iceberg_metadata = latest_iceberg_metadata(path)
+    schema_json = json.loads(metadata["schemaString"])
+    columns = [
+        _column_from_delta_field(field, i)
+        for i, field in enumerate(schema_json.get("fields", []))
+    ]
+    converted = int(iceberg_metadata.get("properties", {}).get("delta-version", 0))
+    ensure_catalog(base_url, catalog)
+    ensure_schema(base_url, schema, catalog=catalog)
+    delete_table(base_url, f"{catalog}.{schema}.{table}")
+    body = {
+        "name": table,
+        "catalog_name": catalog,
+        "schema_name": schema,
+        "table_type": "EXTERNAL",
+        "data_source_format": "DELTA",
+        "storage_location": path.as_uri(),
+        "columns": columns,
+        "properties": metadata.get("configuration", {}),
+        "uniform": {
+            "iceberg": {
+                "metadata-location": metadata_location,
+                "converted-delta-version": 0 if converted == 0 else 1,
+                "converted-delta-timestamp": now_ms or int(time.time() * 1000),
+            }
+        },
+    }
+    _req(base_url, "POST", "/api/2.1/unity-catalog/tables", body)

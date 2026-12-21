@@ -7,10 +7,17 @@ services:
     volumes:
       - ucdb:/home/unitycatalog/etc/db
       - ./data:/opt/uc-data
+      # Same lake seen at the host path so local Spark, UC (managed storage,
+      # Delta API) and Trino agree on table locations (ADR 0008 no-HMS gate).
+      - ./data:${PWD}/data
     environment:
       UC_SERVER_ENV: dev
       # Local roots UC may manage for external Iceberg tables (serving work, ADR 0007).
-      UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake
+      UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake,${PWD}/data/lake
+      # ADR 0008 no-HMS validation gate: line up UniForm IcebergCompatV2 (which
+      # requires deletion vectors off) with catalog-managed Delta (which defaults
+      # them on). Without this UC rejects gold UniForm managed tables.
+      UC_SERVER_MANAGED_TABLE_UNIFORM_ICEBERG_V2_ALLOW_MISSING_DV: "true"
       # Entra ID OIDC (U2M + M2M): unset keeps auth disabled for local dev. Set the
       # values in your shell/.env and uncomment to enable. Secrets stay in env only.
       # See docs/adr/0009-entra-id-oidc-fixture.md for the full env var contract.
@@ -37,6 +44,7 @@ services:
       - ./trino/catalog:/etc/trino/catalog:ro
       - ./trino/metastore:/var/trino/metastore
       - ./data:/opt/uc-data:ro
+      - ./data:${PWD}/data:ro
 
   postgres:
     image: postgres:16

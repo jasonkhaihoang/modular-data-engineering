@@ -1,0 +1,15 @@
+shipping:
+  target: dev
+  outputs:
+    dev:
+      type: spark
+      method: thrift
+      host: "{{ env_var('DBT_THRIFT_HOST', 'localhost') }}"
+      port: "{{ env_var('DBT_THRIFT_PORT', '10000') | int }}"
+      schema: default
+      user: dbt
+      auth: NONE
+      threads: 1
+      connect_retries: 3
+      connect_timeout: 30
+      poll_interval: 1

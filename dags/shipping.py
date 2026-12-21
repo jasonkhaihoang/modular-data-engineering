@@ -8,11 +8,17 @@ from airflow.operators.python import PythonOperator
 
 from data_platform.io.spark import get_spark
 from data_platform.io.store import DeltaStore
-from shipping.pipeline import run_bronze, run_gold, run_silver, run_verify, seed_store
+from shipping.pipeline import (
+    ENTITIES,
+    run_bronze,
+    run_gold,
+    run_silver,
+    run_verify,
+    seed_store,
+)
 
 SEED = 7
 SCALE = "tiny"
-ENTITIES = ["vessels", "voyages", "container_events", "cppi"]
 
 
 ENV = os.environ.get("ENV", "dev")
@@ -35,15 +41,12 @@ def task_bronze():
 
 
 def task_silver():
-    run_silver(_store())
+    # Airflow triggers dbt via the batch shell; Spark executes the SQL.
+    run_silver()
 
 
 def task_gold():
-    spark = get_spark("shipping-mart-airflow-gold")
-    try:
-        run_gold(spark, _store())
-    finally:
-        spark.stop()
+    run_gold(store=_store())
 
 
 def task_verify():

@@ -54,8 +54,21 @@ class DeltaStore:
         if table.startswith("raw_"):
             writers.write_parquet(df, path, mode)
             return
-        writers.write_delta(df, path, mode)
+        writers.write_delta(
+            df, path, mode, change_data_feed=self._cdf_layer(table)
+        )
         self._register(table, df)
+
+    @staticmethod
+    def _cdf_layer(table: str) -> bool:
+        layer, _, _ = table.partition("_")
+        return layer in ("bronze", "silver")
+
+    def register(self, table: str) -> None:
+        """Register an existing lake Delta table in Unity Catalog (no data write)."""
+        if table.startswith("raw_"):
+            return
+        self._register(table, self.read(table))
 
     def _register(self, table: str, df: DataFrame) -> None:
         if not self._catalog_url:

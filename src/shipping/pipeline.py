@@ -3,18 +3,33 @@ from __future__ import annotations
 import argparse
 import itertools
 import os
+import shutil
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 from pyspark.sql import DataFrame
 
-from shipping.bronze.ingest import ingest
-from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
-from shipping.generate.generator import generate_all
-from shipping.gold.runner import QUERIES, run_product
+from data_platform import batch
+from data_platform.io import paths, writers
 from data_platform.io.spark import get_spark
 from data_platform.io.store import DeltaStore, MemoryStore, TableStore
-from shipping.silver.clean import clean_events, clean_vessels, clean_voyages
-from shipping.silver.stage import clean_stage
+from data_platform.io import uc
+from shipping.bronze.ingest import ingest
+from shipping.contracts.check import assert_product
+from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
+from shipping.generate.generator import generate_all
+
+ENTITIES = ["vessels", "voyages", "container_events", "cppi"]
+SILVER_TABLES = [
+    "silver_vessels",
+    "silver_voyages",
+    "silver_container_events",
+    "silver_vessels_quarantine",
+    "silver_voyages_quarantine",
+    "silver_container_events_quarantine",
+]
+GOLD_TABLES = ["gold_port_performance", "gold_voyage_economics", "gold_container_journeys"]
 
 ENTITY_CONTRACTS = {
     "vessels": "source_container_events",
@@ -49,22 +64,27 @@ def run_bronze(store: TableStore, entities: list[str], now: datetime | None = No
         )
 
 
-def run_silver(store: TableStore, now: datetime | None = None) -> None:
-    locodes = sorted(LOCODE_SET)
-    clean_stage(store, "vessels", clean_vessels, now=now)
-    clean_stage(store, "voyages", clean_voyages, locodes, now=now)
-    clean_stage(store, "container_events", clean_events, locodes, now=now)
+def run_silver(
+    lake_root: str | Path | None = None,
+    full_refresh: bool = False,
+) -> None:
+    """Run the dbt shipping silver models (valid + quarantine) on Delta CDF."""
+    batch.run_layer("silver", full_refresh=full_refresh, lake_root=lake_root)
 
 
-def run_gold(spark, store: TableStore) -> dict[str, DataFrame]:
-    silver = {
-        "vessels": store.read("silver_vessels"),
-        "voyages": store.read("silver_voyages"),
-        "container_events": store.read("silver_container_events"),
-    }
-    out = {}
-    for name in QUERIES:
-        out[f"gold_{name}"] = run_product(spark, store, name, silver)
+def run_gold(
+    lake_root: str | Path | None = None,
+    full_refresh: bool = False,
+    store: TableStore | None = None,
+) -> dict[str, DataFrame]:
+    """Run the dbt shipping gold models and assert YAML product contracts."""
+    batch.run_layer("gold", full_refresh=full_refresh, lake_root=lake_root)
+    out: dict[str, DataFrame] = {}
+    if store is not None:
+        for name in GOLD_TABLES:
+            df = store.read(name)
+            assert_product(df, name)
+            out[name] = df
     return out
 
 
@@ -89,17 +109,36 @@ _FAKE_RUNS = itertools.count(1)
 def run_fake(
     spark, seed: int = 7, scale: str = "tiny", now: datetime | None = None
 ) -> dict[str, DataFrame]:
+    """Fake-world e2e: MemoryStore ingestion shells + isolated Delta dbt models."""
     store = MemoryStore(spark, namespace=f"fake_{seed}_{scale}_{next(_FAKE_RUNS)}")
+    lake = Path(tempfile.mkdtemp(prefix="shipping_fake_lake_"))
     try:
         seed_store(spark, store, seed, scale)
-        run_bronze(store, ["vessels", "voyages", "container_events", "cppi"], now=now)
-        run_silver(store, now=now)
-        gold = run_gold(spark, store)
-        result = {t: store.read(t) for t in ("bronze_vessels", "silver_vessels")}
-        result.update(gold)
-        return result
+        run_bronze(store, ENTITIES, now=now)
+        for entity in ("vessels", "voyages", "container_events"):
+            writers.write_delta(
+                store.read(f"bronze_{entity}"),
+                lake / "shipping" / "bronze" / entity,
+                mode="overwrite",
+                change_data_feed=True,
+            )
+        batch.run_dbt("run", select="tag:silver", lake_root=lake)
+        batch.run_dbt("run", select="tag:gold", lake_root=lake)
+        out: dict[str, DataFrame] = {}
+        for logical, layer, entity in (
+            ("bronze_vessels", "bronze", "vessels"),
+            ("silver_vessels", "silver", "vessels"),
+            ("gold_port_performance", "gold", "port_performance"),
+            ("gold_voyage_economics", "gold", "voyage_economics"),
+            ("gold_container_journeys", "gold", "container_journeys"),
+        ):
+            df = spark.read.format("delta").load(str(lake / "shipping" / layer / entity)).cache()
+            df.count()
+            out[logical] = df
+        return out
     finally:
         store.drop_namespace()
+        shutil.rmtree(lake, ignore_errors=True)
 
 
 def run_real(
@@ -109,12 +148,33 @@ def run_real(
     catalog = f"shipping_{env}"
     spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(spark, domain="shipping", env=env, catalog_url=catalog_url)
-    entities = ["vessels", "voyages", "container_events", "cppi"]
-    seed_store(spark, store, seed, scale)
-    run_bronze(store, entities)
-    run_silver(store)
-    run_gold(spark, store)
-    spark.stop()
+    try:
+        seed_store(spark, store, seed, scale)
+        run_bronze(store, ENTITIES)
+        run_silver()
+        for table in SILVER_TABLES:
+            store.register(table)
+        run_gold(store=store)
+        if catalog_url:
+            for table in ("port_performance", "voyage_economics", "container_journeys"):
+                uc.publish_uniform_table(
+                    catalog_url,
+                    catalog=catalog,
+                    schema="gold",
+                    table=table,
+                    table_path=paths.lake_path("shipping", "gold", table),
+                )
+        result = run_verify(store)
+        failed = [
+            k
+            for k, v in result.items()
+            if v is False or (k.endswith("_rows") and v == 0)
+        ]
+        if failed:
+            raise ValueError(f"verify failed: {failed} :: {result}")
+    finally:
+        spark.stop()
+        batch.stop_thrift_server()
 
 
 def main(argv: list[str] | None = None) -> None:

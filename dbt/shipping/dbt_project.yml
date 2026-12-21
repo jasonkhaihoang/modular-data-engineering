@@ -1,0 +1,51 @@
+name: shipping
+version: "1.0.0"
+config-version: 2
+
+profile: shipping
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  domain: shipping
+  # Mirrors shipping.generate.LOCODE_SET (the 15 world ports).
+  locodes:
+    - SGSIN
+    - CNSHA
+    - CNNGB
+    - CNSZX
+    - KRPUS
+    - MYPKG
+    - NLRTM
+    - BEANR
+    - DEHAM
+    - MATNG
+    - AEJEA
+    - USLAX
+    - USLGB
+    - USNYC
+    - BRSSZ
+
+models:
+  shipping:
+    silver:
+      +schema: silver
+      +materialized: delta_cdf_merge
+      +tags: [silver]
+      +table_properties:
+        "delta.enableChangeDataFeed": "true"
+    gold:
+      +schema: gold
+      +materialized: delta_cdf_merge
+      +tags: [gold]
+      +table_properties:
+        "delta.enableIcebergCompatV2": "true"
+        "delta.universalFormat.enabledFormats": "iceberg"
+        "delta.columnMapping.mode": "name"
