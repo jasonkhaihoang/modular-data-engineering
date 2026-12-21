@@ -42,7 +42,7 @@
     {%- set upstreams = [config.get('upstream')] -%}
   {%- endif -%}
 
-  {%- set control = 'control.dbt_model_versions' -%}
+  {%- set control = control_relation() -%}
   {%- set control_state = control_get_all(control, model_name) -%}
 
   {#- Read control state first to decide first load vs incremental. -#}

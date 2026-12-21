@@ -1,3 +1,7 @@
+{%- macro control_relation() -%}
+  control.{{ var('control_table', 'dbt_model_versions') }}
+{%- endmacro -%}
+
 {%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
   {%- if (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
     {%- do run_query(
@@ -28,28 +32,22 @@
 {%- endmacro -%}
 
 {%- macro ensure_control_table() -%}
+  {%- set relation = control_relation() -%}
   {%- set path = lake_path('control', 'dbt_model_versions') -%}
   {%- do run_query("CREATE SCHEMA IF NOT EXISTS control") -%}
-  {%- do run_query("DROP TABLE IF EXISTS control.dbt_model_versions") -%}
+  {%- do run_query("DROP TABLE IF EXISTS " ~ relation) -%}
   {%- do run_query(
-      "CREATE TABLE IF NOT EXISTS control.dbt_model_versions "
+      "CREATE TABLE IF NOT EXISTS " ~ relation ~ " "
       ~ "(model STRING, upstream STRING, last_version BIGINT, updated_at TIMESTAMP) "
       ~ "USING DELTA LOCATION '" ~ path ~ "'"
   ) -%}
-  {{ return('control.dbt_model_versions') }}
+  {{ return(relation) }}
 {%- endmacro -%}
 
 {#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
 {%- macro prepare_lake_tables() -%}
   {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
-    {%- for layer, entity in [
-        ('bronze', 'vessels'),
-        ('bronze', 'voyages'),
-        ('bronze', 'container_events'),
-        ('silver', 'vessels'),
-        ('silver', 'voyages'),
-        ('silver', 'container_events'),
-    ] -%}
+    {%- for layer, entity in var('prepare_tables', []) -%}
       {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
     {%- endfor -%}
     {%- do ensure_control_table() -%}

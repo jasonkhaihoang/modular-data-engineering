@@ -19,7 +19,8 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DBT_PROJECT = REPO_ROOT / "dbt" / "shipping"
+DBT_ROOT = REPO_ROOT / "dbt"
+DBT_PROJECT = DBT_ROOT / "shipping"
 THRIFT_HOST = os.environ.get("DBT_THRIFT_HOST", "localhost")
 THRIFT_PORT = int(os.environ.get("DBT_THRIFT_PORT", "10000"))
 
@@ -124,14 +125,25 @@ def _dbt_executable() -> str:
     return found
 
 
+def project_dir(project: str | Path = "shipping") -> Path:
+    path = Path(project)
+    if not path.is_absolute():
+        path = REPO_ROOT / "dbt" / path
+    if not (path / "dbt_project.yml").exists():
+        raise ValueError(f"unknown dbt project: {project}")
+    return path
+
+
 def run_dbt(
     command: str = "build",
     select: str | None = None,
     full_refresh: bool = False,
     lake_root: str | Path | None = None,
     extra_args: list[str] | None = None,
+    project: str | Path = "shipping",
 ) -> subprocess.CompletedProcess:
     ensure_thrift_server()
+    project_path = project_dir(project)
     root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
     root = root.resolve()
     reset_catalog = str(root) not in _prepared_lakes
@@ -142,7 +154,7 @@ def run_dbt(
             "LAKE_ROOT": str(root),
             "DBT_THRIFT_HOST": THRIFT_HOST,
             "DBT_THRIFT_PORT": str(THRIFT_PORT),
-            "DBT_PROFILES_DIR": str(DBT_PROJECT),
+            "DBT_PROFILES_DIR": str(project_path),
             "DBT_LOG_PATH": str(work / "logs"),
             "DBT_TARGET_PATH": str(work / "target"),
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -153,9 +165,9 @@ def run_dbt(
         _dbt_executable(),
         command,
         "--project-dir",
-        str(DBT_PROJECT),
+        str(project_path),
         "--profiles-dir",
-        str(DBT_PROJECT),
+        str(project_path),
         "--target",
         "dev",
         "--no-use-colors",
@@ -191,6 +203,7 @@ def run_layer(
     layer: str,
     full_refresh: bool = False,
     lake_root: str | Path | None = None,
+    project: str | Path = "shipping",
 ) -> subprocess.CompletedProcess:
     """Run + test a dbt layer (silver or gold), including quarantine models."""
     return run_dbt(
@@ -198,33 +211,8 @@ def run_layer(
         select=f"tag:{layer}",
         full_refresh=full_refresh,
         lake_root=lake_root,
+        project=project,
     )
-
-
-def main(argv: list[str] | None = None) -> None:
-    import argparse
-
-    parser = argparse.ArgumentParser(prog="data-platform-batch")
-    parser.add_argument("command", choices=["run", "build", "test"], nargs="?", default="build")
-    parser.add_argument("--select", default=None)
-    parser.add_argument("--layer", choices=["silver", "gold"], default=None)
-    parser.add_argument("--full-refresh", action="store_true")
-    parser.add_argument("--lake-root", default=None)
-    args = parser.parse_args(argv)
-    select = args.select
-    if args.layer and not select:
-        select = f"tag:{args.layer}"
-    proc = run_dbt(
-        args.command,
-        select=select,
-        full_refresh=args.full_refresh,
-        lake_root=args.lake_root,
-    )
-    print(proc.stdout)
-
-
-if __name__ == "__main__":
-    main()
 
 
 def _select_for(layers: list[str], select: str | None) -> str:
@@ -241,12 +229,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--select", default=None)
     parser.add_argument("--full-refresh", action="store_true")
     parser.add_argument("--lake-root", default=None)
+    parser.add_argument("--project", default="shipping")
     args = parser.parse_args(argv)
     proc = run_dbt(
         args.command,
         select=_select_for(args.layer, args.select),
         full_refresh=args.full_refresh,
         lake_root=args.lake_root,
+        project=args.project,
     )
     if proc.stdout:
         print(proc.stdout)
