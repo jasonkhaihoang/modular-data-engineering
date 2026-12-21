@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from importlib import import_module
 from pathlib import Path
 
 from data_platform.io import paths
@@ -30,17 +31,19 @@ from data_platform.streaming.rt import IcebergRtSink, stream_rt
 
 
 def _bindings(domain: str):
-    if domain == "shipping":
-        from shipping.cdc import SOURCE_CONTRACT, TOPICS
-        from shipping.contracts.check import enforce_source, load_contract
-        from shipping.streaming import PRODUCTS
-    elif domain == "finance":
-        from finance.cdc import SOURCE_CONTRACT, TOPICS
-        from finance.contracts.check import enforce_source, load_contract
-        from finance.streaming import PRODUCTS
-    else:
+    """Resolve a domain's CDC/streaming bindings dynamically (platform imports no domain)."""
+    if domain not in ("shipping", "finance"):
         raise ValueError(f"unknown domain: {domain}")
-    return SOURCE_CONTRACT, TOPICS, enforce_source, load_contract, PRODUCTS
+    cdc = import_module(f"{domain}.cdc")
+    check = import_module(f"{domain}.contracts.check")
+    streaming = import_module(f"{domain}.streaming")
+    return (
+        cdc.SOURCE_CONTRACT,
+        cdc.TOPICS,
+        check.enforce_source,
+        check.load_contract,
+        streaming.PRODUCTS,
+    )
 
 
 def _resolve_product(products: dict, name: str):

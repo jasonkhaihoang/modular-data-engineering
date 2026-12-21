@@ -25,7 +25,7 @@ Expose every domain's gold tables through one governed catalog and read-only SQL
 
 - **Native Iceberg RT validated live:** `gold_port_performance_rt` (`shipping_dev`) and `gold_document_discrepancies_rt` (`finance_dev`) are created and MERGEd by Spark Structured Streaming through `org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0` (`SparkCatalog` type `rest`, URI `/api/2.1/unity-catalog/iceberg`, warehouse `<domain>_dev`, no Delta/UniForm properties), listed in UC as `ICEBERG`/`MANAGED` and read by read-only Trino through the same catalog with matching counts/bounds. `UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` (Compose `unitycatalog`) supplies the managed table storage root required by UC's Iceberg REST create (tables land under `data/lake/__unitystorage/tables/<id>` on the shared host path). Catalog managed locations cannot be patched after creation in UC 0.8, so the server property is the local workaround.
 - **Standard gold** remains external Delta UniForm published through `uc.publish_uniform_table`; freshness is reported by `uc.uniform_freshness` (sidecar `delta-version` vs latest Delta commit; the stored `converted-delta-version` is capped at 0/1 by UC 0.8 per ADR 0008). `*_rt` tables have no UniForm conversion step.
-- **Remaining limitations:** MinIO/S3 credential vending and Entra ID OIDC token propagation (TC-65 serving auth) are not faked locally; they need the M5 MinIO target plus user-supplied tenant/UC S3 configuration (ADR 0008/0009).
+- **Remaining limitations:** MinIO/S3 credential vending and Entra ID OIDC token propagation (serving auth) are not faked locally; they need the M5 MinIO target plus user-supplied tenant/UC S3 configuration (ADR 0008/0009).
 
 ## Test cases
 

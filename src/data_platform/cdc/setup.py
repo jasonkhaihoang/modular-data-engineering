@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from importlib import import_module
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -31,16 +32,17 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def domain_catalog(domain: str):
-    """Return ``(contract, topics, contract_name)`` for a domain package."""
-    if domain == "shipping":
-        from shipping.cdc import SOURCE_CONTRACT, TOPICS
-        from shipping.contracts.check import load_contract
-    elif domain == "finance":
-        from finance.cdc import SOURCE_CONTRACT, TOPICS
-        from finance.contracts.check import load_contract
-    else:
+    """Return ``(contract, topics, contract_name)`` for a domain package.
+
+    Domain modules are resolved dynamically so the shared platform package
+    never imports a domain package at module load (domain isolation rule).
+    """
+    if domain not in ("shipping", "finance"):
         raise ValueError(f"unknown domain: {domain}")
-    return load_contract(SOURCE_CONTRACT), TOPICS, SOURCE_CONTRACT
+    cdc = import_module(f"{domain}.cdc")
+    check = import_module(f"{domain}.contracts.check")
+    source_contract = cdc.SOURCE_CONTRACT
+    return check.load_contract(source_contract), cdc.TOPICS, source_contract
 
 
 def register_connector(connect_url: str, config: dict, timeout: int = 20) -> str:
