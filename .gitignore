@@ -11,6 +11,11 @@ metastore_db/
 data/lake/
 *.log
 .DS_Store
+.env
+.dbt_deps/
+dbt/**/target/
+dbt/**/logs/
+dbt/**/.user.yml
 
 trino/metastore/*
 !trino/metastore/.gitkeep

@@ -1,0 +1,42 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_document_discrepancies
+name: Document discrepancies product
+version: 1.0.0
+status: active
+description: Month x document type presentation count and discrepancy rate.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_document_discrepancies
+    columns:
+      - name: month
+        type: timestamp
+        required: true
+      - name: doc_type
+        type: string
+        required: true
+      - name: presentation_count
+        type: integer
+        required: true
+      - name: discrepancy_count
+        type: integer
+        required: true
+      - name: discrepancy_rate_pct
+        type: number
+        required: true
+quality:
+  - rule: counts non-negative
+    severity: error
+  - rule: discrepancy_rate_pct between 0 and 100
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: finance-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com

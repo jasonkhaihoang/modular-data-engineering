@@ -1,0 +1,50 @@
+name: finance
+version: "1.0.0"
+config-version: 2
+
+profile: finance
+
+model-paths: ["models"]
+macro-paths: ["macros", "../shared/macros"]
+test-paths: ["tests"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+on-run-start:
+  - "{{ prepare_lake_tables() }}"
+
+vars:
+  domain: finance
+  control_table: dbt_model_versions_finance
+  prepare_tables:
+    - [bronze, applicants]
+    - [bronze, letters_of_credit]
+    - [bronze, presentations]
+    - [silver, applicants]
+    - [silver, letters_of_credit]
+    - [silver, presentations]
+    - [silver, applicants_history]
+  currencies: [USD, EUR, GBP, CNY]
+  credit_ratings: [A, B, C]
+  doc_types: [INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST]
+  discrepancy_codes: [NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT]
+
+models:
+  finance:
+    silver:
+      +schema: silver
+      +materialized: delta_cdf_merge
+      +tags: [silver]
+      +table_properties:
+        "delta.enableChangeDataFeed": "true"
+    gold:
+      +schema: gold
+      +materialized: delta_cdf_merge
+      +tags: [gold]
+      +table_properties:
+        "delta.enableIcebergCompatV2": "true"
+        "delta.universalFormat.enabledFormats": "iceberg"
+        "delta.columnMapping.mode": "name"

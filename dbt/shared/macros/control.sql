@@ -1,0 +1,113 @@
+{%- macro control_relation() -%}
+  control.{{ var('control_table', 'dbt_model_versions') }}
+{%- endmacro -%}
+
+{%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
+  {%- if (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
+        ~ " USING DELTA LOCATION '" ~ path ~ "' " ~ properties_clause(properties)
+    ) -%}
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro cdf_enabled(table_name) -%}
+  {%- set res = run_query("SHOW TBLPROPERTIES " ~ table_name) -%}
+  {%- for row in res.rows -%}
+    {%- if row[0] == 'delta.enableChangeDataFeed' -%}
+      {{ return((row[1] | string | lower) == 'true') }}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ return(false) }}
+{%- endmacro -%}
+
+{%- macro latest_version(table_name) -%}
+  {%- set res = run_query("DESCRIBE HISTORY " ~ table_name) -%}
+  {%- set versions = [] -%}
+  {%- for row in res.rows -%}
+    {%- do versions.append(row[0] | int) -%}
+  {%- endfor -%}
+  {%- if versions | length == 0 -%}{{ return(-1) }}{%- endif -%}
+  {{ return(versions | max) }}
+{%- endmacro -%}
+
+{%- macro ensure_control_table() -%}
+  {%- set relation = control_relation() -%}
+  {%- set path = lake_path('control', 'dbt_model_versions') -%}
+  {%- do run_query("CREATE SCHEMA IF NOT EXISTS control") -%}
+  {%- do run_query("DROP TABLE IF EXISTS " ~ relation) -%}
+  {%- do run_query(
+      "CREATE TABLE IF NOT EXISTS " ~ relation ~ " "
+      ~ "(model STRING, upstream STRING, last_version BIGINT, updated_at TIMESTAMP) "
+      ~ "USING DELTA LOCATION '" ~ path ~ "'"
+  ) -%}
+  {{ return(relation) }}
+{%- endmacro -%}
+
+{#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
+{%- macro prepare_lake_tables() -%}
+  {%- do run_query("SET spark.sql.session.timeZone=UTC") -%}
+  {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
+    {%- for layer, entity in var('prepare_tables', []) -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
+    {%- endfor -%}
+    {%- do ensure_control_table() -%}
+  {%- endif -%}
+  {{ return('') }}
+{%- endmacro -%}
+
+{%- macro control_get_all(table_name, model_name) -%}
+  {%- set res = run_query(
+      "SELECT upstream, last_version FROM " ~ table_name
+      ~ " WHERE model = '" ~ model_name ~ "'"
+  ) -%}
+  {%- set state = {} -%}
+  {%- for row in res.rows -%}
+    {%- do state.update({row[0]: row[1] | int}) -%}
+  {%- endfor -%}
+  {{ return(state) }}
+{%- endmacro -%}
+
+{%- macro control_get(table_name, model_name, upstream) -%}
+  {%- set res = run_query(
+      "SELECT last_version FROM " ~ table_name
+      ~ " WHERE model = '" ~ model_name ~ "' AND upstream = '" ~ upstream ~ "'"
+  ) -%}
+  {%- if res.rows | length == 0 -%}{{ return(none) }}{%- endif -%}
+  {{ return(res.rows[0][0] | int) }}
+{%- endmacro -%}
+
+{%- macro control_set(table_name, model_name, upstream, version) -%}
+  {%- do control_set_many(table_name, model_name, [[upstream, version]]) -%}
+{%- endmacro -%}
+
+{%- macro control_set_many(table_name, model_name, updates) -%}
+  {%- if updates and (updates | length) > 0 -%}
+    {%- set selects = [] -%}
+    {%- for update in updates -%}
+      {%- do selects.append(
+          "SELECT '" ~ model_name ~ "' AS model, '" ~ update[0] ~ "' AS upstream, "
+          ~ update[1] ~ " AS last_version, current_timestamp() AS updated_at"
+      ) -%}
+    {%- endfor -%}
+    {%- do run_query(
+        "CREATE OR REPLACE TEMP VIEW _dbt_control_src AS "
+        ~ (selects | join(' UNION ALL '))
+    ) -%}
+    {%- do run_query(
+        "MERGE INTO " ~ table_name ~ " t USING _dbt_control_src s "
+        ~ "ON t.model = s.model AND t.upstream = s.upstream "
+        ~ "WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
+    ) -%}
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro properties_clause(props) -%}
+  {%- if props and (props | length) > 0 -%}
+    {%- set pairs = [] -%}
+    {%- for key, value in props.items() -%}
+      {%- do pairs.append("'" ~ key ~ "' = '" ~ value ~ "'") -%}
+    {%- endfor -%}
+    TBLPROPERTIES ({{ pairs | join(', ') }})
+  {%- endif -%}
+{%- endmacro -%}

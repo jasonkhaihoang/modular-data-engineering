@@ -1,0 +1,14 @@
+.git
+.venv
+.dbt_deps
+.commandcode
+data
+.pytest_cache
+__pycache__
+*.pyc
+spark-warehouse
+metastore_db
+derby.log
+llm.api.key.env
+.env
+trino/metastore

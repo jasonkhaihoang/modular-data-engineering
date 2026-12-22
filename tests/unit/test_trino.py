@@ -1,49 +1,69 @@
-"""AC-13, TC-29, TC-30: Trino serves gold products under unity.gold.* (live, needs Compose)."""
+"""AC-13, AC-26, TC-64, TC-66: Trino catalog config and UniForm freshness metadata logic."""
 
-import os
-import urllib.request
+from pathlib import Path
 
-import pytest
+from data_platform.io import uc
 
-from shipping_mart.io import paths, trino
-from shipping_mart.io.store import DeltaStore
-
-TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
-GOLD = ("port_performance", "voyage_economics", "container_journeys")
+CATALOG_DIR = Path(__file__).resolve().parents[2] / "trino" / "catalog"
 
 
-def _trino_up() -> bool:
-    try:
-        urllib.request.urlopen(TRINO_URL + "/v1/info", timeout=2)
-        return True
-    except Exception:
-        return False
+def _props(name: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in (CATALOG_DIR / f"{name}.properties").read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    return values
 
 
-@pytest.fixture(scope="module")
-def registered(spark):
-    if not _trino_up():
-        pytest.skip("Trino not reachable at " + TRINO_URL)
-    if not all((paths.GOLD / name / "_delta_log").exists() for name in GOLD):
-        pytest.skip("gold tables missing — run `make run` first")
-    trino.register_gold_tables(TRINO_URL)
-    return TRINO_URL
+def test_trino_config_uses_uc_iceberg_rest():
+    """TC-64, AC-26: Trino reads gold via the UC Iceberg REST catalog, read-only."""
+    for catalog in ("shipping_dev", "finance_dev"):
+        props = _props(catalog)
+        assert props["connector.name"] == "iceberg"
+        assert props["iceberg.catalog.type"] == "rest"
+        assert props["iceberg.rest-catalog.uri"] == (
+            "http://unitycatalog:8080/api/2.1/unity-catalog/iceberg"
+        )
+        assert props["iceberg.rest-catalog.warehouse"] == catalog
+        assert props["iceberg.security"] == "read_only"
+        assert props["fs.local.enabled"] == "true"
 
 
-def test_trino_count_matches_lake(spark, registered):
-    store = DeltaStore(spark)
-    for name in GOLD:
-        via_trino = trino.query(
-            f"SELECT count(*) FROM unity.gold.{name}", registered
-        )[0][0]
-        assert via_trino == store.read(f"gold_{name}").count(), name
+def test_trino_config_has_no_static_s3_keys():
+    """TC-64, AC-26: no standing object-store credentials live in any Trino catalog."""
+    forbidden = (
+        "fs.s3a.access-key",
+        "fs.s3a.secret-key",
+        "fs.s3.access-key",
+        "fs.s3.secret-key",
+        "s3.access-key",
+        "s3.secret-key",
+        "s3.aws-access-key",
+        "s3.aws-secret-key",
+        "hive.s3.aws-access-key",
+        "hive.s3.aws-secret-key",
+        "aws.access-key",
+        "aws.secret-key",
+    )
+    for path in sorted(CATALOG_DIR.glob("*.properties")):
+        props = _props(path.stem)
+        for key in props:
+            assert key not in forbidden, f"{path.name} has standing key {key}"
+        assert "secret" not in " ".join(props.values()).lower()
 
 
-def test_trino_gold_spot_checks(registered):
-    bad = trino.query(
-        "SELECT count(*) FROM unity.gold.port_performance "
-        "WHERE avg_dwell_hrs < 0 OR on_time_pct < 0 OR on_time_pct > 100 "
-        "OR total_teu <= 0",
-        registered,
-    )[0][0]
-    assert bad == 0
+def test_uniform_freshness_reports_sidecar_lag(tmp_path):
+    """TC-66, AC-26: freshness compares the Iceberg sidecar delta-version with Delta commits."""
+    table = tmp_path / "table"
+    (table / "_delta_log").mkdir(parents=True)
+    for version in (0, 1, 2):
+        (table / "_delta_log" / f"{version:020d}.json").write_text("{}\n")
+    (table / "metadata").mkdir()
+    (table / "metadata" / "00000.metadata.json").write_text(
+        '{"properties": {"delta-version": 1}}'
+    )
+    report = uc.uniform_freshness(table)
+    assert report == {"delta_version": 2, "iceberg_delta_version": 1, "lag": 1}

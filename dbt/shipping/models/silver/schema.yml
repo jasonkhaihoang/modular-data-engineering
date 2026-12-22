@@ -1,0 +1,75 @@
+version: 2
+
+models:
+  - name: silver_vessels
+    description: Cleaned vessel dimension (deduped, positive TEU), fed by bronze Delta CDF.
+    columns:
+      - name: vessel_id
+        data_tests: [unique, not_null]
+      - name: imo
+        data_tests: [not_null]
+      - name: capacity_teu
+        data_tests: [not_null, positive]
+
+  - name: silver_voyages
+    description: Cleaned voyages (valid LOCODEs, arrival >= departure, deduped).
+    columns:
+      - name: voyage_id
+        data_tests: [unique, not_null]
+      - name: vessel_id
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('silver_vessels')
+              field: vessel_id
+      - name: origin
+        data_tests: [not_null, valid_locode]
+      - name: dest
+        data_tests: [not_null, valid_locode]
+
+  - name: silver_container_events
+    description: Cleaned container events (valid LOCODE/timestamp/positive TEU, deduped).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: container_id
+        data_tests: [not_null]
+      - name: voyage_id
+        data_tests: [not_null]
+      - name: port
+        data_tests: [not_null, valid_locode]
+      - name: teu
+        data_tests: [not_null, positive]
+
+  - name: silver_vessels_quarantine
+    description: Reason-coded rejects from silver vessel cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["null_key", "bad_teu", "duplicate"]
+      - name: source_table
+        data_tests: [not_null]
+
+  - name: silver_voyages_quarantine
+    description: Reason-coded rejects from silver voyage cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["null_key", "invalid_locode", "arr_before_dep", "duplicate"]
+      - name: source_table
+        data_tests: [not_null]
+
+  - name: silver_container_events_quarantine
+    description: Reason-coded rejects from silver container-event cleaning.
+    columns:
+      - name: reason_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["null_key", "bad_timestamp", "invalid_locode", "bad_teu", "duplicate"]
+      - name: source_table
+        data_tests: [not_null]

@@ -1,20 +1,96 @@
-.PHONY: run test install clean trino-register
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
 PY ?= .venv/bin/python
+DOMAIN ?= shipping
+ENV ?= dev
+ENTITY ?= container_events
+PRODUCT ?= gold_port_performance_rt
 UNITY_CATALOG_URL ?= http://localhost:8082
 TRINO_URL ?= http://localhost:8081
+THRIFT_BIND_HOST ?= localhost
+KAFKA_BOOTSTRAP ?= localhost:9092
+SCHEMA_REGISTRY_URL ?= http://localhost:8088/apis/ccompat/v7
+CONNECT_URL ?= http://localhost:8083
+UC_ICEBERG_REST_URI ?= http://localhost:8082/api/2.1/unity-catalog/iceberg
+LAKE_ROOT ?= data/lake
 
 install:
 	pip install -e ".[dev]"
 
 test:
-	$(PY) -m pytest
+	$(PY) -m pytest tests/ -q
 
-run:
-	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping_mart.pipeline --scale tiny
+test-container:
+	docker build -f Dockerfile.test -t mde-test:local .
+	docker run --rm mde-test:local
+
+install-hooks:
+	ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
+
+test-service:
+	$(PY) -m pytest tests/behavior/service -m service -q
+
+test-live:
+	$(PY) -m pytest -m live -q
+
+run-shipping:
+	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny
+
+run-finance:
+	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --scale tiny
+
+thriftserver:
+	PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh
+
+dbt-silver:
+	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer silver --project $(DOMAIN)
+
+dbt-gold:
+	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer gold --project $(DOMAIN)
+
+dbt-build:
+	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch build --select "tag:silver tag:gold" --project $(DOMAIN)
+
+dbt-test:
+	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch test --project $(DOMAIN)
 
 trino-register:
-	TRINO_URL=$(TRINO_URL) $(PY) -m shipping_mart.io.trino
+	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
+		$(PY) -m data_platform.io.trino
+
+trino-register-finance:
+	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
+		$(PY) -m data_platform.io.trino --domain finance \
+		--tables lc_exposure,portfolio_summary,document_discrepancies
+
+# --- CDC + streaming (M3) ----------------------------------------------------
+streaming-up:
+	docker compose --profile streaming up -d kafka apicurio debezium oltp-shipping oltp-finance
+
+streaming-down:
+	docker compose --profile streaming stop kafka apicurio debezium oltp-shipping oltp-finance
+
+cdc-setup:
+	PYTHONPATH=src $(PY) -m data_platform.cdc.setup --domain $(DOMAIN) \
+		--bootstrap $(KAFKA_BOOTSTRAP) --registry-url $(SCHEMA_REGISTRY_URL) \
+		--connect-url $(CONNECT_URL)
+
+streaming-bronze:
+	PYTHONPATH=src $(PY) -m data_platform.streaming.cli bronze \
+		--domain $(DOMAIN) --entity $(ENTITY) --lake-root $(LAKE_ROOT) \
+		--bootstrap $(KAFKA_BOOTSTRAP) --available-now
+
+streaming-rt:
+	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
+		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
+		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
+		--lake-root $(LAKE_ROOT) --available-now
+
+test-streaming:
+	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
+		tests/behavior/shell/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
+		tests/behavior/streaming/test_streaming_rt.py tests/behavior/streaming/test_streaming_rt_job.py \
+		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_pipeline.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

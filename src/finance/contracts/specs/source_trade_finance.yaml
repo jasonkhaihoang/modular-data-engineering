@@ -1,0 +1,85 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: source_trade_finance
+name: Synthetic trade-finance source
+version: 1.0.0
+status: active
+description: Seeded generator output for applicants, letters of credit and presentations with deliberate dirty data.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: applicants
+    columns:
+      - name: applicant_id
+        type: string
+        required: true
+      - name: applicant_name
+        type: string
+        required: true
+      - name: country
+        type: string
+        required: true
+      - name: credit_rating
+        type: string
+        required: true
+  - name: letters_of_credit
+    columns:
+      - name: lc_id
+        type: string
+        required: true
+      - name: applicant_id
+        type: string
+        required: true
+      - name: currency
+        type: string
+        required: true
+      - name: amount
+        type: number
+        required: true
+      - name: issue_date
+        type: string
+        required: true
+      - name: expiry_date
+        type: string
+        required: true
+  - name: presentations
+    columns:
+      - name: presentation_id
+        type: string
+        required: true
+      - name: lc_id
+        type: string
+        required: true
+      - name: doc_type
+        type: string
+        required: true
+      - name: amount
+        type: number
+        required: true
+      - name: presented_date
+        type: string
+        required: true
+      - name: discrepancy_code
+        type: string
+        required: true
+quality:
+  - rule: currency in USD, EUR, GBP, CNY
+    severity: error
+  - rule: credit_rating in A, B, C
+    severity: error
+  - rule: doc_type in INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST
+    severity: error
+  - rule: discrepancy_code in NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT
+    severity: error
+  - rule: amount greater than 0
+    severity: error
+sla:
+  freshness: generated per run
+team:
+  - data-platform
+roles:
+  - producer: finance-mart generator
+  - consumer: finance-mart bronze
+support:
+  channel: data-platform@example.com

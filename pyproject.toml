@@ -4,9 +4,10 @@ version = "0.1.0"
 description = "Modular shipping data mart across 15 world ports"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-  "pyspark==3.5.5",
-  "delta-spark==3.2.0",
+  "pyspark==4.0.5",
+  "delta-spark==4.4.1",
   "PyYAML==6.0.2",
+  "fastavro==1.9.7",
 ]
 
 [project.optional-dependencies]
@@ -14,6 +15,14 @@ dev = [
   "pytest==8.3.4",
   "chispa==0.9.3",
   "jsonschema==4.23.0",
+]
+dbt = [
+  "dbt-core>=1.10,<2",
+  "dbt-spark[pyhive]==1.11.1",
+]
+streaming = [
+  # Opt-in service-backed Kafka/Apicurio checks live under tests/behavior/service (pytest -m service).
+  "confluent-kafka>=2.4",
 ]
 
 [build-system]
@@ -25,3 +34,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers -m 'not live'"
+markers = [
+  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
+  "live: opt-in external live tests against real third-party/production services; run with pytest -m live",
+]

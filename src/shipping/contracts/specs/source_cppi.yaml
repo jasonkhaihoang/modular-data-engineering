@@ -1,0 +1,40 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: source_cppi
+name: CPPI source rankings
+version: 1.0.0
+status: active
+description: World Bank CPPI port rankings, vendored CSV grain port x year.
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: cppi
+    columns:
+      - name: locode
+        type: string
+        required: true
+      - name: year
+        type: integer
+        required: true
+      - name: rank
+        type: integer
+        required: true
+      - name: score
+        type: number
+        required: false
+      - name: updated_at
+        type: string
+        required: true
+quality:
+  - rule: locode in 15-port dimension
+    severity: error
+sla:
+  freshness: reference snapshot ingested incrementally on updated_at watermark
+team:
+  - data-platform
+roles:
+  - producer: world-bank
+  - consumer: shipping-mart bronze
+support:
+  channel: data-platform@example.com

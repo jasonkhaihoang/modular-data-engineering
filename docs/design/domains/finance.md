@@ -1,0 +1,93 @@
+# Finance (Trade Finance) Domain Design
+
+**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/finance.md`](../../functional/domains/finance.md).
+
+## 1. Ubiquitous Language
+
+**Applicant**:
+A corporate client that opens a letter of credit, identified by `applicant_id`, with a country and a credit rating.
+_Avoid_: customer, buyer, client
+
+**Letter of credit (LC)**:
+A bank undertaking to pay a beneficiary on compliant presentation of documents, identified by `lc_id`, owned by an applicant, with a currency, amount, issue date, and expiry date.
+_Avoid_: guarantee, trade loan, credit
+
+**Presentation**:
+A set of documents presented under an LC for payment, identified by `presentation_id`, with a document type, amount, presentation date, and discrepancy code.
+_Avoid_: claim, document set, drawdown
+
+**Document type**:
+The kind of document in a presentation — `INVOICE`, `BILL_OF_LADING`, `INSURANCE`, or `PACKING_LIST`.
+_Avoid_: doc category, paper
+
+**Discrepancy**:
+A compliance failure of a presentation against LC terms; `discrepancy_code` is `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, or `MISSING_DOCUMENT`.
+_Avoid_: error, breach
+
+**Issued amount**:
+The face value of an LC (`amount`).
+_Avoid_: limit, face
+
+**Drawn amount**:
+The sum of presentation amounts under an LC.
+_Avoid_: paid amount, usage
+
+**Utilization**:
+Drawn amount as a percentage of issued amount, in [0, 100].
+_Avoid_: usage rate, drawdown rate
+
+**Exposure**:
+Outstanding trade-finance exposure per applicant and currency — the `gold_lc_exposure` product.
+_Avoid_: book, position
+
+**Portfolio summary**:
+A month × currency view of issued and drawn LC amounts and utilization — the `gold_portfolio_summary` product.
+_Avoid_: report, ledger
+
+**Document discrepancy rate**:
+The percentage of presentations in a month and document type that carry a discrepancy — the `gold_document_discrepancies` product.
+_Avoid_: error rate, rejection rate
+
+**Credit rating**:
+An applicant credit-quality band — `A`, `B`, or `C`.
+_Avoid_: grade, score
+
+**Trade finance**:
+The domain itself: financing international trade through letters of credit and document presentations.
+_Avoid_: banking, lending
+
+## 2. Semantic layer and KPIs
+
+| Product | Grain | Dimensions | Measures and definitions |
+|---------|-------|------------|--------------------------|
+| `gold_lc_exposure` | applicant × currency | `applicant_id`, `country`, `credit_rating`, `currency` | `lc_count` = distinct LCs; `total_issued` = sum of LC amounts; `total_drawn` = sum of presentation amounts under those LCs; `utilization_pct` = 100 × `total_drawn` ÷ `total_issued` (0 when issued = 0) |
+| `gold_portfolio_summary` | month (LC issue month) × currency | `month`, `currency` | `lc_count` = distinct LCs issued in the month; `issued_amount` = sum of issued amounts; `drawn_amount` = sum of presentation amounts under those LCs; `utilization_pct` as above |
+| `gold_document_discrepancies` | month (presentation month) × document type | `month`, `doc_type` | `presentation_count` = presentations; `discrepancy_count` = presentations with `discrepancy_code ≠ NONE`; `discrepancy_rate_pct` = 100 × `discrepancy_count` ÷ `presentation_count` |
+
+A presentation inherits its currency and applicant from its LC.
+
+**Business invariants:** issued and drawn amounts ≥ 0; `utilization_pct ∈ [0, 100]`; `discrepancy_rate_pct ∈ [0, 100]`; counts ≥ 0; grain keys are unique.
+
+## 3. Business logic and rules
+
+- **Recognized values:** `currency ∈ {USD, EUR, GBP, CNY}`; `doc_type ∈ {INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST}`; `credit_rating ∈ {A, B, C}`; `discrepancy_code ∈ {NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT}`.
+- **Validity rules:** natural keys (`applicant_id`, `lc_id`, `presentation_id`) are required and unique; amounts must be strictly positive; expiry must not precede issue; dates and timestamps must be parseable; references to an LC must be present on presentations.
+- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `invalid_currency`, `invalid_doc_type`, `invalid_discrepancy_code`, `invalid_rating`, `bad_amount` (null or non-positive amount), `bad_timestamp` (unparseable date/time), `expiry_before_issue`. Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
+- **Business agreements (contracts):** the source agreement (`source_trade_finance`) pins accepted shapes for `applicants`, `letters_of_credit`, and `presentations`; product agreements guarantee `gold_lc_exposure`, `gold_portfolio_summary`, and `gold_document_discrepancies` — required columns plus non-negative amount guarantees.
+- **Domain boundary:** finance owns trade-finance entities, terminology and products. It does not import or reuse the shipping model; cross-domain analysis, if ever needed, is a separate initiative across domain boundaries.
+
+## 4. Data modeling
+
+- **Conceptual model:** `Applicant` (natural key `applicant_id`) 1—* `Letter of credit` (natural key `lc_id`, currency, amount, issue date, expiry date) 1—* `Presentation` (natural key `presentation_id`, document type, amount, presentation date, discrepancy code). No foreign keys cross into another domain.
+- **Dimensional view:** presentations and LC amounts are the facts; dimensions are applicant (country, credit rating), currency, month, and document type. A presentation's currency is the currency of its LC.
+- **Product grains:** `gold_lc_exposure` keyed by (`applicant_id`, `currency`); `gold_portfolio_summary` keyed by (`month`, `currency`); `gold_document_discrepancies` keyed by (`month`, `doc_type`).
+- **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
+- **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
+
+## 5. Acceptance mapping
+
+| AC | Domain element |
+|----|----------------|
+| AC-18 Finance gold non-empty | the three product definitions above produce non-empty results for the finance dataset |
+| AC-19 Finance gold sane | the business invariants in §2 hold for all product rows |
+| AC-20 Domain isolation | the finance domain owns a distinct data model and catalog/namespace set; no shipping entities or keys are shared |

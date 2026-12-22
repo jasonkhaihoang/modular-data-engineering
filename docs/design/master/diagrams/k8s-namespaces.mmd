@@ -1,0 +1,56 @@
+flowchart TB
+    subgraph DATA["platform-data"]
+        K[Kafka KRaft]
+        SR[Schema Registry]
+        DBZ[Debezium / Kafka Connect]
+        MINIO[(MinIO S3<br/>Delta lake + checkpoints)]
+    end
+    subgraph ORCH["platform-orchestration"]
+        AF[Airflow scheduler/webserver + metadata DB]
+    end
+    subgraph SERVE["platform-serving"]
+        UC[Unity Catalog<br/>Iceberg REST + auth]
+        TR[Trino read-only]
+        CUBE[Cube]
+    end
+    subgraph BI["platform-bi"]
+        SUP[Superset]
+        GRF[Grafana]
+    end
+    subgraph SHIP["domain-shipping"]
+        PGS[(shipping OLTP Postgres)]
+        SJS[shipping streaming Spark jobs]
+        STDBS[shipping Spark Thrift Server]
+        DBS[shipping dbt runner/project]
+    end
+    subgraph FIN["domain-finance"]
+        PGF[(finance OLTP Postgres)]
+        SJF[finance streaming Spark jobs]
+        STDBF[finance Spark Thrift Server]
+        DBF[finance dbt runner/project]
+    end
+    IDP[(Entra ID OIDC<br/>U2M + M2M)]
+    PGS -->|WAL| DBZ
+    PGF -->|WAL| DBZ
+    DBZ --> K
+    K -->|Avro CDC| SJS
+    K -->|Avro CDC| SJF
+    SJS -->|writes Delta bronze/silver| MINIO
+    SJF -->|writes Delta bronze/silver| MINIO
+    SJS -->|native Iceberg RT via Iceberg REST| UC
+    SJF -->|native Iceberg RT via Iceberg REST| UC
+    STDBS -->|writes Delta UniForm gold| MINIO
+    STDBF -->|writes Delta UniForm gold| MINIO
+    STDBS -. catalog-managed via UC Delta API .-> UC
+    STDBF -. catalog-managed via UC Delta API .-> UC
+    AF -->|triggers| DBS
+    AF -->|triggers| DBF
+    DBS -->|SQL via dbt-spark| STDBS
+    DBF -->|SQL via dbt-spark| STDBF
+    TR -->|Iceberg REST: metadata + vended creds| UC
+    TR -->|reads gold files with vended creds| MINIO
+    CUBE -->|pushdown SQL| TR
+    SUP -->|SQL API| CUBE
+    GRF -->|SQL| TR
+    UC -. validates JWT / JWKS .-> IDP
+    TR -. OIDC token .-> IDP

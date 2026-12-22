@@ -1,81 +1,11 @@
-"""AC-12, TC-26, TC-27, TC-28: UC-registered tables readable by three-part name (live, needs Compose)."""
+"""AC-12, TC-26: Unity Catalog naming/column metadata mapping and idempotent create handling."""
 
-import os
-import subprocess
-import sys
-import urllib.request
+import io
+import urllib.error
 
 import pytest
 
-from shipping_mart.io import store as store_mod
-from shipping_mart.io import uc
-from shipping_mart.io.store import DeltaStore
-
-CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
-PROBE_TABLES = ("bronze_uc_probe", "silver_uc_probe", "gold_uc_probe")
-
-
-def _uc_up() -> bool:
-    try:
-        urllib.request.urlopen(CATALOG_URL + "/api/2.1/unity-catalog/catalogs", timeout=5)
-        return True
-    except Exception:
-        return False
-
-
-@pytest.fixture(scope="module")
-def uc_store(spark, tmp_path_factory):
-    if not _uc_up():
-        pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    saved = dict(store_mod._LAYERS)
-    root = tmp_path_factory.mktemp("uc_lake")
-    store_mod._LAYERS = {layer: root / layer for layer in saved}
-    try:
-        for table in PROBE_TABLES:
-            uc.delete_table(CATALOG_URL, uc.uc_name(table))
-        store = DeltaStore(spark, catalog_url=CATALOG_URL)
-        df = spark.createDataFrame(
-            [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
-            ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
-        )
-        for table in PROBE_TABLES:
-            store.write(table, df)
-        yield store
-    finally:
-        store_mod._LAYERS = saved
-        for table in PROBE_TABLES:
-            uc.delete_table(CATALOG_URL, uc.uc_name(table))
-
-
-def test_uc_tables_registered_with_managed_locations(uc_store):
-    tables = uc.list_tables(CATALOG_URL)
-    for table in PROBE_TABLES:
-        assert uc.uc_name(table) in tables
-    info = uc.get_table(CATALOG_URL, "unity.gold.uc_probe")
-    assert info["data_source_format"] == "DELTA"
-    assert info["storage_location"].startswith("file:///")
-
-
-def test_uc_spark_reads_three_part_name(uc_store):
-    # The UC catalog is static Spark config, so read in a fresh JVM rather than
-    # disturbing the shared plain session used by the rest of the suite.
-    script = (
-        "import os\n"
-        "from shipping_mart.io.spark import get_spark\n"
-        "spark = get_spark('uc-three-part', catalog_url=os.environ['UNITY_CATALOG_URL'])\n"
-        "print('COUNT=' + str(spark.table('unity.gold.uc_probe').count()))\n"
-        "spark.stop()\n"
-    )
-    env = dict(os.environ, UNITY_CATALOG_URL=CATALOG_URL)
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=True,
-    )
-    counts = [line for line in result.stdout.splitlines() if line.startswith("COUNT=")]
-    assert counts and counts[-1] == "COUNT=1"
+from data_platform.io import uc
 
 
 def test_uc_column_defs_have_positions():
@@ -90,6 +20,38 @@ def test_uc_column_defs_have_positions():
 
 
 def test_uc_name_mapping():
-    assert uc.uc_name("bronze_vessels") == "unity.bronze.vessels"
-    assert uc.uc_name("silver_container_events") == "unity.silver.container_events"
-    assert uc.uc_name("gold_port_performance") == "unity.gold.port_performance"
+    assert uc.uc_name("bronze_vessels") == "shipping_dev.bronze.vessels"
+    assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
+    assert uc.uc_name("gold_port_performance") == "shipping_dev.gold.port_performance"
+    assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
+
+
+def test_uc_ensure_is_idempotent_on_already_exists(monkeypatch):
+    """UC 0.8 answers duplicate creates with 400 + *_ALREADY_EXISTS; treat them as no-ops."""
+
+    def already_exists(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://uc",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error_code":"CATALOG_ALREADY_EXISTS"}'),
+        )
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", already_exists)
+    uc.ensure_catalog("http://uc", "shipping_dev")
+
+
+def test_uc_ensure_reraises_other_errors(monkeypatch):
+    def bad_request(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            "http://uc",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error_code":"INVALID_PARAMETER_VALUE"}'),
+        )
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", bad_request)
+    with pytest.raises(urllib.error.HTTPError):
+        uc.ensure_catalog("http://uc", "shipping_dev")

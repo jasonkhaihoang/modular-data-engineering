@@ -36,18 +36,33 @@ Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session 
 **Imperative shell**:
 `pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
 
-**Fake-world test**:
-A full `generate → bronze → silver → gold` run against `MemoryStore` with zero Delta files touched.
+**Behavior test**:
+A test that exercises our application shells/jobs against real local dependencies using deterministic synthetic/seeded data (for example real Spark + real temporary Delta tables); includes shell, dbt, pipeline e2e and service-backed behavior tests. Unit and contract tests are separate; behavior tests are not called pipeline behavior tests.
+
+**Synthetic data**:
+Deterministic seeded fixtures and injected dirty rows used by unit and behavior tests. Synthetic data is test input, not a fake service; there are no fake services today.
+
+**Shell behavior test**:
+A behavior test exercising one imperative shell/job at a time (raw → bronze ingest, streaming bronze micro-batch, watermark ingest, verify, or one dbt pipeline) against real temporary Delta tables; no external service is needed unless the job crosses that boundary.
+
+**Pipeline e2e behavior test**:
+A behavior test composing multiple jobs (for example generate → bronze → dbt silver → dbt gold) against an explicit temporary Delta lake root; proves stage wiring, schema alignment, invariants, determinism and zero production-lake changes.
+
+**Service-backed behavior test**:
+A behavior test that runs our code against real pinned internal service images (Unity Catalog, Trino, Kafka, Apicurio, Postgres) in a controlled Compose world with controlled test data. The service implementation is real, not faked; its lifecycle and state are owned by the test world. Requires Docker/Compose; included in default `pytest` and skips when services are down (marked `service`).
+
+**Live test**:
+An opt-in test against real external services we do not control (third-party SaaS, production APIs). Requires credentials/network and is marked `live`; reserved for external-only checks. Open-source services we run ourselves are service-backed behavior tests, not live tests.
 
 **ETL**:
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
 
 **Domain**:
-A business mart with its own sources, data products, requirements and acceptance criteria (shipping; banking later). Domain specs live under `docs/functional/domains/`.
+A business mart with its own sources, data products, requirements and acceptance criteria (shipping; trade finance). Domain specs live under `docs/functional/domains/`; domain business vocabulary and semantics live in its design doc under `docs/design/domains/`.
 _Avoid_: vertical, business unit
 
 **Platform**:
-The capabilities shared across domains: ingestion, transformation, orchestration, serving, and the fake-world harness. Platform specs live under `docs/functional/platform/`.
+The capabilities shared across domains: ingestion, transformation, orchestration, serving, and the behavior-test harness. Platform specs live under `docs/functional/platform/`.
 _Avoid_: core, framework
 
 **Test case**:

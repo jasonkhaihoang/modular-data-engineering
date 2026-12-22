@@ -1,0 +1,64 @@
+name: shipping
+version: "1.0.0"
+config-version: 2
+
+profile: shipping
+
+model-paths: ["models"]
+macro-paths: ["macros", "../shared/macros"]
+test-paths: ["tests"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+on-run-start:
+  - "{{ prepare_lake_tables() }}"
+
+vars:
+  domain: shipping
+  control_table: dbt_model_versions
+  prepare_tables:
+    - [bronze, vessels]
+    - [bronze, voyages]
+    - [bronze, container_events]
+    - [bronze, cppi]
+    - [silver, vessels]
+    - [silver, voyages]
+    - [silver, container_events]
+    - [silver, port_reference_history]
+  # Mirrors shipping.generate.LOCODE_SET (the 15 world ports).
+  locodes:
+    - SGSIN
+    - CNSHA
+    - CNNGB
+    - CNSZX
+    - KRPUS
+    - MYPKG
+    - NLRTM
+    - BEANR
+    - DEHAM
+    - MATNG
+    - AEJEA
+    - USLAX
+    - USLGB
+    - USNYC
+    - BRSSZ
+
+models:
+  shipping:
+    silver:
+      +schema: silver
+      +materialized: delta_cdf_merge
+      +tags: [silver]
+      +table_properties:
+        "delta.enableChangeDataFeed": "true"
+    gold:
+      +schema: gold
+      +materialized: delta_cdf_merge
+      +tags: [gold]
+      +table_properties:
+        "delta.enableIcebergCompatV2": "true"
+        "delta.universalFormat.enabledFormats": "iceberg"
+        "delta.columnMapping.mode": "name"

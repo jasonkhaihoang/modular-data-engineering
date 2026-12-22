@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: gold_port_performance
+    description: Port x month performance (Delta UniForm for Trino-via-UC serving).
+    columns:
+      - name: locode
+        data_tests: [not_null, valid_locode]
+      - name: month
+        data_tests: [not_null]
+      - name: vessel_calls
+        data_tests: [not_null, positive]
+      - name: total_teu
+        data_tests: [not_null, positive]
+      - name: avg_dwell_hrs
+        data_tests: [not_null]
+      - name: on_time_pct
+        data_tests: [not_null]
+
+  - name: gold_voyage_economics
+    description: Voyage economics (lane, utilization, delay, TEU-miles proxy).
+    columns:
+      - name: voyage_id
+        data_tests: [unique, not_null]
+      - name: vessel_id
+        data_tests: [not_null]
+      - name: lane
+        data_tests: [not_null]
+      - name: utilization_pct
+        data_tests: [not_null]
+      - name: delay_hrs
+        data_tests: [not_null]
+      - name: teu_proxy
+        data_tests: [not_null]
+
+  - name: gold_container_journeys
+    description: Container journeys (origin, dest, transship count, total dwell).
+    columns:
+      - name: container_id
+        data_tests: [unique, not_null]
+      - name: origin
+        data_tests: [not_null, valid_locode]
+      - name: dest
+        data_tests: [not_null, valid_locode]
+      - name: transship_count
+        data_tests: [not_null]
+      - name: total_dwell_hrs
+        data_tests: [not_null]

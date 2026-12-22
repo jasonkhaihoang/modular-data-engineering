@@ -8,7 +8,7 @@ body or design doc, not the plan.
 
 - Keep ephemeral implementation plans in a dedicated plans folder, separate
   from canonical docs under `docs/design`.
-- One branch per fix slice; each slice: `pytest tests/` green + `make run`
+- One branch per fix slice; each slice: `pytest tests/` green + `make run-shipping`
   smoke before merge.
 - Direct push to `main` is blocked — open a PR and merge it.
 

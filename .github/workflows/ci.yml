@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONPATH: src
+  SPARK_LOCAL_IP: 127.0.0.1
+
+jobs:
+  select-tests:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+      targets: ${{ steps.select.outputs.targets }}
+      behavior_matrix: ${{ steps.select.outputs.behavior_matrix }}
+      pipeline_matrix: ${{ steps.select.outputs.pipeline_matrix }}
+      has_behavior_matrix: ${{ steps.select.outputs.has_behavior_matrix }}
+      has_pipeline_matrix: ${{ steps.select.outputs.has_pipeline_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Select affected jobs and tests
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python scripts/select_tests.py --base "$BASE_SHA" --head "$HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            python scripts/select_tests.py --base "$BEFORE_SHA" --head "$HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
+          else
+            python scripts/select_tests.py --all --github-output >> "$GITHUB_OUTPUT"
+          fi
+
+  unit-contract:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'unit-contract')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py unit-contract
+      - run: git diff --check
+
+  test-behavior:
+    needs: select-tests
+    if: needs.select-tests.outputs.has_behavior_matrix == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select-tests.outputs.behavior_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Prepare local lake directory
+        if: matrix.services == 'serving' || matrix.services == 'all'
+        run: mkdir -p data/lake
+      - name: Start Unity Catalog and Trino
+        if: matrix.services == 'serving' || matrix.services == 'all'
+        run: docker compose up -d unitycatalog trino
+      - name: Wait for Unity Catalog and Trino
+        if: matrix.services == 'serving' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:8082/api/2.1/unity-catalog/catalogs >/dev/null \
+              && curl -fsS http://localhost:8081/v1/info >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs unitycatalog trino
+          exit 1
+      - name: Seed shipping and finance gold
+        if: matrix.services == 'serving' || matrix.services == 'all'
+        run: |
+          make run-shipping
+          make run-finance
+      - name: Start Kafka and Apicurio
+        if: matrix.services == 'streaming' || matrix.services == 'all'
+        run: docker compose --profile streaming up -d kafka apicurio
+      - name: Wait for Kafka and Apicurio
+        if: matrix.services == 'streaming' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            k=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose --profile streaming ps -q kafka)" 2>/dev/null || echo starting)
+            a=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose --profile streaming ps -q apicurio)" 2>/dev/null || echo starting)
+            if [ "$k" = healthy ] && [ "$a" = healthy ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --profile streaming logs kafka apicurio
+          exit 1
+      - name: Run selected tests
+        env:
+          JOB_NAME: ${{ matrix.name }}
+          TEST_TARGETS: ${{ toJSON(matrix.tests) }}
+          EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
+        run: python scripts/run_selected_tests.py "$JOB_NAME"
+      - name: Stop serving services
+        if: always() && (matrix.services == 'serving' || matrix.services == 'all')
+        run: docker compose down -v
+      - name: Stop streaming services
+        if: always() && (matrix.services == 'streaming' || matrix.services == 'all')
+        run: docker compose --profile streaming down -v
+
+  test-pipeline:
+    needs: select-tests
+    if: needs.select-tests.outputs.has_pipeline_matrix == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select-tests.outputs.pipeline_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          JOB_NAME: ${{ matrix.name }}
+          TEST_TARGETS: ${{ toJSON(matrix.tests) }}
+          EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
+        run: python scripts/run_selected_tests.py "$JOB_NAME"

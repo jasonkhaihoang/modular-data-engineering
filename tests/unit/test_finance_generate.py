@@ -1,0 +1,34 @@
+"""AC-1, AC-9, TC-37, TC-38: finance generator pure logic — determinism and injected faults."""
+
+from finance.generate import FAULTS
+from finance.generate.generator import generate_all
+
+
+def test_deterministic_same_seed():
+    """TC-37: same seed twice yields equal raw finance frames."""
+    assert generate_all(7, "tiny") == generate_all(7, "tiny")
+
+
+def test_different_seeds_differ():
+    """TC-37: seed 8 differs from seed 7."""
+    assert generate_all(7, "tiny")["applicants"] != generate_all(8, "tiny")["applicants"]
+
+
+def test_faults_injected():
+    """TC-38: dirty-data manifest counts injected faults; dirty rows present."""
+    data = generate_all(7, "tiny")
+    manifest = data["_manifest"]
+    assert set(manifest) == set(FAULTS)
+    for fault in FAULTS:
+        assert manifest[fault] > 0, fault
+    applicants = data["applicants"]
+    assert len(applicants) > len({row["applicant_id"] for row in applicants})
+    assert "Z" in {row["credit_rating"] for row in applicants}
+    lcs = data["letters_of_credit"]
+    assert "JPY" in {row["currency"] for row in lcs}
+    assert any(row["amount"] is not None and row["amount"] <= 0 for row in lcs)
+    assert any(row["lc_id"] is None for row in lcs)
+    presentations = data["presentations"]
+    assert any(row["presented_date"] == "not-a-timestamp" for row in presentations)
+    assert any(row["doc_type"] == "PASSPORT" for row in presentations)
+    assert any(row["discrepancy_code"] == "OTHER" for row in presentations)

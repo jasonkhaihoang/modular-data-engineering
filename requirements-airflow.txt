@@ -1,4 +1,6 @@
-pyspark==3.5.5
-delta-spark==3.2.0
+pyspark==4.0.5
+delta-spark==4.4.1
 PyYAML==6.0.2
 psycopg2-binary==2.9.10
+dbt-core>=1.10,<2
+dbt-spark[pyhive]==1.11.1

@@ -3,8 +3,8 @@
 import pytest
 import yaml
 
-import shipping_mart.contracts.check as check_mod
-from shipping_mart.contracts.check import (
+import shipping.contracts.check as check_mod
+from shipping.contracts.check import (
     ContractBreach,
     assert_product,
     enforce_source,

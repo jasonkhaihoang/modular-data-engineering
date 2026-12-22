@@ -1,0 +1,13 @@
+sequenceDiagram
+    participant PG as Postgres OLTP
+    participant DBZ as Debezium
+    participant SR as Schema Registry
+    participant K as Kafka topic
+    participant SS as Spark Structured Streaming
+    participant D as Delta bronze
+    PG->>DBZ: WAL change (INSERT/UPDATE/DELETE)
+    DBZ->>SR: Avro schema id
+    DBZ->>K: CDC event (key = PK, partition by key)
+    K->>SS: micro-batch pull
+    SS->>SS: decode Avro, contract gate (quarantine on breach)
+    SS->>D: append valid rows (CDF enabled)
