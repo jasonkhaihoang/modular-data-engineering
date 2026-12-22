@@ -37,7 +37,20 @@ Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session 
 `pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
 
 **Fake-world test**:
-A full `generate → bronze → silver → gold` run against an explicit temporary Delta lake root with zero production `data/lake/` files touched.
+An umbrella term for deterministic tests that exercise our code against an isolated, controlled world rather than production dependencies: shell behavior tests (one ingestion/streaming/verify/dbt job) and pipeline e2e behavior tests (composed jobs). Uses real temporary Delta lake roots (`data/lake/` untouched) and fake-world services when an external dependency is needed. Do not test third-party internals; test our observable results and boundary contracts.
+_Avoid_: mock test, integration test
+
+**Shell behavior test**:
+A fake-world test that exercises one imperative shell/job at a time (for example raw → bronze ingest, streaming bronze micro-batch, watermark ingest, verify, or one dbt pipeline) against real temporary Delta tables. May use a fake-world service when the job calls an external dependency.
+
+**Pipeline e2e behavior test**:
+A fake-world test that composes multiple jobs (for example generate → bronze → dbt silver → dbt gold) against an explicit temporary Delta lake root. It proves stage wiring, schema alignment, invariants, determinism, and zero production-lake changes.
+
+**Fake-world service**:
+An external dependency supplied by the isolated test world when a behavior test needs it:
+- For open-source services available locally (Unity Catalog, Trino, Kafka, Apicurio, Postgres), run the **real service image** pulled from the registry and pin its version; do not replace its implementation — upgrade by changing the image tag.
+- For unavailable/closed external services (for example Jira, Claude, MCP), run a stub/fake service whose **input and output data contracts match the real service**. Pin those contracts with contract tests/parity checks so the fake and real service do not diverge.
+_Avoid_: mock server, dependency stub (without a contract)
 
 **ETL**:
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
