@@ -102,7 +102,7 @@ data/lake/              Delta lake (raw/bronze/silver/gold + control) — writte
 data/reference/         vendored CPPI csv
 docs/functional/
   domains/              shipping.md, finance.md (domain FR/AC/TC)
-  platform/             ingestion.md, transformation.md, orchestration.md, serving.md, behavior-harness.md
+  platform/             ingestion.md, transformation.md, orchestration.md, serving.md, streaming.md, semantic-layer.md, behavior-harness.md
 docs/design/
   master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)

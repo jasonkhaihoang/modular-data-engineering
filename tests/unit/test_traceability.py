@@ -24,11 +24,15 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
-# Approved but not yet implemented IDs: none. Serving-auth service-backed tests
-# (TC-65, AC-26) live under tests/behavior/service; MinIO credential vending and
-# Entra OIDC token propagation remain M5/user-tenant items (ADR 0008/0009).
-_PENDING_AC: set[str] = set()
-_PENDING_TC: set[str] = set()
+# Approved but not yet implemented IDs. M4 semantic-layer & visualization spec
+# draft (docs/functional/platform/semantic-layer.md) is pending design/tests.
+# Serving-auth service-backed tests (TC-65, AC-26) live under
+# tests/behavior/service; MinIO credential vending and Entra OIDC token
+# propagation remain M5/user-tenant items (ADR 0008/0009).
+_PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
+_PENDING_TC: set[str] = {
+    "TC-67", "TC-68", "TC-69", "TC-70", "TC-71", "TC-72", "TC-73", "TC-74", "TC-75",
+}
 
 DESIGN_DOCS = sorted(
     [
@@ -88,7 +92,7 @@ def test_every_ac_mapped_in_design():
     acs = {ac for ids in _spec_acs().values() for ac in ids}
     assert acs, "no AC-N found in any functional spec"
     design = _design_text()
-    missing = sorted(ac for ac in acs if not _cited(ac, design))
+    missing = sorted(ac for ac in acs - _PENDING_AC if not _cited(ac, design))
     assert not missing, f"AC-N not mapped in any design doc: {missing}"
 
 
