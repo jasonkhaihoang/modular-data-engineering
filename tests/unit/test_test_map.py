@@ -39,7 +39,7 @@ def test_map_jobs_and_targets_exist():
         seen_ids.add(rule["id"])
         assert rule["match"], rule["id"]
         targets = rule["targets"]
-        if targets == "all":
+        if targets in ("all", "dynamic"):
             continue
         assert isinstance(targets, dict), rule["id"]
         for job, spec in targets.items():
@@ -105,6 +105,30 @@ def test_changed_test_file_targets_itself():
     }
 
 
+def test_dynamic_behavior_test_file_gets_matrix_entry():
+    new_file = REPO / "tests/behavior/dbt/test_dynamic_probe.py"
+    new_file.write_text("def test_probe():\n    assert True\n")
+    try:
+        result = _select("tests/behavior/dbt/test_dynamic_probe.py")
+    finally:
+        new_file.unlink(missing_ok=True)
+    entry = {
+        "name": "behavior-dbt-test-dynamic-probe",
+        "tests": ["tests/behavior/dbt/test_dynamic_probe.py"],
+    }
+    assert result["jobs"] == [entry["name"]]
+    assert result["targets"] == {entry["name"]: entry["tests"]}
+    assert result["matrix"] == [entry]
+
+
+def test_matrix_excludes_explicit_unit_and_service_jobs():
+    result = _select("src/shipping/generate/generator.py")
+    assert [entry["name"] for entry in result["matrix"]] == [
+        "behavior-shell",
+        "behavior-pipeline-e2e-shipping",
+    ]
+
+
 def test_split_behavior_test_files_select_their_own_jobs():
     result = _select("tests/behavior/shell/test_verify.py")
     assert result["jobs"] == ["behavior-pipeline-e2e-shipping"]
@@ -162,3 +186,5 @@ def test_github_output_is_compact_json_lines():
     values = dict(line.split("=", 1) for line in result.stdout.splitlines())
     assert json.loads(values["jobs"]) == []
     assert json.loads(values["targets"]) == {}
+    assert json.loads(values["matrix"]) == []
+    assert values["has_matrix"] == "false"

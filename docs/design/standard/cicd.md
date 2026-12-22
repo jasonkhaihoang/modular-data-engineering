@@ -31,8 +31,9 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   run directly on the Linux runner (no test container or DinD). Each job creates
   `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
   (streaming job uses `.[dev,streaming]`).
-  - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes the selected jobs/targets as outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
-  - parallel `unit-contract`; behavior jobs split for concurrency: `behavior-seam`, `behavior-shell`, `behavior-streaming-ingest`, `behavior-streaming-rt`, `behavior-dbt-shipping-{silver,gold}`, `behavior-dbt-finance-{silver,gold}`, `behavior-dbt-merge`, `behavior-pipeline-e2e-{shipping,finance,streaming}`
+  - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes selected `jobs`/`targets`/`matrix` outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
+  - `behavior-tests`: dynamic matrix generated from the selector output; one runner per selected non-service behavior suite or test file (`behavior-seam`, `behavior-shell`, streaming, per-file dbt, per-domain pipeline E2E, and auto-discovered new test files). New `test_*.py` files under `tests/behavior/dbt/` or `tests/pipeline/` automatically become matrix entries without editing the workflow.
+  - `unit-contract`: explicit unit/contract job
   - `behavior-service-serving`: Compose `unitycatalog` + `trino`, seed `make run-shipping`/`make run-finance`, then run selected service tests
   - `behavior-service-streaming`: Compose `kafka` + `apicurio`, then run selected Kafka/Apicurio service tests
 - PR concurrency: workflow group `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels any superseded in-progress run for the same PR/branch when a new commit is pushed.

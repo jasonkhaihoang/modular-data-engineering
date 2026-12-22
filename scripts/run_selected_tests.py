@@ -20,11 +20,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     job = args[0]
     map_data = json.loads(MAP_PATH.read_text())
-    if job not in map_data["jobs"]:
-        print(f"unknown job: {job}", file=sys.stderr)
-        return 2
-    targets = json.loads(os.environ.get("TEST_TARGETS", "{}"))
-    tests = targets.get(job, [])
+    job_def = map_data["jobs"].get(job, {})
+    raw_targets = json.loads(os.environ.get("TEST_TARGETS", "{}"))
+    tests = raw_targets.get(job, []) if isinstance(raw_targets, dict) else raw_targets
     if not tests:
         print(f"No tests selected for {job}")
         return 0
@@ -33,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         "-m",
         "pytest",
         *tests,
-        *map_data["jobs"][job].get("extra_args", []),
+        *job_def.get("extra_args", []),
         "-q",
     ]
     print("Running:", " ".join(command), flush=True)

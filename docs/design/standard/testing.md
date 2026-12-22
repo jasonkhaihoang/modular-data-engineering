@@ -38,12 +38,20 @@ subdirectories.
 
 [`test-map.json`](../../../test-map.json) maps changed paths to CI jobs and
 pytest targets. `scripts/select_tests.py` resolves changed files (explicit
-`--files` or git `--base`/`--head`) into selected jobs/targets; `--all` selects
-everything and `--github-output` emits compact `jobs`/`targets` for CI.
+`--files` or git `--base`/`--head`) into selected jobs/targets and a CI matrix;
+`--all` selects everything and `--github-output` emits compact
+`jobs`/`targets`/`matrix`/`has_matrix` for CI.
 `scripts/run_selected_tests.py <job>` runs one job's selected targets from the
 `TEST_TARGETS` JSON. Rules are first-match per file: trivial docs such as
 `docs/plans/**`, `docs/roadmap/**` and `docs/adr/**` select no tests; unmatched
-paths fall back to all jobs. Keep the map granular as new paths and tests land.
+paths fall back to all jobs. Non-service behavior jobs run through the
+`behavior-tests` matrix (one runner per matrix entry). New
+`test_*.py` files under `tests/behavior/dbt/` or `tests/pipeline/` automatically
+become a dynamic matrix entry; other new test files are picked up by their
+suite's test-file rule; service-backed files still map explicitly to their
+Compose job. For a source-only change to include a brand-new test
+file, point the relevant map rule at it (or at its directory). Keep
+the map granular as new paths and tests land.
 
 ## Altitudes
 
