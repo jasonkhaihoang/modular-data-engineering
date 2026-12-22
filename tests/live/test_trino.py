@@ -41,7 +41,7 @@ def registered():
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
     if not all((paths.lake_path("shipping", "gold", name) / "_delta_log").exists() for name in GOLD):
-        pytest.skip("gold tables missing — run `make run` first")
+        pytest.skip("gold tables missing — run `make run-shipping` first")
     trino.register_gold_tables(
         "shipping", GOLD, env="dev", url=TRINO_URL, catalog_url=CATALOG_URL
     )
@@ -148,7 +148,7 @@ def test_uniform_conversion_freshness():
     """TC-66, AC-26: standard gold UniForm freshness is measured from metadata; RT has no lag."""
     gold = paths.lake_path("shipping", "gold", "port_performance")
     if not (gold / "_delta_log").exists() or not (gold / "metadata").exists():
-        pytest.skip("shipping gold UniForm table missing — run `make run` first")
+        pytest.skip("shipping gold UniForm table missing — run `make run-shipping` first")
     report = uc.uniform_freshness(gold)
     assert set(report) == {"delta_version", "iceberg_delta_version", "lag"}
     assert report["delta_version"] >= report["iceberg_delta_version"]

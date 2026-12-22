@@ -104,7 +104,7 @@ erDiagram
 
 ## 8. Acceptance
 
-- **AC-5 Gold non-empty:** all 3 gold tables are non-empty after `make run`.
+- **AC-5 Gold non-empty:** all 3 gold tables are non-empty after `make run-shipping`.
 - **AC-6 Gold sane:** spot-checks hold — e.g. dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0.
 
 ## Test cases

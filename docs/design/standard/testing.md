@@ -6,6 +6,8 @@ contracts, configuration, and table/control/checkpoint semantics. Do not test
 dbt Core CLI parsing/output, dbt-spark adapter internals, or Spark/Delta/UC/
 Trino/Kafka internals beyond what an ADR or `TC-N` requires; live checks of our
 configuration and observable outcomes are allowed as opt-in `live` tests.
+Canonical terminology for fake-world tests, shell behavior tests, pipeline e2e
+behavior tests and fake-world services is in [`CONTEXT.md`](../../../CONTEXT.md).
 
 ## Layout
 

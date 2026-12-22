@@ -17,7 +17,7 @@ Expose every domain's gold tables through one governed catalog and read-only SQL
 
 ## 3. Acceptance
 
-- **AC-12 UC catalog:** every domain's pipeline (`make run`, `make run-finance`) registers all bronze/silver/gold tables in Unity Catalog under catalog `<domain>_dev` and schemas `bronze|silver|gold`; standard gold tables are Delta with UniForm metadata and `*_rt` gold tables are native Iceberg. Spark reads tables back by three-part name.
+- **AC-12 UC catalog:** every domain's pipeline (`make run-shipping`, `make run-finance`) registers all bronze/silver/gold tables in Unity Catalog under catalog `<domain>_dev` and schemas `bronze|silver|gold`; standard gold tables are Delta with UniForm metadata and `*_rt` gold tables are native Iceberg. Spark reads tables back by three-part name.
 - **AC-13 Trino query path:** `SELECT count(*) FROM shipping_dev.gold.port_performance` (and finance products under `finance_dev.gold.*`, plus `*_rt` gold products) via Trino matches the pipeline gold row count; spot-checks return sane bounds (shipping: dwell ≥ 0, on-time % ∈ [0, 100], TEU > 0; finance: amounts ≥ 0, utilization %/discrepancy rate % ∈ [0, 100]).
 - **AC-26 Trino governance via UC:** Trino queries gold only through UC's Iceberg REST catalog; on the MinIO target it uses vended credentials (no standing MinIO keys in Trino config); read-only enforced; UC authorization denies unauthorized/absent tokens; standard gold read as UniForm (with freshness check on `converted_delta_version`) and `*_rt` gold read as native Iceberg. Local dev reads the mounted local filesystem with `fs.local.enabled=true` (no credential vending locally — ADR 0008).
 

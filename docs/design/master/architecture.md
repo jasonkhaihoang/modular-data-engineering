@@ -264,7 +264,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   AC-19, AC-25.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
   Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
-  DAG runs (`make run`, `make run-finance`). Defends AC-4, AC-10, AC-11.
+  DAG runs (`make run-shipping`, `make run-finance`). Defends AC-4, AC-10, AC-11.
 - **Live (opt-in, `live` marker, default excluded):** `tests/live/test_uc.py`
   covers UC registration + three-part Spark reads; `tests/live/test_trino.py`
   covers Trino-via-UC-Iceberg-REST count parity, bounds and freshness;

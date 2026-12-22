@@ -94,7 +94,7 @@ tests/
                         reads/bounds/freshness/read-only, UniForm V3 gate writing data/lake/_gate,
                         Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth);
                         default pytest excludes them via -m "not live".
-data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run / make run-finance only
+data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 data/reference/         vendored CPPI csv
 docs/functional/
   domains/              shipping.md, finance.md (domain FR/AC/TC)
@@ -127,9 +127,9 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
 - `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
 - `.venv/bin/python -m pytest tests/live -m live -q` (`make test-live`) — opt-in live checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra/Docker)
-- `make run` — shipping real run (`python -m shipping.pipeline --scale tiny`); bronze ingest → dbt silver → dbt gold → verify; registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip) and publishes gold UniForm metadata for Trino
+- `make run-shipping` — shipping real run (`python -m shipping.pipeline --scale tiny`); bronze ingest → dbt silver → dbt gold → verify; registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip) and publishes gold UniForm metadata for Trino
 - `make run-finance` — finance real run (`python -m finance.pipeline --scale tiny`); same stages and serving path under `finance_dev` / `data/lake/finance/`
-- `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run`/`run-finance`/dbt auto-starts one locally if absent)
+- `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run-shipping`/`run-finance`/dbt auto-starts one locally if absent)
 - `make dbt-build` / `make dbt-silver` / `make dbt-gold` / `make dbt-test` — run dbt (`build`/`run`/`test`) against the Thrift Server for `data/lake` (`DOMAIN=finance` selects the finance project; `lake-root` override: `LAKE_ROOT=...`)
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
@@ -144,7 +144,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 ## Query with Trino / DBeaver
 
 - Trino HTTP: `http://localhost:8081` (catalogs `shipping_dev` and `finance_dev`, schema `gold`, read-only UC Iceberg REST catalogs).
-- `docker compose up -d unitycatalog trino`, `make run` / `make run-finance`, then:
+- `docker compose up -d unitycatalog trino`, `make run-shipping` / `make run-finance`, then:
   `SELECT count(*) FROM shipping_dev.gold.port_performance;`
   `SELECT count(*) FROM finance_dev.gold.lc_exposure;`
   (Trino reads directly from UC's Iceberg REST catalog; no `register_table` step exists.)

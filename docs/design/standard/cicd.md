@@ -18,7 +18,7 @@ CI/CD is delivery process, not a functional capability: it has no spec under
 - `pytest tests/live -m live` is the opt-in live gate for UC/Trino/UniForm
   gate/Kafka/Apicurio/Entra/Docker checks; tests skip cleanly when Compose or
   Docker services are down. `make test-live` runs the same command.
-- `make run` / `make run-finance` is the real smoke gate (needs Unity Catalog
+- `make run-shipping` / `make run-finance` is the real smoke gate (needs Unity Catalog
   for UC registration; set `UNITY_CATALOG_URL=` to skip).
 - Local macOS parity: `Dockerfile.test` + `make test-container` runs the default
   non-live suite in a plain Linux container on Docker Desktop (no Docker daemon
@@ -29,7 +29,7 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
   (streaming job uses `.[dev,streaming]`).
   - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `pipeline`
-  - `live-serving`: Compose `unitycatalog` + `trino`, seed `make run`/`make run-finance`, then host `pytest tests/live/test_{uc,trino,uniform_gate,serving_auth}.py -m live`
+  - `live-serving`: Compose `unitycatalog` + `trino`, seed `make run-shipping`/`make run-finance`, then host `pytest tests/live/test_{uc,trino,uniform_gate,serving_auth}.py -m live`
   - `live-streaming`: Compose `kafka` + `apicurio`, then host `pytest tests/live/test_{kafka_cdc,avro_registry}.py -m live`
 
 ## Non-goals

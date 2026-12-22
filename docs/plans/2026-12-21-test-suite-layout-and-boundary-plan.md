@@ -78,4 +78,4 @@ Add focused tests for Python pure functions (validators, generators, contract ga
 - `pytest tests/pipeline -q` — composed e2e passes against temp Delta; assert zero production `data/lake` changes for both domains.
 - `pytest tests/live -m live -q` — opt-in live checks pass with Compose/Docker services up; default `pytest` excludes them.
 - Full default `pytest -q` — no live skips mixed into unit counts; traceability passes after test citations move.
-- `make run` / `make run-finance` smoke still green; re-measure AC-9 after moving Delta-heavy tests out of `tests/unit`.
+- `make run-shipping` / `make run-finance` smoke still green; re-measure AC-9 after moving Delta-heavy tests out of `tests/unit`.

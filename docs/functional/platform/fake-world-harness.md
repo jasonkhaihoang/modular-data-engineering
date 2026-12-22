@@ -15,7 +15,7 @@ versions.
 
 - Transform logic (pure logic unit tests own Python helpers; behavior tests own
   real temp Delta wiring).
-- The production lake path (`make run` / `make run-finance` smoke covers that).
+- The production lake path (`make run-shipping` / `make run-finance` smoke covers that).
 
 ## 3. How it fits
 
@@ -31,7 +31,7 @@ flowchart TB
         E2E[run_fake with explicit lake_root<br/>bronze → silver → gold] --> R2[wiring + invariants + determinism ✓]
     end
     subgraph REAL[real lake — DeltaStore, opt-in smoke]
-        P[pipeline.py<br/>make run] --> RD[(bronze/silver/gold delta)]
+        P[pipeline.py<br/>make run-shipping] --> RD[(bronze/silver/gold delta)]
     end
     UNIT -. logic .-> BEHAVIOR
     BEHAVIOR -. same code path .-> FAKE

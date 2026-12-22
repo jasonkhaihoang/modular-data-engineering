@@ -139,7 +139,7 @@ jobs:
           exit 1
       - name: Seed shipping and finance gold
         run: |
-          make run
+          make run-shipping
           make run-finance
       - name: Run serving live tests
         run: >-

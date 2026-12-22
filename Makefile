@@ -1,4 +1,4 @@
-.PHONY: run run-finance test test-container test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run-shipping run-finance test test-container test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -30,7 +30,7 @@ install-hooks:
 test-live:
 	$(PY) -m pytest tests/live -m live -q
 
-run:
+run-shipping:
 	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny
 
 run-finance:
