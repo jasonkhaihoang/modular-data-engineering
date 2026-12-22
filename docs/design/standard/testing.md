@@ -173,9 +173,12 @@ Rules:
 - Suite budget: unit + contract suite < 5 min on a laptop (AC-9); moving
   Delta-heavy tests into behavior/pipeline keeps the fast suite fast.
   Behavior/pipeline suites may take longer locally and run in parallel GitHub
-  Actions jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`,
-  `behavior-pipeline-e2e`) directly on Linux workers. CI selects only the jobs
-  and test targets matched by `test-map.json` for the changed files.
+  Actions jobs (`unit-contract`, `behavior-seam`, `behavior-shell`,
+  `behavior-streaming-ingest`, `behavior-streaming-rt`, per-file
+  `behavior-dbt-*`, and per-domain `behavior-pipeline-e2e-*`) directly on
+  Linux workers. CI selects only the jobs and test targets matched by
+  `test-map.json` for the changed files. Behavior jobs are split so independent
+  seam/shell/streaming/dbt/pipeline suites run in parallel.
 - Local Linux parity: `Dockerfile.test` + `make test-container` runs the
   non-service suite in a plain Linux container on Docker Desktop (Python 3.11 +
   Java 17 + repo deps; no Docker daemon/socket/DinD). Service-backed tests run

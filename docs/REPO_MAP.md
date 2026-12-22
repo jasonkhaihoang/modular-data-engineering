@@ -144,7 +144,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
 - `.venv/bin/python scripts/select_tests.py --files <path>...` — inspect which jobs/tests a change selects (use `--all` for everything, `--base/--head` for a git diff)
-- `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `behavior-pipeline-e2e`, `behavior-service-serving`, `behavior-service-streaming`); service jobs run with UC/Trino and Kafka/Apicurio containers
+- `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs (`unit-contract`, split `behavior-*` jobs for seam/shell/streaming/dbt/pipeline, and `behavior-service-*`); behavior suites run in parallel; service jobs run with UC/Trino and Kafka/Apicurio containers; `cancel-in-progress` cancels superseded PR runs
 
 ## Query with Trino / DBeaver
 

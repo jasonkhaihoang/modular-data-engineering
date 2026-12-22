@@ -3,23 +3,87 @@
   "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Use `scripts/select_tests.py` to resolve paths; run selected tests with `scripts/run_selected_tests.py <job>`.",
   "jobs": {
     "unit-contract": {
-      "tests": ["tests/unit", "tests/contract"],
+      "tests": [
+        "tests/unit",
+        "tests/contract"
+      ],
       "extra_args": []
     },
-    "behavior-shell-streaming": {
+    "behavior-seam": {
       "tests": [
-        "tests/behavior/seam",
-        "tests/behavior/shell",
+        "tests/behavior/seam"
+      ],
+      "extra_args": []
+    },
+    "behavior-shell": {
+      "tests": [
+        "tests/behavior/shell/test_bronze.py",
+        "tests/behavior/shell/test_generate.py",
+        "tests/behavior/shell/test_finance_generate.py",
+        "tests/behavior/shell/test_watermark_ingest.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-streaming-ingest": {
+      "tests": [
+        "tests/behavior/shell/test_streaming_ingest.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-streaming-rt": {
+      "tests": [
         "tests/behavior/streaming"
       ],
       "extra_args": []
     },
-    "behavior-dbt": {
-      "tests": ["tests/behavior/dbt"],
+    "behavior-dbt-shipping-silver": {
+      "tests": [
+        "tests/behavior/dbt/test_shipping_silver.py"
+      ],
       "extra_args": []
     },
-    "behavior-pipeline-e2e": {
-      "tests": ["tests/pipeline"],
+    "behavior-dbt-shipping-gold": {
+      "tests": [
+        "tests/behavior/dbt/test_shipping_gold.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-dbt-finance-silver": {
+      "tests": [
+        "tests/behavior/dbt/test_finance_silver.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-dbt-finance-gold": {
+      "tests": [
+        "tests/behavior/dbt/test_finance_gold.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-dbt-merge": {
+      "tests": [
+        "tests/behavior/dbt/test_delta_cdf_merge.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-pipeline-e2e-shipping": {
+      "tests": [
+        "tests/pipeline/test_shipping_pipeline.py",
+        "tests/behavior/shell/test_verify.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-pipeline-e2e-finance": {
+      "tests": [
+        "tests/pipeline/test_finance_pipeline.py",
+        "tests/behavior/shell/test_finance_verify.py"
+      ],
+      "extra_args": []
+    },
+    "behavior-pipeline-e2e-streaming": {
+      "tests": [
+        "tests/pipeline/test_streaming_pipeline.py"
+      ],
       "extra_args": []
     },
     "behavior-service-serving": {
@@ -29,14 +93,20 @@
         "tests/behavior/service/test_uniform_gate.py",
         "tests/behavior/service/test_serving_auth.py"
       ],
-      "extra_args": ["-m", "service"]
+      "extra_args": [
+        "-m",
+        "service"
+      ]
     },
     "behavior-service-streaming": {
       "tests": [
         "tests/behavior/service/test_kafka_cdc.py",
         "tests/behavior/service/test_avro_registry.py"
       ],
-      "extra_args": ["-m", "service"]
+      "extra_args": [
+        "-m",
+        "service"
+      ]
     }
   },
   "rules": [
@@ -86,7 +156,9 @@
         "tests/unit/test_test_map.py"
       ],
       "targets": {
-        "unit-contract": ["tests/unit/test_test_map.py"]
+        "unit-contract": [
+          "tests/unit/test_test_map.py"
+        ]
       }
     },
     {
@@ -103,68 +175,262 @@
     },
     {
       "id": "root-test-support",
-      "match": ["tests/__init__.py", "tests/conftest.py"],
+      "match": [
+        "tests/__init__.py",
+        "tests/conftest.py"
+      ],
       "targets": "all"
     },
     {
-      "id": "behavior-test-support",
-      "match": ["tests/behavior/__init__.py"],
-      "targets": {
-        "behavior-shell-streaming": "default",
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default",
-        "behavior-service-serving": "default",
-        "behavior-service-streaming": "default"
-      }
-    },
-    {
       "id": "unit-tests",
-      "match": ["tests/unit/test_*.py", "tests/contract/test_*.py"],
+      "match": [
+        "tests/unit/test_*.py",
+        "tests/contract/test_*.py"
+      ],
       "targets": {
-        "unit-contract": ["$file"]
+        "unit-contract": [
+          "$file"
+        ]
       }
     },
     {
       "id": "unit-contract-support",
-      "match": ["tests/unit/**", "tests/contract/**"],
+      "match": [
+        "tests/unit/**",
+        "tests/contract/**"
+      ],
       "targets": {
         "unit-contract": "default"
       }
     },
     {
-      "id": "behavior-shell-streaming-tests",
+      "id": "behavior-test-support",
       "match": [
-        "tests/behavior/seam/test_*.py",
-        "tests/behavior/shell/test_*.py",
+        "tests/behavior/__init__.py"
+      ],
+      "targets": {
+        "behavior-seam": "default",
+        "behavior-shell": "default",
+        "behavior-streaming-ingest": "default",
+        "behavior-streaming-rt": "default",
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default",
+        "behavior-service-serving": "default",
+        "behavior-service-streaming": "default"
+      }
+    },
+    {
+      "id": "behavior-seam-tests",
+      "match": [
+        "tests/behavior/seam/test_*.py"
+      ],
+      "targets": {
+        "behavior-seam": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-seam-support",
+      "match": [
+        "tests/behavior/seam/**"
+      ],
+      "targets": {
+        "behavior-seam": "default"
+      }
+    },
+    {
+      "id": "behavior-shell-verify-tests",
+      "match": [
+        "tests/behavior/shell/test_verify.py"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-shipping": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-shell-finance-verify-tests",
+      "match": [
+        "tests/behavior/shell/test_finance_verify.py"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-finance": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-streaming-ingest-tests",
+      "match": [
+        "tests/behavior/shell/test_streaming_ingest.py"
+      ],
+      "targets": {
+        "behavior-streaming-ingest": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-shell-tests",
+      "match": [
+        "tests/behavior/shell/test_*.py"
+      ],
+      "targets": {
+        "behavior-shell": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-shell-support",
+      "match": [
+        "tests/behavior/shell/**"
+      ],
+      "targets": {
+        "behavior-shell": "default",
+        "behavior-streaming-ingest": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default"
+      }
+    },
+    {
+      "id": "behavior-streaming-rt-tests",
+      "match": [
         "tests/behavior/streaming/test_*.py"
       ],
       "targets": {
-        "behavior-shell-streaming": ["$file"]
+        "behavior-streaming-rt": [
+          "$file"
+        ]
       }
     },
     {
-      "id": "behavior-shell-streaming-support",
+      "id": "behavior-streaming-rt-support",
       "match": [
-        "tests/behavior/seam/**",
-        "tests/behavior/shell/**",
         "tests/behavior/streaming/**"
       ],
       "targets": {
-        "behavior-shell-streaming": "default"
+        "behavior-streaming-rt": "default"
       }
     },
     {
-      "id": "behavior-dbt-tests",
-      "match": ["tests/behavior/dbt/test_*.py"],
+      "id": "behavior-dbt-shipping-silver-tests",
+      "match": [
+        "tests/behavior/dbt/test_shipping_silver.py"
+      ],
       "targets": {
-        "behavior-dbt": ["$file"]
+        "behavior-dbt-shipping-silver": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-dbt-shipping-gold-tests",
+      "match": [
+        "tests/behavior/dbt/test_shipping_gold.py"
+      ],
+      "targets": {
+        "behavior-dbt-shipping-gold": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-dbt-finance-silver-tests",
+      "match": [
+        "tests/behavior/dbt/test_finance_silver.py"
+      ],
+      "targets": {
+        "behavior-dbt-finance-silver": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-dbt-finance-gold-tests",
+      "match": [
+        "tests/behavior/dbt/test_finance_gold.py"
+      ],
+      "targets": {
+        "behavior-dbt-finance-gold": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-dbt-merge-tests",
+      "match": [
+        "tests/behavior/dbt/test_delta_cdf_merge.py"
+      ],
+      "targets": {
+        "behavior-dbt-merge": [
+          "$file"
+        ]
       }
     },
     {
       "id": "behavior-dbt-support",
-      "match": ["tests/behavior/dbt/**"],
+      "match": [
+        "tests/behavior/dbt/**"
+      ],
       "targets": {
-        "behavior-dbt": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default"
+      }
+    },
+    {
+      "id": "behavior-pipeline-shipping-tests",
+      "match": [
+        "tests/pipeline/test_shipping_pipeline.py"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-shipping": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-pipeline-finance-tests",
+      "match": [
+        "tests/pipeline/test_finance_pipeline.py"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-finance": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-pipeline-streaming-tests",
+      "match": [
+        "tests/pipeline/test_streaming_pipeline.py"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-streaming": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-pipeline-support",
+      "match": [
+        "tests/pipeline/**"
+      ],
+      "targets": {
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
@@ -176,7 +442,9 @@
         "tests/behavior/service/test_serving_auth.py"
       ],
       "targets": {
-        "behavior-service-serving": ["$file"]
+        "behavior-service-serving": [
+          "$file"
+        ]
       }
     },
     {
@@ -186,188 +454,210 @@
         "tests/behavior/service/test_avro_registry.py"
       ],
       "targets": {
-        "behavior-service-streaming": ["$file"]
+        "behavior-service-streaming": [
+          "$file"
+        ]
       }
     },
     {
       "id": "behavior-service-support",
-      "match": ["tests/behavior/service/**"],
+      "match": [
+        "tests/behavior/service/**"
+      ],
       "targets": {
         "behavior-service-serving": "default",
         "behavior-service-streaming": "default"
       }
     },
     {
-      "id": "behavior-pipeline-tests",
-      "match": ["tests/pipeline/test_*.py"],
-      "targets": {
-        "behavior-pipeline-e2e": ["$file"]
-      }
-    },
-    {
-      "id": "behavior-pipeline-support",
-      "match": ["tests/pipeline/**"],
-      "targets": {
-        "behavior-pipeline-e2e": "default"
-      }
-    },
-    {
       "id": "shipping-generate",
-      "match": ["src/shipping/generate/**"],
+      "match": [
+        "src/shipping/generate/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_generate.py",
           "tests/unit/test_domain_isolation.py"
         ],
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_generate.py",
-          "tests/behavior/shell/test_verify.py"
+        "behavior-shell": [
+          "tests/behavior/shell/test_generate.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "finance-generate",
-      "match": ["src/finance/generate/**"],
+      "match": [
+        "src/finance/generate/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_finance_generate.py",
           "tests/unit/test_domain_isolation.py"
         ],
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_finance_generate.py",
-          "tests/behavior/shell/test_finance_verify.py"
+        "behavior-shell": [
+          "tests/behavior/shell/test_finance_generate.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
       "id": "shipping-contracts",
-      "match": ["src/shipping/contracts/**"],
+      "match": [
+        "src/shipping/contracts/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/contract/test_contracts.py",
           "tests/contract/test_avro_contracts.py"
         ],
-        "behavior-shell-streaming": ["tests/behavior/shell/test_bronze.py"],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-shell": [
+          "tests/behavior/shell/test_bronze.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "finance-contracts",
-      "match": ["src/finance/contracts/**"],
+      "match": [
+        "src/finance/contracts/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/contract/test_finance_contracts.py",
           "tests/contract/test_avro_contracts.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
       "id": "shipping-bronze",
-      "match": ["src/shipping/bronze/**"],
+      "match": [
+        "src/shipping/bronze/**"
+      ],
       "targets": {
-        "behavior-shell-streaming": ["tests/behavior/shell/test_bronze.py"],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-shell": [
+          "tests/behavior/shell/test_bronze.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "finance-bronze",
-      "match": ["src/finance/bronze/**"],
+      "match": [
+        "src/finance/bronze/**"
+      ],
       "targets": {
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
       "id": "shipping-pipeline",
-      "match": ["src/shipping/pipeline.py", "src/shipping/__main__.py"],
+      "match": [
+        "src/shipping/pipeline.py",
+        "src/shipping/__main__.py"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_dag.py",
           "tests/unit/test_domain_isolation.py"
         ],
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_generate.py",
-          "tests/behavior/shell/test_verify.py"
+        "behavior-shell": [
+          "tests/behavior/shell/test_generate.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "finance-pipeline",
-      "match": ["src/finance/pipeline.py", "src/finance/__main__.py"],
+      "match": [
+        "src/finance/pipeline.py",
+        "src/finance/__main__.py"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_dag.py",
           "tests/unit/test_domain_isolation.py"
         ],
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_finance_generate.py",
-          "tests/behavior/shell/test_finance_verify.py"
+        "behavior-shell": [
+          "tests/behavior/shell/test_finance_generate.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
       "id": "shipping-streaming",
-      "match": ["src/shipping/streaming/**"],
+      "match": [
+        "src/shipping/streaming/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_rt_sql.py",
           "tests/unit/test_streaming_rt.py"
         ],
-        "behavior-shell-streaming": [
+        "behavior-streaming-rt": [
           "tests/behavior/streaming/test_streaming_rt.py",
           "tests/behavior/streaming/test_streaming_rt_job.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"]
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "finance-streaming",
-      "match": ["src/finance/streaming/**"],
+      "match": [
+        "src/finance/streaming/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_rt_sql.py",
           "tests/unit/test_streaming_rt.py"
         ],
-        "behavior-shell-streaming": [
+        "behavior-streaming-rt": [
           "tests/behavior/streaming/test_streaming_rt.py",
           "tests/behavior/streaming/test_streaming_rt_job.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"]
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-streaming",
-      "match": ["src/data_platform/streaming/**"],
+      "match": [
+        "src/data_platform/streaming/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_streaming_rt.py",
           "tests/unit/test_rt_sql.py",
           "tests/unit/test_kafka_cdc.py"
         ],
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_streaming_ingest.py",
+        "behavior-streaming-ingest": [
+          "tests/behavior/shell/test_streaming_ingest.py"
+        ],
+        "behavior-streaming-rt": [
           "tests/behavior/streaming/test_streaming_rt.py",
           "tests/behavior/streaming/test_streaming_rt_job.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"],
-        "behavior-service-streaming": ["tests/behavior/service/test_kafka_cdc.py"]
+        "behavior-pipeline-e2e-streaming": "default",
+        "behavior-service-streaming": [
+          "tests/behavior/service/test_kafka_cdc.py"
+        ]
       }
     },
     {
       "id": "platform-cdc",
-      "match": ["src/data_platform/cdc/**"],
+      "match": [
+        "src/data_platform/cdc/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_cdc_schema.py",
           "tests/unit/test_kafka_cdc.py",
           "tests/contract/test_avro_contracts.py"
         ],
-        "behavior-shell-streaming": ["tests/behavior/shell/test_streaming_ingest.py"],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"],
+        "behavior-streaming-ingest": [
+          "tests/behavior/shell/test_streaming_ingest.py"
+        ],
+        "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-streaming": [
           "tests/behavior/service/test_kafka_cdc.py",
           "tests/behavior/service/test_avro_registry.py"
@@ -376,9 +666,13 @@
     },
     {
       "id": "platform-io-trino",
-      "match": ["src/data_platform/io/trino.py"],
+      "match": [
+        "src/data_platform/io/trino.py"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_trino.py"],
+        "unit-contract": [
+          "tests/unit/test_trino.py"
+        ],
         "behavior-service-serving": [
           "tests/behavior/service/test_trino.py",
           "tests/behavior/service/test_uniform_gate.py",
@@ -388,9 +682,13 @@
     },
     {
       "id": "platform-io-uc",
-      "match": ["src/data_platform/io/uc.py"],
+      "match": [
+        "src/data_platform/io/uc.py"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_uc.py"],
+        "unit-contract": [
+          "tests/unit/test_uc.py"
+        ],
         "behavior-service-serving": [
           "tests/behavior/service/test_uc.py",
           "tests/behavior/service/test_trino.py",
@@ -401,22 +699,36 @@
     },
     {
       "id": "platform-io-paths",
-      "match": ["src/data_platform/io/paths.py"],
+      "match": [
+        "src/data_platform/io/paths.py"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_paths.py"],
-        "behavior-shell-streaming": [
-          "tests/behavior/seam/test_store.py",
-          "tests/behavior/seam/test_io.py"
+        "unit-contract": [
+          "tests/unit/test_paths.py"
         ],
-        "behavior-pipeline-e2e": "default"
+        "behavior-seam": "default",
+        "behavior-shell": [
+          "tests/behavior/shell/test_bronze.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-io-thriftserver",
-      "match": ["src/data_platform/io/thriftserver.py"],
+      "match": [
+        "src/data_platform/io/thriftserver.py"
+      ],
       "targets": {
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
@@ -427,77 +739,110 @@
         "src/data_platform/io/writers.py"
       ],
       "targets": {
-        "behavior-shell-streaming": [
-          "tests/behavior/seam/test_store.py",
-          "tests/behavior/seam/test_io.py"
-        ],
-        "behavior-pipeline-e2e": "default"
+        "behavior-seam": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-io-spark",
-      "match": ["src/data_platform/io/spark.py"],
+      "match": [
+        "src/data_platform/io/spark.py"
+      ],
       "targets": "all"
     },
     {
       "id": "platform-io",
-      "match": ["src/data_platform/io/**"],
+      "match": [
+        "src/data_platform/io/**"
+      ],
       "targets": {
-        "behavior-shell-streaming": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-seam": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-auth",
-      "match": ["src/data_platform/auth.py"],
+      "match": [
+        "src/data_platform/auth.py"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_auth.py",
           "tests/unit/test_serving_auth.py"
         ],
-        "behavior-service-serving": ["tests/behavior/service/test_serving_auth.py"]
+        "behavior-service-serving": [
+          "tests/behavior/service/test_serving_auth.py"
+        ]
       }
     },
     {
       "id": "platform-batch",
-      "match": ["src/data_platform/batch.py"],
+      "match": [
+        "src/data_platform/batch.py"
+      ],
       "targets": {
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-watermark",
-      "match": ["src/data_platform/watermark.py"],
+      "match": [
+        "src/data_platform/watermark.py"
+      ],
       "targets": {
-        "behavior-shell-streaming": ["tests/behavior/shell/test_watermark_ingest.py"],
-        "behavior-pipeline-e2e": "default"
+        "behavior-shell": [
+          "tests/behavior/shell/test_watermark_ingest.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "platform-quarantine",
-      "match": ["src/data_platform/quarantine.py"],
+      "match": [
+        "src/data_platform/quarantine.py"
+      ],
       "targets": {
-        "behavior-shell-streaming": [
-          "tests/behavior/shell/test_bronze.py",
-          "tests/behavior/shell/test_streaming_ingest.py",
-          "tests/behavior/shell/test_verify.py"
+        "behavior-shell": [
+          "tests/behavior/shell/test_bronze.py"
         ],
-        "behavior-pipeline-e2e": "default"
+        "behavior-streaming-ingest": [
+          "tests/behavior/shell/test_streaming_ingest.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "platform-core",
-      "match": ["src/data_platform/__init__.py"],
+      "match": [
+        "src/data_platform/__init__.py"
+      ],
       "targets": {
         "unit-contract": "default"
       }
     },
     {
       "id": "domain-cdc",
-      "match": ["src/shipping/cdc.py", "src/finance/cdc.py"],
+      "match": [
+        "src/shipping/cdc.py",
+        "src/finance/cdc.py"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_kafka_cdc.py", "tests/unit/test_cdc_schema.py"],
+        "unit-contract": [
+          "tests/unit/test_kafka_cdc.py",
+          "tests/unit/test_cdc_schema.py"
+        ],
         "behavior-service-streaming": [
           "tests/behavior/service/test_kafka_cdc.py",
           "tests/behavior/service/test_avro_registry.py"
@@ -506,24 +851,41 @@
     },
     {
       "id": "domain-packages",
-      "match": ["src/shipping/__init__.py", "src/finance/__init__.py"],
+      "match": [
+        "src/shipping/__init__.py",
+        "src/finance/__init__.py"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_domain_isolation.py"]
+        "unit-contract": [
+          "tests/unit/test_domain_isolation.py"
+        ]
       }
     },
     {
       "id": "dags",
-      "match": ["dags/**"],
+      "match": [
+        "dags/**"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_dag.py"]
+        "unit-contract": [
+          "tests/unit/test_dag.py"
+        ]
       }
     },
     {
       "id": "dbt-shared",
-      "match": ["dbt/shared/**"],
+      "match": [
+        "dbt/shared/**"
+      ],
       "targets": {
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
@@ -533,11 +895,10 @@
         "dbt/shipping/tests/**"
       ],
       "targets": {
-        "behavior-dbt": [
-          "tests/behavior/dbt/test_shipping_gold.py",
-          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        "behavior-dbt-shipping-gold": [
+          "tests/behavior/dbt/test_shipping_gold.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
@@ -549,11 +910,10 @@
         "dbt/shipping/profiles.yml"
       ],
       "targets": {
-        "behavior-dbt": [
-          "tests/behavior/dbt/test_shipping_silver.py",
-          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        "behavior-dbt-shipping-silver": [
+          "tests/behavior/dbt/test_shipping_silver.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
@@ -563,11 +923,10 @@
         "dbt/finance/tests/**"
       ],
       "targets": {
-        "behavior-dbt": [
-          "tests/behavior/dbt/test_finance_gold.py",
-          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        "behavior-dbt-finance-gold": [
+          "tests/behavior/dbt/test_finance_gold.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
@@ -579,24 +938,33 @@
         "dbt/finance/profiles.yml"
       ],
       "targets": {
-        "behavior-dbt": [
-          "tests/behavior/dbt/test_finance_silver.py",
-          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        "behavior-dbt-finance-silver": [
+          "tests/behavior/dbt/test_finance_silver.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+        "behavior-pipeline-e2e-finance": "default"
       }
     },
     {
       "id": "dbt-other",
-      "match": ["dbt/**"],
+      "match": [
+        "dbt/**"
+      ],
       "targets": {
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "trino-catalog",
-      "match": ["trino/**"],
+      "match": [
+        "trino/**"
+      ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_trino.py",
@@ -612,9 +980,14 @@
     },
     {
       "id": "cdc-config",
-      "match": ["cdc/**"],
+      "match": [
+        "cdc/**"
+      ],
       "targets": {
-        "unit-contract": ["tests/unit/test_kafka_cdc.py", "tests/unit/test_cdc_schema.py"],
+        "unit-contract": [
+          "tests/unit/test_kafka_cdc.py",
+          "tests/unit/test_cdc_schema.py"
+        ],
         "behavior-service-streaming": [
           "tests/behavior/service/test_kafka_cdc.py",
           "tests/behavior/service/test_avro_registry.py"
@@ -623,26 +996,39 @@
     },
     {
       "id": "thriftserver-config",
-      "match": ["conf/spark-thriftserver.conf", "scripts/start_thriftserver.sh"],
+      "match": [
+        "conf/spark-thriftserver.conf",
+        "scripts/start_thriftserver.sh"
+      ],
       "targets": {
-        "behavior-dbt": "default",
-        "behavior-pipeline-e2e": "default"
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
       "id": "reference-data",
-      "match": ["data/reference/**"],
+      "match": [
+        "data/reference/**"
+      ],
       "targets": {
-        "behavior-shell-streaming": [
+        "behavior-shell": [
           "tests/behavior/shell/test_generate.py",
           "tests/behavior/shell/test_bronze.py"
         ],
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": "default"
       }
     },
     {
       "id": "contracts-root",
-      "match": ["contracts/**"],
+      "match": [
+        "contracts/**"
+      ],
       "targets": {
         "unit-contract": "default"
       }

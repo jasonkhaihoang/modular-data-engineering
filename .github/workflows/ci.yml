@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -73,9 +73,9 @@ jobs:
         run: python scripts/run_selected_tests.py unit-contract
       - run: git diff --check
 
-  behavior-shell-streaming:
+  behavior-seam:
     needs: select-tests
-    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-shell-streaming')
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-seam')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,11 +97,11 @@ jobs:
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
-        run: python scripts/run_selected_tests.py behavior-shell-streaming
+        run: python scripts/run_selected_tests.py behavior-seam
 
-  behavior-dbt:
+  behavior-shell:
     needs: select-tests
-    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt')
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-shell')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -123,11 +123,11 @@ jobs:
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
-        run: python scripts/run_selected_tests.py behavior-dbt
+        run: python scripts/run_selected_tests.py behavior-shell
 
-  behavior-pipeline-e2e:
+  behavior-streaming-ingest:
     needs: select-tests
-    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-pipeline-e2e')
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-streaming-ingest')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +149,241 @@ jobs:
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
-        run: python scripts/run_selected_tests.py behavior-pipeline-e2e
+        run: python scripts/run_selected_tests.py behavior-streaming-ingest
+
+  behavior-streaming-rt:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-streaming-rt')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-streaming-rt
+
+  behavior-dbt-shipping-silver:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt-shipping-silver')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt-shipping-silver
+
+  behavior-dbt-shipping-gold:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt-shipping-gold')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt-shipping-gold
+
+  behavior-dbt-finance-silver:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt-finance-silver')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt-finance-silver
+
+  behavior-dbt-finance-gold:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt-finance-gold')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt-finance-gold
+
+  behavior-dbt-merge:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt-merge')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt-merge
+
+  behavior-pipeline-e2e-shipping:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-pipeline-e2e-shipping')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-pipeline-e2e-shipping
+
+  behavior-pipeline-e2e-finance:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-pipeline-e2e-finance')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-pipeline-e2e-finance
+
+  behavior-pipeline-e2e-streaming:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-pipeline-e2e-streaming')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Create virtualenv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-pipeline-e2e-streaming
 
   behavior-service-serving:
     needs: select-tests

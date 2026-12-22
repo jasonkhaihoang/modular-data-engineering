@@ -32,9 +32,10 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
   (streaming job uses `.[dev,streaming]`).
   - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes the selected jobs/targets as outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
-  - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `behavior-pipeline-e2e`
+  - parallel `unit-contract`; behavior jobs split for concurrency: `behavior-seam`, `behavior-shell`, `behavior-streaming-ingest`, `behavior-streaming-rt`, `behavior-dbt-shipping-{silver,gold}`, `behavior-dbt-finance-{silver,gold}`, `behavior-dbt-merge`, `behavior-pipeline-e2e-{shipping,finance,streaming}`
   - `behavior-service-serving`: Compose `unitycatalog` + `trino`, seed `make run-shipping`/`make run-finance`, then run selected service tests
   - `behavior-service-streaming`: Compose `kafka` + `apicurio`, then run selected Kafka/Apicurio service tests
+- PR concurrency: workflow group `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels any superseded in-progress run for the same PR/branch when a new commit is pushed.
 
 ## Non-goals
 

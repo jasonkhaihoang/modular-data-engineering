@@ -79,12 +79,26 @@ def _add_targets(
                     changed_file.startswith("tests/")
                     and path.name.startswith("test_")
                     and path.suffix == ".py"
+                    and (REPO / changed_file).exists()
                 ):
                     targets_by_job.setdefault(job, []).append(changed_file)
                 else:
                     targets_by_job.setdefault(job, []).extend(jobs[job]["tests"])
             else:
                 targets_by_job.setdefault(job, []).append(target)
+
+
+def _prune_covered(targets: list[str]) -> list[str]:
+    deduped = _dedupe(targets)
+    directories = [target for target in deduped if (REPO / target).is_dir()]
+    return [
+        target
+        for target in deduped
+        if not any(
+            target != directory and target.startswith(directory.rstrip("/") + "/")
+            for directory in directories
+        )
+    ]
 
 
 def resolve_changes(files: list[str], map_data: dict, map_path: Path) -> dict:
@@ -114,7 +128,7 @@ def resolve_changes(files: list[str], map_data: dict, map_path: Path) -> dict:
         "changed_files": files,
         "matched_rules": matched_rules,
         "jobs": selected_jobs,
-        "targets": {job: _dedupe(raw_targets[job]) for job in selected_jobs},
+        "targets": {job: _prune_covered(raw_targets[job]) for job in selected_jobs},
     }
 
 

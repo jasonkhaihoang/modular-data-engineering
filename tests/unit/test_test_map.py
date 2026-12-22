@@ -23,8 +23,12 @@ def _select(*files: str, extra: list[str] | None = None) -> dict:
 
 def test_map_jobs_and_targets_exist():
     jobs = MAP["jobs"]
-    assert "behavior-pipeline-e2e" in jobs
+    assert "behavior-pipeline-e2e-shipping" in jobs
+    assert "behavior-pipeline-e2e-finance" in jobs
+    assert "behavior-pipeline-e2e-streaming" in jobs
     assert "pipeline" not in jobs
+    assert "behavior-shell-streaming" not in jobs
+    assert "behavior-dbt" not in jobs
     for job, definition in jobs.items():
         assert definition["tests"], job
         for target in definition["tests"]:
@@ -74,16 +78,16 @@ def test_shipping_generate_selects_targeted_jobs_and_tests():
     result = _select("src/shipping/generate/generator.py")
     assert result["jobs"] == [
         "unit-contract",
-        "behavior-shell-streaming",
-        "behavior-pipeline-e2e",
+        "behavior-shell",
+        "behavior-pipeline-e2e-shipping",
     ]
     assert "tests/unit/test_generate.py" in result["targets"]["unit-contract"]
-    assert (
+    assert result["targets"]["behavior-shell"] == [
         "tests/behavior/shell/test_generate.py"
-        in result["targets"]["behavior-shell-streaming"]
-    )
-    assert result["targets"]["behavior-pipeline-e2e"] == [
-        "tests/pipeline/test_shipping_pipeline.py"
+    ]
+    assert result["targets"]["behavior-pipeline-e2e-shipping"] == [
+        "tests/pipeline/test_shipping_pipeline.py",
+        "tests/behavior/shell/test_verify.py",
     ]
 
 
@@ -95,10 +99,41 @@ def test_changed_test_file_targets_itself():
     }
 
     result = _select("tests/pipeline/test_shipping_pipeline.py")
-    assert result["jobs"] == ["behavior-pipeline-e2e"]
+    assert result["jobs"] == ["behavior-pipeline-e2e-shipping"]
     assert result["targets"] == {
-        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+        "behavior-pipeline-e2e-shipping": ["tests/pipeline/test_shipping_pipeline.py"]
     }
+
+
+def test_split_behavior_test_files_select_their_own_jobs():
+    result = _select("tests/behavior/shell/test_verify.py")
+    assert result["jobs"] == ["behavior-pipeline-e2e-shipping"]
+
+    result = _select("tests/behavior/dbt/test_shipping_gold.py")
+    assert result["jobs"] == ["behavior-dbt-shipping-gold"]
+    assert result["targets"] == {
+        "behavior-dbt-shipping-gold": ["tests/behavior/dbt/test_shipping_gold.py"]
+    }
+
+
+def test_deleted_test_path_falls_back_to_job_defaults():
+    result = _select("tests/pipeline/test_fake_world.py")
+    assert result["jobs"] == [
+        "behavior-pipeline-e2e-shipping",
+        "behavior-pipeline-e2e-finance",
+        "behavior-pipeline-e2e-streaming",
+    ]
+    for targets in result["targets"].values():
+        assert targets
+        assert all((REPO / target).exists() for target in targets)
+
+
+def test_targets_covered_by_directory_are_pruned():
+    result = _select(
+        "tests/unit/__init__.py",
+        "tests/unit/test_test_map.py",
+    )
+    assert result["targets"] == {"unit-contract": ["tests/unit", "tests/contract"]}
 
 
 def test_unknown_path_falls_back_to_all_jobs():
