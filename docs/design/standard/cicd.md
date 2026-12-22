@@ -25,7 +25,9 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   inside, no socket, no DinD). Live tests run on the host against Docker Desktop
   service containers (pre-pull images once; UC, Trino, Kafka, Apicurio).
 - Hosted CI lives in `.github/workflows/ci.yml` on `ubuntu-latest` workers; tests
-  run directly on the Linux runner (no test container or DinD):
+  run directly on the Linux runner (no test container or DinD). Each job creates
+  `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
+  (streaming job uses `.[dev,streaming]`).
   - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `pipeline`
   - `live-serving`: Compose `unitycatalog` + `trino`, seed `make run`/`make run-finance`, then host `pytest tests/live/test_{uc,trino,uniform_gate,serving_auth}.py -m live`
   - `live-streaming`: Compose `kafka` + `apicurio`, then host `pytest tests/live/test_{kafka_cdc,avro_registry}.py -m live`

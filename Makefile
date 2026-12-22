@@ -1,6 +1,6 @@
 .PHONY: run run-finance test test-container test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
-PY ?= $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
+PY ?= .venv/bin/python
 DOMAIN ?= shipping
 ENV ?= dev
 ENTITY ?= container_events
