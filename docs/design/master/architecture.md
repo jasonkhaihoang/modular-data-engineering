@@ -265,14 +265,14 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
   Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
   DAG runs (`make run-shipping`, `make run-finance`). Defends AC-4, AC-10, AC-11.
-- **Live (opt-in, `live` marker, default excluded):** `tests/live/test_uc.py`
-  covers UC registration + three-part Spark reads; `tests/live/test_trino.py`
+- **Live (opt-in, `live` marker, default excluded):** `tests/behavior/service/test_uc.py`
+  covers UC registration + three-part Spark reads; `tests/behavior/service/test_trino.py`
   covers Trino-via-UC-Iceberg-REST count parity, bounds and freshness;
-  `tests/live/test_uniform_gate.py` covers the no-HMS catalog-managed UniForm
+  `tests/behavior/service/test_uniform_gate.py` covers the no-HMS catalog-managed UniForm
   V3 gate (writes under `data/lake/_gate`, drops/recreates its probe);
-  `tests/live/test_kafka_cdc.py` covers topic partitions/Avro roundtrip;
-  `tests/live/test_avro_registry.py` covers registered-schema alignment;
-  `tests/live/test_serving_auth.py` covers UC token denial and read-only Trino
+  `tests/behavior/service/test_kafka_cdc.py` covers topic partitions/Avro roundtrip;
+  `tests/behavior/service/test_avro_registry.py` covers registered-schema alignment;
+  `tests/behavior/service/test_serving_auth.py` covers UC token denial and read-only Trino
   DDL/DML rejection. Pure catalog-config assertions stay in unit/behavior.
   Defends AC-12, AC-13, AC-21, AC-26.
 - **Serving governance:** `tests/unit/test_trino.py`,
@@ -291,7 +291,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   `tests/unit/test_kafka_cdc.py` covers topic shape/natural-key ordering and
   connector routing; `tests/behavior/shell/test_streaming_ingest.py` covers
   micro-batch gate/quarantine/checkpoint replay for both wire framings;
-  `tests/live/test_kafka_cdc.py` + `tests/live/test_avro_registry.py` cover
+  `tests/behavior/service/test_kafka_cdc.py` + `tests/behavior/service/test_avro_registry.py` cover
   live Kafka/Apicurio outcomes. Defends AC-21, AC-22.
 - **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers trigger
   bounds, native Iceberg sink config, single-writer ownership and no UniForm
@@ -313,7 +313,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   REST → native Iceberg RT → Trino reads (`shipping_dev.gold.port_performance_rt`,
   `finance_dev.gold.document_discrepancies_rt`), with replay idempotency
   checked against the Iceberg sink. Live Kafka/registry tests live under
-  `tests/live/` and skip cleanly when services are stopped; MinIO vending and
+  `tests/behavior/service/` and skip cleanly when services are stopped; MinIO vending and
   Entra OIDC remain user-tenant/M5 items.
 - **I/O discipline:** ingestion/streaming cores take DataFrames and never
   import `io` (verified by grep in review). Defends AC-8.
@@ -419,4 +419,4 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 ## 12. Roadmap
 
-See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving-auth live tests cover TC-65/AC-26; MinIO credential vending and Entra OIDC token propagation remain M5/user-tenant items.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving-auth service-backed tests cover TC-65/AC-26; MinIO credential vending and Entra OIDC token propagation remain M5/user-tenant items.

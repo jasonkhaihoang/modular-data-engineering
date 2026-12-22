@@ -1,4 +1,4 @@
-"""AC-12, TC-26, TC-27, TC-28, TC-50: live UC registration and three-part reads (opt-in)."""
+"""AC-12, TC-26, TC-27, TC-28, TC-50: service-backed UC registration and three-part reads (opt-in)."""
 
 import os
 import subprocess
@@ -10,7 +10,7 @@ import pytest
 from data_platform.io import paths, uc
 from data_platform.io.store import DeltaStore
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 PROBE_TABLES = ("bronze_uc_probe", "silver_uc_probe", "gold_uc_probe")

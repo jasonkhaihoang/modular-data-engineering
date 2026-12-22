@@ -1,4 +1,4 @@
-"""AC-21, TC-57: live Kafka topic partitions and Avro roundtrip (opt-in, skips when down)."""
+"""AC-21, TC-57: service-backed Kafka topic partitions and Avro roundtrip (opt-in, skips when down)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from data_platform.cdc import (
 from shipping.cdc import TOPICS as SHIPPING_TOPICS
 from shipping.contracts.check import load_contract as load_shipping_contract
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 BOOTSTRAP = "localhost:9092"
 SAMPLE_EVENT = {

@@ -4,10 +4,11 @@ Tests are organised by altitude so each test answers one question in our own
 scope. Test our Python logic, shells, dbt model SQL, macros, materializations,
 contracts, configuration, and table/control/checkpoint semantics. Do not test
 dbt Core CLI parsing/output, dbt-spark adapter internals, or Spark/Delta/UC/
-Trino/Kafka internals beyond what an ADR or `TC-N` requires; live checks of our
-configuration and observable outcomes are allowed as opt-in `live` tests.
-Canonical terminology for fake-world tests, shell behavior tests, pipeline e2e
-behavior tests and fake-world services is in [`CONTEXT.md`](../../../CONTEXT.md).
+Trino/Kafka internals beyond what an ADR or `TC-N` requires; service-backed
+checks of our configuration and observable outcomes are allowed as opt-in
+`service` tests. Canonical terminology for fake-world tests, shell behavior
+tests, pipeline e2e behavior tests, service-backed behavior tests and live
+tests is in [`CONTEXT.md`](../../../CONTEXT.md).
 
 ## Layout
 
@@ -19,14 +20,15 @@ tests/
 │   ├── seam/                  # TableStore + Delta/Spark seam contracts
 │   ├── shell/                 # one Python job: bronze, watermark, verify, streaming ingest, generator CLI
 │   ├── streaming/             # real stream_rt job behavior on temp Delta CDF + sink
-│   └── dbt/                   # one dbt pipeline against temp Delta + Thrift Server
-│       ├── test_shipping_silver.py
-│       ├── test_shipping_gold.py
-│       ├── test_finance_silver.py
-│       ├── test_finance_gold.py
-│       └── test_delta_cdf_merge.py
+│   ├── dbt/                   # one dbt pipeline against temp Delta + Thrift Server
+│   │   ├── test_shipping_silver.py
+│   │   ├── test_shipping_gold.py
+│   │   ├── test_finance_silver.py
+│   │   ├── test_finance_gold.py
+│   │   └── test_delta_cdf_merge.py
+│   └── service/               # service-backed behavior: real pinned UC/Trino/Kafka/Apicurio containers
 ├── pipeline/                  # composed multi-job e2e, real temp Delta
-└── live/                      # opt-in UC/Trino/Kafka/Entra/Docker checks
+└── live/                      # reserved for future external SaaS/production tests (marker live)
 ```
 
 Flat dbt test filenames avoid pytest module-name collisions across domain
@@ -67,15 +69,24 @@ subdirectories.
   the same temp lake through `DeltaStore`; determinism checks assert equal frames
   and zero new files under `data/lake/`. The streaming fake world uses
   fixed-version Delta CDF fixtures and temp Delta sinks.
-- **Live (opt-in):** UC registration/three-part read, Trino reads/bounds/
-  read-only/no static keys, UniForm freshness and catalog-managed V3 gate,
-  Kafka/Apicurio topic/partition/Avro roundtrip, Schema Registry alignment, and
-  Entra/Docker auth denial. Pure config/helper halves stay in unit/behavior.
-  Register the `live` marker in `pyproject.toml` with `--strict-markers`;
-  default `pytest` excludes live tests (`-m "not live"`). Run live explicitly
-  with `pytest tests/live -m live`. The live UniForm gate writes under
-  `data/lake/_gate` (isolated from domain lake paths) and recreates its probe
-  table.
+- **Service-backed behavior (opt-in, marker `service`):**
+  - `tests/behavior/service/`: our code against real pinned internal service
+    containers — UC registration/three-part read, Trino reads/bounds/read-only/
+    no static keys, UniForm freshness and catalog-managed V3 gate, Kafka/
+    Apicurio topic/partition/Avro roundtrip, Schema Registry alignment, and
+    Entra/Docker auth denial. The service implementations are real (no fake
+    service); their lifecycle, versions and test data are controlled by the
+    test world. Pure config/helper halves stay in unit/behavior.
+  - Marker `service` is registered in `pyproject.toml` with `--strict-markers`;
+    default `pytest` excludes both `service` and `live` tests
+    (`-m "not service and not live"`). Run explicitly with
+    `pytest tests/behavior/service -m service` (`make test-service`). The
+    UniForm gate writes under `data/lake/_gate` (isolated from domain lake
+    paths) and recreates its probe table.
+- **Live external (reserved, marker `live`):** opt-in checks against real
+  third-party/production services we do not control; run with `pytest -m live`.
+  Open-source services we run ourselves belong to service-backed behavior, not
+  this category.
 
 ## Real temp Delta rule
 
@@ -118,9 +129,9 @@ Rules:
 - `tests/unit/test_docs_references.py` checks test file/function references in
   functional specs, design docs, the explainer and top-level docs resolve to
   real test files and functions.
-- No AC/TC IDs are pending: serving-auth live tests cover TC-65/AC-26; MinIO
-  credential vending and Entra ID token propagation remain M5/user-tenant items
-  (ADR 0008/0009).
+- No AC/TC IDs are pending: serving-auth service-backed tests cover TC-65/AC-26;
+  MinIO credential vending and Entra ID token propagation remain M5/user-tenant
+  items (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures
@@ -135,8 +146,9 @@ Rules:
   pipeline does not multiply dbt runs.
 - Behavior shell/streaming fixtures use `tmp_path`/`tmp_path_factory` real temp
   Delta lakes via `DeltaStore(lake_root=...)` and `DeltaRtSink(tmp_path)`.
-- Live tests live under `tests/live/` (marked `live`) and skip cleanly when
-  Compose/Docker services are down; pure config assertions are in unit tests.
+- Service-backed tests live under `tests/behavior/service/` (marked `service`)
+  and skip cleanly when Compose/Docker services are down; pure config assertions
+  are in unit tests.
 - dbt model tests run the shipping and finance dbt projects through the Spark
   Thrift Server against isolated temp Delta fixtures.
 
@@ -152,8 +164,8 @@ Rules:
   Actions jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`,
   `pipeline`) directly on Linux workers.
 - Local Linux parity: `Dockerfile.test` + `make test-container` runs the
-  non-live suite in a plain Linux container on Docker Desktop (Python 3.11 +
-  Java 17 + repo deps; no Docker daemon/socket/DinD). Live tests run on the host
-  against Docker Desktop service containers; on GitHub Actions the same live
-  tests run on the Linux host with Compose service containers (UC/Trino or
+  non-service suite in a plain Linux container on Docker Desktop (Python 3.11 +
+  Java 17 + repo deps; no Docker daemon/socket/DinD). Service-backed tests run
+  on the host against Docker Desktop service containers; on GitHub Actions the
+  same tests run on the Linux host with Compose service containers (UC/Trino or
   Kafka/Apicurio).

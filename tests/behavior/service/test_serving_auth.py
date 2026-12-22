@@ -1,4 +1,4 @@
-"""AC-26, TC-65: live serving auth edge and Trino read-only enforcement (opt-in).
+"""AC-26, TC-65: service-backed serving auth edge and Trino read-only enforcement (opt-in).
 
 UC's authorization gate is exercised against a real auth-enabled UC container
 (no token / invalid token must be rejected), and Trino's read-only catalog
@@ -18,7 +18,7 @@ import pytest
 
 from data_platform.io import trino
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 UC_IMAGE = os.environ.get("UNITY_CATALOG_IMAGE", "unitycatalog/unitycatalog:v0.8.0")

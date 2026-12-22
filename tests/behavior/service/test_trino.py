@@ -1,4 +1,4 @@
-"""AC-13, AC-26, TC-29, TC-30, TC-51, TC-64, TC-66: live Trino reads via UC Iceberg REST (opt-in)."""
+"""AC-13, AC-26, TC-29, TC-30, TC-51, TC-64, TC-66: service-backed Trino reads via UC Iceberg REST (opt-in)."""
 
 import json
 import os
@@ -9,7 +9,7 @@ import pytest
 from data_platform.io import paths, trino, uc
 from data_platform.io.store import DeltaStore
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")

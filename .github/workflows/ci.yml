@@ -103,7 +103,7 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - run: python -m pytest tests/pipeline -q
 
-  live-serving:
+  behavior-service-serving:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,19 +141,19 @@ jobs:
         run: |
           make run-shipping
           make run-finance
-      - name: Run serving live tests
+      - name: Run serving service-backed tests
         run: >-
           python -m pytest
-          tests/live/test_uc.py
-          tests/live/test_trino.py
-          tests/live/test_uniform_gate.py
-          tests/live/test_serving_auth.py
-          -m live -q
+          tests/behavior/service/test_uc.py
+          tests/behavior/service/test_trino.py
+          tests/behavior/service/test_uniform_gate.py
+          tests/behavior/service/test_serving_auth.py
+          -m service -q
       - name: Stop services
         if: always()
         run: docker compose down -v
 
-  live-streaming:
+  behavior-service-streaming:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -182,12 +182,12 @@ jobs:
           done
           docker compose --profile streaming logs kafka apicurio
           exit 1
-      - name: Run streaming live tests
+      - name: Run streaming service-backed tests
         run: >-
           python -m pytest
-          tests/live/test_kafka_cdc.py
-          tests/live/test_avro_registry.py
-          -m live -q
+          tests/behavior/service/test_kafka_cdc.py
+          tests/behavior/service/test_avro_registry.py
+          -m service -q
       - name: Stop services
         if: always()
         run: docker compose --profile streaming down -v

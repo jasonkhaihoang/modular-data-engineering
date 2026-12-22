@@ -27,10 +27,16 @@ internals beyond what an ADR or `TC-N` requires. Full rules:
   explicit temp `lake_root` (`run_fake`), stage wiring/schema alignment, gold
   invariants, determinism with zero production `data/lake/` changes, `run_verify`
   over the temp lake via `DeltaStore`, and streaming CDF fixtures/temp sinks.
-- **Live (`tests/live`, opt-in):** registered `live` marker; default `pytest`
-  excludes them (`-m "not live"`), run with `pytest tests/live -m live`.
-  UC/Trino/UniForm gate/Kafka/Apicurio/Entra/Docker checks skip when services
-  are down; pure config halves stay in unit/behavior.
+- **Service-backed behavior (`tests/behavior/service`, opt-in marker `service`):**
+  real pinned internal service containers (UC registration/three-part read,
+  Trino reads/bounds/freshness/read-only/no static keys, UniForm V3 gate,
+  Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth
+  denial). Default `pytest` excludes service and live tests
+  (`-m "not service and not live"`); run with
+  `pytest tests/behavior/service -m service`. Tests skip when services are
+  down; pure config halves stay in unit/behavior.
+- **Live external (reserved marker `live`):** opt-in checks against real
+  third-party/production services we do not control; run with `pytest -m live`.
 - **Invariants:** gold sanity bounds (dwell ≥ 0, on-time % ∈ [0,100], TEU > 0),
   determinism under fixed seed, AC/TC traceability, and docs test-reference
   checks.

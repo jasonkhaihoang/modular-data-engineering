@@ -90,10 +90,11 @@ tests/
   pipeline/             fake-world e2e on explicit temp lake roots (run_fake) + determinism
                         (shipping + finance, zero production data/lake changes) + streaming fake world
                         (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_fake_world.py)
-  live/                 opt-in live marker checks (UC registration/three-part read, Trino
-                        reads/bounds/freshness/read-only, UniForm V3 gate writing data/lake/_gate,
-                        Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth);
-                        default pytest excludes them via -m "not live".
+    service/            service-backed behavior tests (marker `service`): UC registration/three-part
+                        read, Trino reads/bounds/freshness/read-only, UniForm V3 gate writing
+                        data/lake/_gate, Kafka/Apicurio roundtrip, Schema Registry alignment,
+                        Entra/Docker auth; default pytest excludes them via -m "not service and not live"
+  live/                 reserved for future external SaaS/production live tests (marker `live`)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 data/reference/         vendored CPPI csv
 docs/functional/
@@ -123,10 +124,10 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 ## Commands
 
-- `.venv/bin/python -m pytest tests/ -q` — default suite (excludes `live` via `-m "not live"`; needs `JAVA_HOME` → Java 17)
+- `.venv/bin/python -m pytest tests/ -q` — default suite (excludes `service` and `live` via `-m "not service and not live"`; needs `JAVA_HOME` → Java 17)
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
 - `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
-- `.venv/bin/python -m pytest tests/live -m live -q` (`make test-live`) — opt-in live checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra/Docker)
+- `.venv/bin/python -m pytest tests/behavior/service -m service -q` (`make test-service`) — service-backed checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra-Docker); services must be up/seeded
 - `make run-shipping` — shipping real run (`python -m shipping.pipeline --scale tiny`); bronze ingest → dbt silver → dbt gold → verify; registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip) and publishes gold UniForm metadata for Trino
 - `make run-finance` — finance real run (`python -m finance.pipeline --scale tiny`); same stages and serving path under `finance_dev` / `data/lake/finance/`
 - `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run-shipping`/`run-finance`/dbt auto-starts one locally if absent)
@@ -135,11 +136,11 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
-- `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming fake world; live Kafka tests are opt-in under `tests/live`)
-- `make test` / `make test-live` / `make clean` — default suite / opt-in live suite / cleanup
-- `make test-container` — build `Dockerfile.test` and run the default non-live suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
+- `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming fake world; service-backed Kafka tests live under `tests/behavior/service`)
+- `make test` / `make test-service` / `make test-live` / `make clean` — default suite / service-backed suite / reserved external live suite / cleanup
+- `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
-- `.github/workflows/ci.yml` — Linux GitHub Actions: parallel unit/contract, behavior (shell/streaming), dbt, pipeline jobs + host-run live jobs with UC/Trino and Kafka/Apicurio service containers
+- `.github/workflows/ci.yml` — Linux GitHub Actions: parallel unit/contract, behavior (shell/streaming), dbt, pipeline jobs + host-run service-backed serving/streaming jobs with UC/Trino and Kafka/Apicurio service containers
 
 ## Query with Trino / DBeaver
 

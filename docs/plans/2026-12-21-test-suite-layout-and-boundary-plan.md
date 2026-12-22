@@ -6,7 +6,7 @@
 
 ## Goal
 
-Restructure tests by altitude so each test answers one question in our own scope: pure logic in unit tests, one job at a time in behavior tests against real temporary Delta tables, composed wiring in pipeline tests, and optional external checks in live tests. This plan aligns the test and document structure with the split ingestion/transformation job model.
+Restructure tests by altitude so each test answers one question in our own scope: pure logic in unit tests, one job at a time in behavior tests against real temporary Delta tables, composed wiring in pipeline tests, service-backed internal-service behavior tests, and reserved external live tests. This plan aligns the test and document structure with the split ingestion/transformation job model.
 
 ## Target layout
 
@@ -37,7 +37,7 @@ Flat dbt test filenames avoid pytest module-name collisions across domain subdir
 3. **Split `test_dbt_batch.py`.** Move shipping cases into `test_shipping_silver.py` and `test_shipping_gold.py`; move finance cases into `test_finance_silver.py` and `test_finance_gold.py`; keep shared CDF-window/rerun/full-refresh/SCD2 materialization cases in `test_delta_cdf_merge.py`.
 4. **Separate job boundaries.** Ingestion shell tests stop at bronze; streaming bronze ingestion and RT transformation job tests are separate; standard silver/gold dbt tests run per domain/pipeline; `tests/pipeline/` covers composed wiring only.
 5. **Test logic at unit altitude.** Add pure Python logic tests and SQL/model logic tests (dbt unit tests or temp-view SQL tests where practical). Behavior tests keep real Delta/dbt wiring, materialization, and end-to-end semantics.
-6. **Live tests are opt-in.** Register a `live` marker with `--strict-markers` in `pyproject.toml`; default `pytest` excludes live tests (`-m "not live"`). Run live explicitly with `pytest tests/live -m live`. Split mixed files per test: pure config/helper assertions stay in unit/behavior; service calls move to `tests/live/`.
+6. **Service-backed behavior tests are opt-in; external live tests are reserved.** Register `service` and `live` markers with `--strict-markers` in `pyproject.toml`; default `pytest` excludes both (`-m "not service and not live"`). Run service-backed tests with `pytest tests/behavior/service -m service`; reserve `live` for real external/production services. Split mixed files per test: pure config/helper assertions stay in unit/behavior; service calls move to `tests/behavior/service/`.
 
 ## Implementation steps
 
@@ -54,7 +54,7 @@ Flat dbt test filenames avoid pytest module-name collisions across domain subdir
   - Move module-scoped fixtures (`base_lake`, `incremental_state`, finance history fixture) into `tests/behavior/dbt/conftest.py` or shared fixture module so splitting files does not multiply dbt runs. Keep root `tests/conftest.py` for `spark` and shared session fixtures.
 - **`tests/behavior/streaming/test_streaming_rt_job.py`:** seed real temp Delta CDF fixtures for all required snapshots (shipping `silver_container_events` + `silver_voyages`; finance `silver_presentations`), start `stream_rt(spark, product, store=..., sink=DeltaRtSink(tmp_path), checkpoint_dir=..., available_now=True)`, await termination, append a new CDF version and restart from the same checkpoint, and assert snapshot-view resolution, merged rows/natural-key count, and idempotent replay. No Kafka/UC/Iceberg required.
 - **`tests/pipeline/`:** keep composed multi-job e2e on real temp Delta; ensure both shipping and finance determinism tests assert zero new files under `data/lake/`.
-- **`tests/live/`:** move live tests per test function: UC registration/three-part read, Trino reads/bounds/read-only/no static keys, UniForm freshness and V3 gate, Kafka/Apicurio live roundtrip, Entra/Docker auth checks. Keep pure halves in unit/behavior; move the live Avro registry test from `tests/contract/` to live as well. Note live UniForm gate writes under `data/lake/_gate` and cleans/leaves as appropriate.
+- **`tests/behavior/service/`:** move service-backed checks per test function: UC registration/three-part read, Trino reads/bounds/read-only/no static keys, UniForm freshness and V3 gate, Kafka/Apicurio roundtrip, Entra/Docker auth checks. Keep pure halves in unit/behavior; move the Avro registry service check from `tests/contract/` here as well. Note the UniForm gate writes under `data/lake/_gate` and cleans/leaves as appropriate.
 
 ### 2. Make `run_fake` use real temp Delta
 
@@ -76,6 +76,6 @@ Add focused tests for Python pure functions (validators, generators, contract ga
 - `pytest tests/unit tests/contract -q` — fast logic/static/contract suite passes within budget.
 - `pytest tests/behavior/seam tests/behavior/shell tests/behavior/dbt tests/behavior/streaming -q` — real temp Delta behavior passes; new `stream_rt` test fails if the batch-session snapshot bug returns.
 - `pytest tests/pipeline -q` — composed e2e passes against temp Delta; assert zero production `data/lake` changes for both domains.
-- `pytest tests/live -m live -q` — opt-in live checks pass with Compose/Docker services up; default `pytest` excludes them.
+- `pytest tests/behavior/service -m service -q` — service-backed checks pass with Compose/Docker services up; default `pytest` excludes them.
 - Full default `pytest -q` — no live skips mixed into unit counts; traceability passes after test citations move.
 - `make run-shipping` / `make run-finance` smoke still green; re-measure AC-9 after moving Delta-heavy tests out of `tests/unit`.

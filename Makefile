@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance test test-container test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -27,8 +27,11 @@ test-container:
 install-hooks:
 	ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
 
+test-service:
+	$(PY) -m pytest tests/behavior/service -m service -q
+
 test-live:
-	$(PY) -m pytest tests/live -m live -q
+	$(PY) -m pytest -m live -q
 
 run-shipping:
 	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny

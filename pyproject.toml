@@ -21,7 +21,7 @@ dbt = [
   "dbt-spark[pyhive]==1.11.1",
 ]
 streaming = [
-  # Opt-in live Kafka/Apicurio checks live under tests/live (pytest -m live).
+  # Opt-in service-backed Kafka/Apicurio checks live under tests/behavior/service (pytest -m service).
   "confluent-kafka>=2.4",
 ]
 
@@ -34,7 +34,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers -m 'not live'"
+addopts = "--strict-markers -m 'not service and not live'"
 markers = [
-  "live: opt-in live checks against Compose/Docker services (UC, Trino, Kafka, Entra); run with pytest tests/live -m live",
+  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
+  "live: opt-in external live tests against real third-party/production services; run with pytest -m live",
 ]

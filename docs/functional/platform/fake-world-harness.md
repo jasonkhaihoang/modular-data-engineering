@@ -39,8 +39,9 @@ flowchart TB
 ```
 
 Each layer answers one question: unit/contract = "logic right?"; behavior =
-"one job right against real Delta?"; pipeline = "stages connect?"; live =
-"external services right?" (opt-in).
+"one job right against real Delta?"; pipeline = "stages connect?";
+service-backed = "internal services right?"; live = "external services right?"
+(reserved/opt-in).
 
 ## 4. The shared shells under test
 
@@ -103,8 +104,9 @@ flowchart LR
   unchanged).
 - **FH-6 Fixtures:** session `spark` in root `tests/conftest.py`; temp Delta
   roots via `tmp_path`/`tmp_path_factory`; dbt session fixtures in
-  `tests/behavior/dbt/conftest.py`; live checks under `tests/live/` are opt-in
-  (`pytest tests/live -m live`, marker registered, default excludes them).
+  `tests/behavior/dbt/conftest.py`; service-backed checks under `tests/behavior/service/`
+  are opt-in (`pytest tests/behavior/service -m service`, marker registered,
+  default excludes `service` and `live`).
 
 ## 6. Example
 

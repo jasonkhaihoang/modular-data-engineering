@@ -1,4 +1,4 @@
-"""AC-21, TC-56: live Schema Registry alignment with ODCS source contracts (opt-in)."""
+"""AC-21, TC-56: service-backed Schema Registry alignment with ODCS source contracts (opt-in)."""
 
 import pytest
 
@@ -9,7 +9,7 @@ from finance.contracts.check import load_contract as load_finance_contract
 from shipping.cdc import SOURCE_CONTRACT as SHIPPING_CONTRACT, TOPICS as SHIPPING_TOPICS
 from shipping.contracts.check import load_contract as load_shipping_contract
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 DOMAINS = {
     "shipping": (load_shipping_contract, SHIPPING_CONTRACT, SHIPPING_TOPICS),

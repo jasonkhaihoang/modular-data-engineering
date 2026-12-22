@@ -1,4 +1,4 @@
-"""AC-12, AC-26, TC-27, TC-64: live no-HMS UniForm validation gate (opt-in).
+"""AC-12, AC-26, TC-27, TC-64: service-backed no-HMS UniForm validation gate (opt-in).
 
 The gate writes under `data/lake/_gate` (isolated from domain lake paths) and
 creates `uniform_gate.gold.gate_probe` in Unity Catalog; each run drops and
@@ -18,7 +18,7 @@ import pytest
 
 from data_platform.io import trino, uc
 
-pytestmark = pytest.mark.live
+pytestmark = pytest.mark.service
 
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
