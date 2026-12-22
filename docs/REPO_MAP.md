@@ -137,6 +137,9 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
 - `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming fake world; live Kafka tests are opt-in under `tests/live`)
 - `make test` / `make test-live` / `make clean` — default suite / opt-in live suite / cleanup
+- `make test-container` — build `Dockerfile.test` and run the default non-live suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
+- `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
+- `.github/workflows/ci.yml` — Linux GitHub Actions: parallel unit/contract, behavior (shell/streaming), dbt, pipeline jobs + host-run live jobs with UC/Trino and Kafka/Apicurio service containers
 
 ## Query with Trino / DBeaver
 

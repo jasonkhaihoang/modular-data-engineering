@@ -7,6 +7,8 @@ CI/CD is delivery process, not a functional capability: it has no spec under
 
 - Direct pushes to `main` are blocked (`.git/hooks/pre-push` → `scripts/pre-push.sh`).
   Changes land via branch + PR + merge.
+- Pre-commit hygiene: `scripts/pre-commit.sh` runs `git diff --cached --check`
+  (whitespace/conflict markers); install with `make install-hooks`.
 - `pytest tests/` is the pre-merge gate with the `live` marker registered and
   excluded by default (`--strict-markers -m "not live"`): unit + contract
   logic/static/contract suites, behavior suites against real temporary Delta
@@ -18,9 +20,15 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   Docker services are down. `make test-live` runs the same command.
 - `make run` / `make run-finance` is the real smoke gate (needs Unity Catalog
   for UC registration; set `UNITY_CATALOG_URL=` to skip).
-- Hosted CI is not wired yet; when added it must run the same default
-  `pytest tests/` and `make run` gates, with the live suite as an optional or
-  nightly job when services are available.
+- Local macOS parity: `Dockerfile.test` + `make test-container` runs the default
+  non-live suite in a plain Linux container on Docker Desktop (no Docker daemon
+  inside, no socket, no DinD). Live tests run on the host against Docker Desktop
+  service containers (pre-pull images once; UC, Trino, Kafka, Apicurio).
+- Hosted CI lives in `.github/workflows/ci.yml` on `ubuntu-latest` workers; tests
+  run directly on the Linux runner (no test container or DinD):
+  - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `pipeline`
+  - `live-serving`: Compose `unitycatalog` + `trino`, seed `make run`/`make run-finance`, then host `pytest tests/live/test_{uc,trino,uniform_gate,serving_auth}.py -m live`
+  - `live-streaming`: Compose `kafka` + `apicurio`, then host `pytest tests/live/test_{kafka_cdc,avro_registry}.py -m live`
 
 ## Non-goals
 

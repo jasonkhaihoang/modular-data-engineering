@@ -146,4 +146,12 @@ Rules:
 - Quarantine/reject paths asserted, not just happy paths.
 - Suite budget: unit + contract suite < 5 min on a laptop (AC-9); moving
   Delta-heavy tests into behavior/pipeline keeps the fast suite fast.
-  Behavior/pipeline suites may take longer locally and join CI/CD later.
+  Behavior/pipeline suites may take longer locally and run in parallel GitHub
+  Actions jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`,
+  `pipeline`) directly on Linux workers.
+- Local Linux parity: `Dockerfile.test` + `make test-container` runs the
+  non-live suite in a plain Linux container on Docker Desktop (Python 3.11 +
+  Java 17 + repo deps; no Docker daemon/socket/DinD). Live tests run on the host
+  against Docker Desktop service containers; on GitHub Actions the same live
+  tests run on the Linux host with Compose service containers (UC/Trino or
+  Kafka/Apicurio).

@@ -1,0 +1,23 @@
+FROM python:3.11-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openjdk-17-jre-headless procps ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /usr/lib/jvm/default-java
+
+ENV JAVA_HOME=/usr/lib/jvm/default-java \
+    PYTHONPATH=/workspace/src
+
+WORKDIR /workspace
+
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install --no-cache-dir -e ".[dev,dbt,streaming]"
+
+COPY . .
+
+CMD ["python", "-m", "pytest", "tests/", "-q"]

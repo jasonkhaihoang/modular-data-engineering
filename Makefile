@@ -1,6 +1,6 @@
-.PHONY: run run-finance test test-live install clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run run-finance test test-container test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
 
-PY ?= .venv/bin/python
+PY ?= $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
 DOMAIN ?= shipping
 ENV ?= dev
 ENTITY ?= container_events
@@ -19,6 +19,13 @@ install:
 
 test:
 	$(PY) -m pytest tests/ -q
+
+test-container:
+	docker build -f Dockerfile.test -t mde-test:local .
+	docker run --rm mde-test:local
+
+install-hooks:
+	ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
 
 test-live:
 	$(PY) -m pytest tests/live -m live -q
