@@ -103,6 +103,14 @@ def test_changed_test_file_targets_itself():
     assert result["targets"] == {
         "behavior-pipeline-e2e-shipping": ["tests/pipeline/test_shipping_pipeline.py"]
     }
+    assert result["pipeline_matrix"] == [
+        {
+            "name": "pipeline/test_shipping_pipeline.py",
+            "tests": ["tests/pipeline/test_shipping_pipeline.py"],
+            "services": "none",
+            "extra_args": [],
+        }
+    ]
 
 
 def test_dynamic_behavior_test_file_gets_matrix_entry():
@@ -113,19 +121,65 @@ def test_dynamic_behavior_test_file_gets_matrix_entry():
     finally:
         new_file.unlink(missing_ok=True)
     entry = {
-        "name": "behavior-dbt-test-dynamic-probe",
+        "name": "behavior/dbt/test_dynamic_probe.py",
         "tests": ["tests/behavior/dbt/test_dynamic_probe.py"],
+        "services": "none",
+        "extra_args": [],
     }
-    assert result["jobs"] == [entry["name"]]
-    assert result["targets"] == {entry["name"]: entry["tests"]}
-    assert result["matrix"] == [entry]
+    assert result["jobs"] == ["behavior-dbt-test-dynamic-probe"]
+    assert result["targets"] == {
+        "behavior-dbt-test-dynamic-probe": ["tests/behavior/dbt/test_dynamic_probe.py"]
+    }
+    assert result["behavior_matrix"] == [entry]
+    assert result["pipeline_matrix"] == []
 
 
-def test_matrix_excludes_explicit_unit_and_service_jobs():
+def test_dynamic_pipeline_test_file_gets_matrix_entry():
+    new_file = REPO / "tests/pipeline/test_dynamic_probe.py"
+    new_file.write_text("def test_probe():\n    assert True\n")
+    try:
+        result = _select("tests/pipeline/test_dynamic_probe.py")
+    finally:
+        new_file.unlink(missing_ok=True)
+    entry = {
+        "name": "pipeline/test_dynamic_probe.py",
+        "tests": ["tests/pipeline/test_dynamic_probe.py"],
+        "services": "none",
+        "extra_args": [],
+    }
+    assert result["pipeline_matrix"] == [entry]
+    assert result["behavior_matrix"] == []
+
+
+def test_matrices_split_behavior_and_pipeline_files():
     result = _select("src/shipping/generate/generator.py")
-    assert [entry["name"] for entry in result["matrix"]] == [
-        "behavior-shell",
-        "behavior-pipeline-e2e-shipping",
+    assert [entry["name"] for entry in result["behavior_matrix"]] == [
+        "behavior/shell/test_generate.py",
+        "behavior/shell/test_verify.py",
+    ]
+    assert [entry["name"] for entry in result["pipeline_matrix"]] == [
+        "pipeline/test_shipping_pipeline.py"
+    ]
+
+
+def test_service_test_files_get_service_matrix_metadata():
+    result = _select("tests/behavior/service/test_uc.py")
+    assert result["behavior_matrix"] == [
+        {
+            "name": "behavior/service/test_uc.py",
+            "tests": ["tests/behavior/service/test_uc.py"],
+            "services": "serving",
+            "extra_args": ["-m", "service"],
+        }
+    ]
+    result = _select("tests/behavior/service/test_kafka_cdc.py")
+    assert result["behavior_matrix"] == [
+        {
+            "name": "behavior/service/test_kafka_cdc.py",
+            "tests": ["tests/behavior/service/test_kafka_cdc.py"],
+            "services": "streaming",
+            "extra_args": ["-m", "service"],
+        }
     ]
 
 
@@ -147,9 +201,13 @@ def test_deleted_test_path_falls_back_to_job_defaults():
         "behavior-pipeline-e2e-finance",
         "behavior-pipeline-e2e-streaming",
     ]
-    for targets in result["targets"].values():
-        assert targets
-        assert all((REPO / target).exists() for target in targets)
+    for entry in result["behavior_matrix"] + result["pipeline_matrix"]:
+        assert all((REPO / target).exists() for target in entry["tests"])
+    assert [entry["name"] for entry in result["pipeline_matrix"]] == [
+        "pipeline/test_finance_pipeline.py",
+        "pipeline/test_shipping_pipeline.py",
+        "pipeline/test_streaming_pipeline.py",
+    ]
 
 
 def test_targets_covered_by_directory_are_pruned():
@@ -186,5 +244,7 @@ def test_github_output_is_compact_json_lines():
     values = dict(line.split("=", 1) for line in result.stdout.splitlines())
     assert json.loads(values["jobs"]) == []
     assert json.loads(values["targets"]) == {}
-    assert json.loads(values["matrix"]) == []
-    assert values["has_matrix"] == "false"
+    assert json.loads(values["behavior_matrix"]) == []
+    assert json.loads(values["pipeline_matrix"]) == []
+    assert values["has_behavior_matrix"] == "false"
+    assert values["has_pipeline_matrix"] == "false"

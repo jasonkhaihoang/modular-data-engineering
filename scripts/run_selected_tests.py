@@ -26,12 +26,14 @@ def main(argv: list[str] | None = None) -> int:
     if not tests:
         print(f"No tests selected for {job}")
         return 0
+    raw_extra = os.environ.get("EXTRA_ARGS")
+    extra_args = json.loads(raw_extra) if raw_extra else job_def.get("extra_args", [])
     command = [
         sys.executable,
         "-m",
         "pytest",
         *tests,
-        *job_def.get("extra_args", []),
+        *extra_args,
         "-q",
     ]
     print("Running:", " ".join(command), flush=True)

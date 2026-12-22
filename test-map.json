@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Non-service behavior jobs run as a CI matrix generated from selected targets; new dbt/pipeline test files become dynamic matrix entries. Use `scripts/select_tests.py` to resolve paths; run selected tests with `scripts/run_selected_tests.py <job>`.",
+  "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Tests under tests/behavior and tests/pipeline are expanded into dynamic matrices (one entry per test file, including service-backed files); new test files are discovered automatically. Use scripts/select_tests.py to resolve paths; run selected tests with scripts/run_selected_tests.py <job>.",
   "jobs": {
     "unit-contract": {
       "tests": [
@@ -472,6 +472,13 @@
           "$file"
         ]
       }
+    },
+    {
+      "id": "behavior-service-dynamic-tests",
+      "match": [
+        "tests/behavior/service/test_*.py"
+      ],
+      "targets": "dynamic"
     },
     {
       "id": "behavior-service-support",

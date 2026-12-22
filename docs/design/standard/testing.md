@@ -44,14 +44,20 @@ pytest targets. `scripts/select_tests.py` resolves changed files (explicit
 `scripts/run_selected_tests.py <job>` runs one job's selected targets from the
 `TEST_TARGETS` JSON. Rules are first-match per file: trivial docs such as
 `docs/plans/**`, `docs/roadmap/**` and `docs/adr/**` select no tests; unmatched
-paths fall back to all jobs. Non-service behavior jobs run through the
-`behavior-tests` matrix (one runner per matrix entry). New
-`test_*.py` files under `tests/behavior/dbt/` or `tests/pipeline/` automatically
-become a dynamic matrix entry; other new test files are picked up by their
-suite's test-file rule; service-backed files still map explicitly to their
-Compose job. For a source-only change to include a brand-new test
-file, point the relevant map rule at it (or at its directory). Keep
-the map granular as new paths and tests land.
+paths fall back to all jobs. Tests under `tests/behavior/` run through the `test-behavior` dynamic
+matrix (one runner per test file, including `tests/behavior/service/`); tests
+under `tests/pipeline/` run through `test-pipeline`. New files under either
+directory are discovered automatically and become matrix entries without
+editing the workflow. Service-backed behavior files carry matrix service
+metadata (`serving`, `streaming`, or `all` for a new unclassified service
+file), so their runner starts the needed Compose services.
+
+"Source changes" means files outside the test tree (`src/`, `dbt/`, `cdc/`,
+`trino/`, config, etc.). Editing or adding a test file selects that test file
+automatically; a source-only change cannot infer test dependencies, so
+`test-map.json` maps it to relevant test targets (a test file or a directory
+whose tests are discovered). For a source-only change to include a brand-new
+test file, point the map rule at it or at its directory.
 
 ## Altitudes
 
@@ -180,13 +186,12 @@ Rules:
 - Quarantine/reject paths asserted, not just happy paths.
 - Suite budget: unit + contract suite < 5 min on a laptop (AC-9); moving
   Delta-heavy tests into behavior/pipeline keeps the fast suite fast.
-  Behavior/pipeline suites may take longer locally and run in parallel GitHub
-  Actions jobs (`unit-contract`, `behavior-seam`, `behavior-shell`,
-  `behavior-streaming-ingest`, `behavior-streaming-rt`, per-file
-  `behavior-dbt-*`, and per-domain `behavior-pipeline-e2e-*`) directly on
-  Linux workers. CI selects only the jobs and test targets matched by
-  `test-map.json` for the changed files. Behavior jobs are split so independent
-  seam/shell/streaming/dbt/pipeline suites run in parallel.
+  Behavior/pipeline suites may take longer locally and run in parallel on
+  GitHub Actions: `unit-contract` plus the dynamic `test-behavior` and
+  `test-pipeline` matrices directly on Linux workers. CI selects only the
+  tests matched by `test-map.json` for the changed files; each matrix entry
+  is one runner, so files under `tests/behavior/` and `tests/pipeline/` run in
+  parallel (including service-backed behavior files).
 - Local Linux parity: `Dockerfile.test` + `make test-container` runs the
   non-service suite in a plain Linux container on Docker Desktop (Python 3.11 +
   Java 17 + repo deps; no Docker daemon/socket/DinD). Service-backed tests run

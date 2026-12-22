@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve changed paths to targeted CI jobs and pytest targets via test-map.json."""
+"""Resolve changed paths to targeted CI jobs and pytest matrices via test-map.json."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_MAP = REPO / "test-map.json"
+BEHAVIOR_PREFIX = "tests/behavior/"
+PIPELINE_PREFIX = "tests/pipeline/"
+UNIT_JOB = "unit-contract"
 
 
 def _glob_regex(pattern: str) -> re.Pattern[str]:
@@ -51,17 +54,14 @@ def _dedupe(items: list[str]) -> list[str]:
     return result
 
 
-MATRIX_EXEMPT_JOBS = {"unit-contract", "behavior-service-serving", "behavior-service-streaming"}
-
-
 def _dynamic_job_name(changed_file: str) -> str:
     path = Path(changed_file)
-    if changed_file.startswith("tests/behavior/"):
+    if changed_file.startswith(BEHAVIOR_PREFIX):
         relative = path.relative_to("tests/behavior")
         area = relative.parts[0] if len(relative.parts) > 1 else "tests"
         return f"behavior-{area}-{path.stem.replace('_', '-')}"
-    if changed_file.startswith("tests/pipeline/"):
-        return f"behavior-pipeline-e2e-{path.stem.replace('_', '-')}"
+    if changed_file.startswith(PIPELINE_PREFIX):
+        return f"pipeline-{path.stem.replace('_', '-')}"
     return f"behavior-{path.stem.replace('_', '-')}"
 
 
@@ -86,7 +86,6 @@ def _add_targets(
     spec: object,
     changed_file: str,
     map_path: Path,
-    dynamic_jobs: set[str],
 ) -> None:
     if spec == "all":
         for job, job_def in jobs.items():
@@ -94,12 +93,10 @@ def _add_targets(
         return
     if spec == "dynamic":
         if (
-            changed_file.startswith(("tests/behavior/", "tests/pipeline/"))
+            changed_file.startswith((BEHAVIOR_PREFIX, PIPELINE_PREFIX))
             and (REPO / changed_file).exists()
         ):
-            job = _dynamic_job_name(changed_file)
-            dynamic_jobs.add(job)
-            targets_by_job.setdefault(job, []).append(changed_file)
+            targets_by_job.setdefault(_dynamic_job_name(changed_file), []).append(changed_file)
         else:
             for job in _suite_fallback_jobs(changed_file, jobs):
                 targets_by_job.setdefault(job, []).extend(jobs[job]["tests"])
@@ -143,12 +140,62 @@ def _prune_covered(targets: list[str]) -> list[str]:
     ]
 
 
+def _expand_test_files(targets: list[str]) -> set[str]:
+    files: set[str] = set()
+    for target in targets:
+        path = REPO / target
+        if path.is_file():
+            if path.name.startswith("test_") and path.suffix == ".py":
+                files.add(target)
+        elif path.is_dir():
+            for test_file in path.rglob("test_*.py"):
+                files.add(str(test_file.relative_to(REPO)))
+    return files
+
+
+def _service_kind(test_file: str, jobs: dict[str, dict]) -> str:
+    serving = _expand_test_files(jobs.get("behavior-service-serving", {}).get("tests", []))
+    streaming = _expand_test_files(jobs.get("behavior-service-streaming", {}).get("tests", []))
+    if test_file in serving:
+        return "serving"
+    if test_file in streaming:
+        return "streaming"
+    if test_file.startswith("tests/behavior/service/"):
+        return "all"
+    return "none"
+
+
+def _matrix_entry(test_file: str, jobs: dict[str, dict]) -> dict:
+    services = _service_kind(test_file, jobs)
+    return {
+        "name": test_file.removeprefix("tests/"),
+        "tests": [test_file],
+        "services": services,
+        "extra_args": ["-m", "service"] if services != "none" else [],
+    }
+
+
+def _build_matrices(test_files: set[str], jobs: dict[str, dict]) -> tuple[list[dict], list[dict]]:
+    behavior: list[dict] = []
+    pipeline: list[dict] = []
+    for test_file in sorted(test_files):
+        if test_file.startswith(BEHAVIOR_PREFIX):
+            behavior.append(_matrix_entry(test_file, jobs))
+        elif test_file.startswith(PIPELINE_PREFIX):
+            pipeline.append(_matrix_entry(test_file, jobs))
+    return behavior, pipeline
+
+
+def _selected_jobs(raw_targets: dict[str, list[str]], jobs: dict[str, dict]) -> list[str]:
+    ordered = [job for job in jobs if raw_targets.get(job)]
+    ordered += [job for job in raw_targets if job not in jobs]
+    return ordered
+
+
 def resolve_changes(files: list[str], map_data: dict, map_path: Path) -> dict:
     jobs = map_data["jobs"]
-    job_order = list(jobs)
     raw_targets: dict[str, list[str]] = {}
     matched_rules: list[str] = []
-    dynamic_jobs: set[str] = set()
 
     for changed_file in files:
         normalized = changed_file.replace("\\", "/")
@@ -164,64 +211,54 @@ def resolve_changes(files: list[str], map_data: dict, map_path: Path) -> dict:
             rule = {"id": "fallback", **map_data["fallback"]}
         if rule["id"] not in matched_rules:
             matched_rules.append(rule["id"])
-        _add_targets(raw_targets, jobs, rule["targets"], normalized, map_path, dynamic_jobs)
+        _add_targets(raw_targets, jobs, rule["targets"], normalized, map_path)
 
-    selected_jobs = [job for job in job_order if raw_targets.get(job)]
-    selected_jobs += [job for job in raw_targets if job not in jobs]
+    selected_jobs = _selected_jobs(raw_targets, jobs)
     targets = {job: _prune_covered(raw_targets[job]) for job in selected_jobs}
-    matrix = [
-        {"name": job, "tests": targets[job]}
-        for job in selected_jobs
-        if job not in MATRIX_EXEMPT_JOBS
-    ]
+    matrix_files: set[str] = set()
+    for job in selected_jobs:
+        matrix_files |= _expand_test_files(targets[job])
+    for changed_file in files:
+        normalized = changed_file.replace("\\", "/")
+        if (
+            normalized.startswith((BEHAVIOR_PREFIX, PIPELINE_PREFIX))
+            and Path(normalized).name.startswith("test_")
+            and normalized.endswith(".py")
+            and (REPO / normalized).exists()
+        ):
+            matrix_files.add(normalized)
+    behavior_matrix, pipeline_matrix = _build_matrices(matrix_files, jobs)
     return {
         "changed_files": files,
         "matched_rules": matched_rules,
         "jobs": selected_jobs,
         "targets": targets,
-        "matrix": matrix,
+        "behavior_matrix": behavior_matrix,
+        "pipeline_matrix": pipeline_matrix,
     }
 
 
-def _discover_dynamic_jobs(jobs: dict[str, dict]) -> dict[str, list[str]]:
-    covered: set[str] = set()
-    for job_def in jobs.values():
-        for target in job_def["tests"]:
-            path = REPO / target
-            if path.is_file():
-                covered.add(target)
-            elif path.is_dir():
-                for test_file in path.rglob("test_*.py"):
-                    covered.add(str(test_file.relative_to(REPO)))
-    discovered: dict[str, list[str]] = {}
-    for base in ("tests/behavior", "tests/pipeline"):
-        base_path = REPO / base
-        if not base_path.is_dir():
-            continue
-        for test_file in sorted(base_path.rglob("test_*.py")):
-            relative = str(test_file.relative_to(REPO))
-            if relative.startswith("tests/behavior/service/"):
-                continue
-            if relative not in covered:
-                discovered[_dynamic_job_name(relative)] = [relative]
-    return discovered
+def _all_test_files() -> set[str]:
+    files: set[str] = set()
+    for base in (BEHAVIOR_PREFIX, PIPELINE_PREFIX):
+        path = REPO / base.rstrip("/")
+        if path.is_dir():
+            for test_file in path.rglob("test_*.py"):
+                files.add(str(test_file.relative_to(REPO)))
+    return files
 
 
 def resolve_all(map_data: dict) -> dict:
     jobs = map_data["jobs"]
     targets = {job: list(job_def["tests"]) for job, job_def in jobs.items()}
-    targets.update(_discover_dynamic_jobs(jobs))
-    matrix = [
-        {"name": job, "tests": targets[job]}
-        for job in list(jobs) + [job for job in targets if job not in jobs]
-        if job not in MATRIX_EXEMPT_JOBS
-    ]
+    behavior_matrix, pipeline_matrix = _build_matrices(_all_test_files(), jobs)
     return {
         "changed_files": [],
         "matched_rules": ["all"],
-        "jobs": list(targets),
+        "jobs": list(jobs),
         "targets": targets,
-        "matrix": matrix,
+        "behavior_matrix": behavior_matrix,
+        "pipeline_matrix": pipeline_matrix,
     }
 
 
@@ -246,8 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--github-output", action="store_true", help="Write GitHub Actions outputs")
     args = parser.parse_args(argv)
 
-    map_path = Path(args.map)
-    map_data = json.loads(map_path.read_text())
+    map_data = json.loads(Path(args.map).read_text())
     if args.all:
         result = resolve_all(map_data)
     else:
@@ -257,23 +293,21 @@ def main(argv: list[str] | None = None) -> int:
             files = _git_files(args.base, args.head)
         else:
             parser.error("provide --files, --base, --all")
-        result = resolve_changes(files, map_data, map_path)
+        result = resolve_changes(files, map_data, Path(args.map))
 
     if args.github_output:
-        jobs_json = json.dumps(result["jobs"], separators=(",", ":"))
-        targets_json = json.dumps(result["targets"], separators=(",", ":"))
-        matrix_json = json.dumps(result.get("matrix", []), separators=(",", ":"))
-        print(f"jobs={jobs_json}")
-        print(f"targets={targets_json}")
-        print(f"matrix={matrix_json}")
-        print(f"has_matrix={'true' if result.get('matrix') else 'false'}")
+        print("jobs=" + json.dumps(result["jobs"], separators=(",", ":")))
+        print("targets=" + json.dumps(result["targets"], separators=(",", ":")))
+        print("behavior_matrix=" + json.dumps(result["behavior_matrix"], separators=(",", ":")))
+        print("pipeline_matrix=" + json.dumps(result["pipeline_matrix"], separators=(",", ":")))
+        print(f"has_behavior_matrix={'true' if result['behavior_matrix'] else 'false'}")
+        print(f"has_pipeline_matrix={'true' if result['pipeline_matrix'] else 'false'}")
         return 0
 
     if args.format == "text":
         print("jobs:", ", ".join(result["jobs"]) or "(none)")
-        for job in result["jobs"]:
-            print(f"  {job}: {' '.join(result['targets'][job])}")
-        print("matrix:", ", ".join(entry["name"] for entry in result.get("matrix", [])) or "(none)")
+        print("behavior matrix:", ", ".join(e["name"] for e in result["behavior_matrix"]) or "(none)")
+        print("pipeline matrix:", ", ".join(e["name"] for e in result["pipeline_matrix"]) or "(none)")
         return 0
     print(json.dumps(result, indent=2))
     return 0

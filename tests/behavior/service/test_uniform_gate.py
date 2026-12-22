@@ -26,7 +26,12 @@ ICEBERG_REST = f"{CATALOG_URL}/api/2.1/unity-catalog/iceberg"
 GATE_CATALOG = "uniform_gate"
 GATE_SCHEMA = "gold"
 GATE_TABLE = "gate_probe"
-GATE_STORAGE = Path(__file__).resolve().parents[2] / "data" / "lake" / "_gate"
+REPO_ROOT = next(
+    parent
+    for parent in Path(__file__).resolve().parents
+    if (parent / "pyproject.toml").exists()
+)
+GATE_STORAGE = REPO_ROOT / "data" / "lake" / "_gate"
 
 GATE_SCRIPT = """
 import json, os
