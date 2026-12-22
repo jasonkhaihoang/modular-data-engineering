@@ -32,13 +32,13 @@ domains:
     bronze/ingest.py    shared shell: read raw → enforce_source → append bronze + quarantine
     contracts/          check.py (enforce/assert gates) + specs/*.yaml (ODCS)
     streaming/          gold_port_performance_rt RtProduct (Delta CDF SQL + native Iceberg sink schema)
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_fake/run_real
+    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_synthetic/run_real
   src/finance/          finance (trade-finance) domain — same platform seams, no shipping imports
     generate/           applicants, letters_of_credit, presentations generator + dirty-data manifest
     bronze/ingest.py    finance ingest shell (source_trade_finance contract gate → bronze + quarantine)
     contracts/          check.py + specs/ (source_trade_finance + 3 gold ODCS contracts)
     streaming/          gold_document_discrepancies_rt RtProduct
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_fake/run_real
+    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_synthetic/run_real
 cdc/oltp/               Postgres OLTP DDL per domain (shipping_schema.sql, finance_schema.sql; wal_level=logical)
 cdc/debezium/           Debezium Postgres connector configs per domain (topic routing <domain>.<entity>.cdc,
                         Avro + Apicurio converter, natural-key key)
@@ -87,19 +87,19 @@ tests/
                         test_shipping_silver.py, test_shipping_gold.py,
                         test_finance_silver.py, test_finance_gold.py,
                         test_delta_cdf_merge.py (CDF window/rerun/full-refresh/SCD2)
-  pipeline/             fake-world e2e on explicit temp lake roots (run_fake) + determinism
-                        (shipping + finance, zero production data/lake changes) + streaming fake world
-                        (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_fake_world.py)
+  pipeline/             pipeline behavior e2e on explicit temp lake roots (run_synthetic) + determinism
+                        (shipping + finance, zero production data/lake changes) + streaming behavior
+                        (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_pipeline.py)
     service/            service-backed behavior tests (marker `service`): UC registration/three-part
                         read, Trino reads/bounds/freshness/read-only, UniForm V3 gate writing
                         data/lake/_gate, Kafka/Apicurio roundtrip, Schema Registry alignment,
-                        Entra/Docker auth; default pytest excludes them via -m "not service and not live"
-  live/                 reserved for future external SaaS/production live tests (marker `live`)
+                        Entra/Docker auth; included in default pytest and skip when services are down
+  live/                 reserved for future external SaaS/production live tests (marker `live`, excluded by default)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 data/reference/         vendored CPPI csv
 docs/functional/
   domains/              shipping.md, finance.md (domain FR/AC/TC)
-  platform/             ingestion.md, transformation.md, orchestration.md, serving.md, fake-world-harness.md
+  platform/             ingestion.md, transformation.md, orchestration.md, serving.md, behavior-harness.md
 docs/design/
   master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
@@ -124,7 +124,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 ## Commands
 
-- `.venv/bin/python -m pytest tests/ -q` — default suite (excludes `service` and `live` via `-m "not service and not live"`; needs `JAVA_HOME` → Java 17)
+- `.venv/bin/python -m pytest tests/ -q` — default suite (excludes only `live` via `-m "not live"`; service tests included and skip when services are down; needs `JAVA_HOME` → Java 17)
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
 - `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
 - `.venv/bin/python -m pytest tests/behavior/service -m service -q` (`make test-service`) — service-backed checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra-Docker); services must be up/seeded
@@ -136,7 +136,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
-- `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming fake world; service-backed Kafka tests live under `tests/behavior/service`)
+- `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming behavior; service-backed Kafka tests live under `tests/behavior/service`)
 - `make test` / `make test-service` / `make test-live` / `make clean` — default suite / service-backed suite / reserved external live suite / cleanup
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`

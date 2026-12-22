@@ -6,7 +6,7 @@ contracts, configuration, and table/control/checkpoint semantics. Do not test
 dbt Core CLI parsing/output, dbt-spark adapter internals, or Spark/Delta/UC/
 Trino/Kafka internals beyond what an ADR or `TC-N` requires; service-backed
 checks of our configuration and observable outcomes are allowed as opt-in
-`service` tests. Canonical terminology for fake-world tests, shell behavior
+`service` tests. Canonical terminology for behavior tests, shell behavior
 tests, pipeline e2e behavior tests, service-backed behavior tests and live
 tests is in [`CONTEXT.md`](../../../CONTEXT.md).
 
@@ -63,13 +63,13 @@ subdirectories.
     materialization cases live in `test_delta_cdf_merge.py`. Assert tables,
     rows, control versions and dbt test pass/fail outcomes — never CLI stdout
     or log formatting.
-- **Pipeline (composed wiring):** per-domain fake-world e2e on an explicit temp
-  lake root (`run_fake(spark, seed, scale, now, lake_root)`): `generate →
+- **Pipeline (composed wiring):** per-domain pipeline behavior e2e on an explicit temp
+  lake root (`run_synthetic(spark, seed, scale, now, lake_root)`): `generate →
   bronze → dbt silver → dbt gold`; returns stage frames; `run_verify` tests read
   the same temp lake through `DeltaStore`; determinism checks assert equal frames
-  and zero new files under `data/lake/`. The streaming fake world uses
+  and zero new files under `data/lake/`. The streaming behavior uses
   fixed-version Delta CDF fixtures and temp Delta sinks.
-- **Service-backed behavior (opt-in, marker `service`):**
+- **Service-backed behavior (included by default, marker `service`):**
   - `tests/behavior/service/`: our code against real pinned internal service
     containers — UC registration/three-part read, Trino reads/bounds/read-only/
     no static keys, UniForm freshness and catalog-managed V3 gate, Kafka/
@@ -78,11 +78,12 @@ subdirectories.
     service); their lifecycle, versions and test data are controlled by the
     test world. Pure config/helper halves stay in unit/behavior.
   - Marker `service` is registered in `pyproject.toml` with `--strict-markers`;
-    default `pytest` excludes both `service` and `live` tests
-    (`-m "not service and not live"`). Run explicitly with
-    `pytest tests/behavior/service -m service` (`make test-service`). The
-    UniForm gate writes under `data/lake/_gate` (isolated from domain lake
-    paths) and recreates its probe table.
+    default `pytest` excludes only external `live` tests (`-m "not live"`), so
+    service-backed tests are included by default and skip cleanly when
+    Compose/Docker services are down. Run them explicitly with
+    `pytest tests/behavior/service -m service` (`make test-service`) when
+    services are up. The UniForm gate writes under `data/lake/_gate` (isolated
+    from domain lake paths) and recreates its probe table.
 - **Live external (reserved, marker `live`):** opt-in checks against real
   third-party/production services we do not control; run with `pytest -m live`.
   Open-source services we run ourselves belong to service-backed behavior, not
@@ -95,11 +96,11 @@ tables (Parquet data + `_delta_log`), read/written through `DeltaStore`/Spark
 Delta with a `lake_root` override (or a scoped `paths.LAKE_ROOT` in seam tests).
 
 - `data/lake/` is never modified by tests; both shipping and finance
-  fake-world determinism tests assert zero production lake changes.
+  pipeline behavior determinism tests assert zero production lake changes.
 - `MemoryStore` remains only as the explicit `TableStore` seam adapter coverage
   where TC-20/TC-31 require it (`tests/behavior/seam/test_store.py`). No
-  `MemoryStore` in behavior/fake-world paths.
-- `run_fake` takes an explicit `lake_root`; when it creates its own temp root it
+  `MemoryStore` in behavior/behavior paths.
+- `run_synthetic` takes an explicit `lake_root`; when it creates its own temp root it
   cleans it up. `run_verify` tests receive a `DeltaStore`/temp lake instead of
   reconstructing a `MemoryStore` from frames.
 
@@ -138,7 +139,7 @@ Rules:
 
 - Root `tests/conftest.py`: session `spark` (real local Spark via `get_spark`,
   Spark 4 local stability with `spark.default.parallelism=2`), `entra`, and
-  shared shipping/finance fake-world fixtures on explicit temp lake roots with
+  shared shipping/finance behavior fixtures on explicit temp lake roots with
   cleanup.
 - `tests/behavior/dbt/conftest.py`: session-scoped `base_lake`,
   `incremental_state`, `finance_dbt_lake`, `finance_history_lake` (shared

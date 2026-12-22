@@ -24,9 +24,9 @@ FUNCTIONAL = REPO / "docs" / "functional"
 AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
-# Approved but not yet implemented IDs: none. Serving-auth live tests (TC-65,
-# AC-26) land under tests/live; MinIO credential vending and Entra OIDC token
-# propagation remain M5/user-tenant items (ADR 0008/0009).
+# Approved but not yet implemented IDs: none. Serving-auth service-backed tests
+# (TC-65, AC-26) live under tests/behavior/service; MinIO credential vending and
+# Entra OIDC token propagation remain M5/user-tenant items (ADR 0008/0009).
 _PENDING_AC: set[str] = set()
 _PENDING_TC: set[str] = set()
 

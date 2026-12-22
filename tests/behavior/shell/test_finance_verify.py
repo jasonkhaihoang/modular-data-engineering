@@ -4,9 +4,9 @@ from data_platform.io import DeltaStore
 from finance.pipeline import GOLD_TABLES, run_verify
 
 
-def test_run_verify_all_ok(spark, finance_fake_world_out, finance_fake_lake):
+def test_run_verify_all_ok(spark, finance_pipeline_out, finance_pipeline_lake):
     """TC-53: run_verify reports finance gold counts and all invariants hold."""
-    store = DeltaStore(spark, domain="finance", lake_root=finance_fake_lake)
+    store = DeltaStore(spark, domain="finance", lake_root=finance_pipeline_lake)
     result = run_verify(store)
     assert result["lc_exposure_rows"] > 0
     assert result["portfolio_summary_rows"] > 0
@@ -16,11 +16,11 @@ def test_run_verify_all_ok(spark, finance_fake_world_out, finance_fake_lake):
     assert result["discrepancy_rate_ok"]
 
 
-def test_run_verify_flags_empty_gold(spark, finance_fake_world_out, tmp_path):
+def test_run_verify_flags_empty_gold(spark, finance_pipeline_out, tmp_path):
     """TC-53: run_verify flags zero gold rows."""
     store = DeltaStore(spark, domain="finance", lake_root=tmp_path / "empty_lake")
     for table in GOLD_TABLES:
-        store.write(table, finance_fake_world_out[table].limit(0))
+        store.write(table, finance_pipeline_out[table].limit(0))
     result = run_verify(store)
     assert result["lc_exposure_rows"] == 0
     assert result["portfolio_summary_rows"] == 0

@@ -15,7 +15,7 @@ Batch and streaming transforms with ODCS gates: dbt SQL models own batch silver/
 
 ## 3. Non-functional
 
-Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Unit + contract suite < 5 min on a laptop; fake-world/behaviour suite may run longer (both run locally now, wired into CI/CD later). Deterministic seeds. No credentials needed (CPPI CSV vendored under `data/reference/`).
+Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Unit + contract suite < 5 min on a laptop; behavior/behaviour suite may run longer (both run locally now, wired into CI/CD later). Deterministic seeds. No credentials needed (CPPI CSV vendored under `data/reference/`).
 
 ## 4. Acceptance
 
@@ -23,7 +23,7 @@ Local-first: `pip install pyspark` + Java 17, Delta OSS, pytest. Unit + contract
 - **AC-2 Reject paths asserted:** quarantine/reject assertions (reason codes, counts) present for each transform (ingestion shells, dbt quarantine models, streaming) — not happy-paths only.
 - **AC-3 Contracts valid:** contract tests pass — every domain's ODCS YAMLs parse and validate against the official ODCS v3.2.0 JSON schema; source contracts align with Avro schemas.
 - **AC-8 I/O discipline:** ingestion/streaming Python cores take DataFrames and never import `io`/read files, env or singletons; batch model I/O only through dbt/Spark/Delta.
-- **AC-9 Suite budget:** unit + contract suite runs < 5 min on a laptop; deterministic under fixed seeds; the fake-world/behaviour suite may run longer (local now, CI/CD later).
+- **AC-9 Suite budget:** unit + contract suite runs < 5 min on a laptop; deterministic under fixed seeds; the behavior/behaviour suite may run longer (local now, CI/CD later).
 
 ## Test cases
 

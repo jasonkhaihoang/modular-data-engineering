@@ -1,4 +1,4 @@
-"""AC-25, TC-58, TC-60, TC-61: streaming fake world on Delta CDF fixtures (no Kafka).
+"""AC-25, TC-58, TC-60, TC-61: streaming behavior on Delta CDF fixtures (no Kafka).
 
 Fixtures are tiny Delta tables with CDF enabled and fixed versions; products
 merge into temp Delta sinks via the same SQL-in-foreachBatch micro-batch code
@@ -156,7 +156,7 @@ def test_rt_examples(spark, tmp_path):
     assert FINANCE_PRODUCT.sink_format == "iceberg"
 
 
-def test_streaming_fake_world_deterministic(spark, tmp_path):
+def test_streaming_pipeline_deterministic(spark, tmp_path):
     """TC-61, AC-25: two runs over the same fixed CDF fixtures produce equal frames."""
     root = paths.LAKE_ROOT
     before = (

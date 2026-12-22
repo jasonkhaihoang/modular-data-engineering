@@ -24,7 +24,7 @@ flowchart LR
         SI2 --> RT2[gold.document_discrepancies_rt<br/>native Iceberg]
     end
 
-    PLAT[Shared platform<br/>contracts · ingest shells · dbt · streaming · UC/Trino · fake-world harness]
+    PLAT[Shared platform<br/>contracts · ingest shells · dbt · streaming · UC/Trino · behavior harness]
     PLAT -. same mechanics .-> SHIP
     PLAT -. same mechanics .-> FIN
 ```
@@ -150,9 +150,9 @@ Each domain has source and gold ODCS YAML contracts. Gates read the YAML, and mu
 
 Tests are organised by altitude and keep the production lake untouched:
 
-- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_fake(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/fake-world paths; it remains only as the explicit `TableStore` seam adapter test.
-- Fake-world checks assert non-empty gold products, schema alignment across stages, gold invariants, and identical results for two same-seed runs with zero production `data/lake/` files touched. The real `stream_rt` job is tested against seeded temp Delta CDF snapshots with checkpoint restart and idempotent replay.
-- A streaming fake world uses fixed-version Delta CDF fixtures and temporary Delta sinks (no Kafka) to test RT products, replay idempotency, and determinism.
+- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_synthetic(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/behavior paths; it remains only as the explicit `TableStore` seam adapter test.
+- Behavior checks assert non-empty gold products, schema alignment across stages, gold invariants, and identical results for two same-seed runs with zero production `data/lake/` files touched. The real `stream_rt` job is tested against seeded temp Delta CDF snapshots with checkpoint restart and idempotent replay.
+- A streaming behavior uses fixed-version Delta CDF fixtures and temporary Delta sinks (no Kafka) to test RT products, replay idempotency, and determinism.
 - Service-backed behavior checks (opt-in `service` marker, excluded by default `pytest`; run `pytest tests/behavior/service -m service`) cover UC/Trino/UC Iceberg REST, the UniForm V3 gate, Schema Registry alignment, Debezium → Kafka → Spark streaming, and serving auth/Docker checks; they skip cleanly when services are down. Pure config assertions stay in unit tests.
 
 ## 5. What the data marts are worth
@@ -177,17 +177,17 @@ The value is the decisions and trust the products enable, not the table count.
 
 - **One governed path:** all domains publish through the same UC catalogs and read-only Trino path (`<domain>_<env>.<layer>.<entity>`), with no cross-domain name collisions.
 - **Lower cost and fresher data:** CDF-driven incremental dbt models avoid full scans; streaming refreshes only selected RT products; native Iceberg RT tables avoid UniForm conversion lag.
-- **Trust:** contracts, reason-coded quarantine, deterministic dirty data, fake-world determinism, and AC/TC traceability make failures reproducible and visible.
+- **Trust:** contracts, reason-coded quarantine, deterministic dirty data, pipeline behavior determinism, and AC/TC traceability make failures reproducible and visible.
 - **Extensible:** a new domain plugs into the same generator, contracts, ingestion shell, dbt engine, streaming, and harness seams.
 
 ## 6. Concrete examples
 
-- **Shipping:** SGSIN has `LOAD`/`DISCHARGE` events for three January voyages with TEU 2, 2, and 3. `gold_port_performance` reports `vessel_calls = 3` and `total_teu = 7`; dwell is the first-to-last event span per voyage-port, and on-time % is the share of voyages arriving no later than planned. The streaming fake-world fixture asserts `SGSIN`, `total_teu = 7`, and `avg_dwell_hrs = 48.0`.
+- **Shipping:** SGSIN has `LOAD`/`DISCHARGE` events for three January voyages with TEU 2, 2, and 3. `gold_port_performance` reports `vessel_calls = 3` and `total_teu = 7`; dwell is the first-to-last event span per voyage-port, and on-time % is the share of voyages arriving no later than planned. The streaming behavior fixture asserts `SGSIN`, `total_teu = 7`, and `avg_dwell_hrs = 48.0`.
 - **Finance:** an applicant has one USD LC of 1,000 with presentations of 200 and 100. `gold_lc_exposure` reports `lc_count = 1`, `total_issued = 1000`, `total_drawn = 300`, and `utilization_pct = 30.0`. If one of two invoice presentations has a discrepancy, `gold_document_discrepancies` reports `50%` for that month and document type.
 
 ## 7. Where to look next
 
 - [Master architecture](../design/master/architecture.md) — seams, dbt/streaming architecture, serving, testing altitudes.
 - [Shipping design](../design/domains/shipping.md) and [Finance design](../design/domains/finance.md) — ubiquitous language, KPIs, business rules, data model.
-- [Fake-world harness spec](../functional/platform/fake-world-harness.md) — `run_fake` contract and test cases.
+- [Behavior harness spec](../functional/platform/behavior-harness.md) — `run_synthetic` contract and test cases.
 - [REPO_MAP](../REPO_MAP.md) — layout and run/query commands.

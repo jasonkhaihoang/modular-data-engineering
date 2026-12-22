@@ -4,8 +4,8 @@ from data_platform.io import DeltaStore
 from shipping.pipeline import GOLD_TABLES, run_verify
 
 
-def test_run_verify_all_ok(spark, fake_world_out, shipping_fake_lake):
-    store = DeltaStore(spark, domain="shipping", lake_root=shipping_fake_lake)
+def test_run_verify_all_ok(spark, pipeline_out, shipping_pipeline_lake):
+    store = DeltaStore(spark, domain="shipping", lake_root=shipping_pipeline_lake)
     result = run_verify(store)
     assert result["port_performance_rows"] > 0
     assert result["voyage_economics_rows"] > 0
@@ -14,10 +14,10 @@ def test_run_verify_all_ok(spark, fake_world_out, shipping_fake_lake):
     assert result["teu_ok"] and result["journeys_ok"]
 
 
-def test_run_verify_flags_empty_gold(spark, fake_world_out, tmp_path):
+def test_run_verify_flags_empty_gold(spark, pipeline_out, tmp_path):
     store = DeltaStore(spark, domain="shipping", lake_root=tmp_path / "empty_lake")
     for table in GOLD_TABLES:
-        store.write(table, fake_world_out[table].limit(0))
+        store.write(table, pipeline_out[table].limit(0))
     result = run_verify(store)
     assert result["port_performance_rows"] == 0
     assert result["voyage_economics_rows"] == 0

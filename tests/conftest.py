@@ -24,29 +24,29 @@ def entra() -> EntraOidcConfig:
 
 
 @pytest.fixture(scope="session")
-def shipping_fake_lake(tmp_path_factory):
-    lake = tmp_path_factory.mktemp("shipping_fake_world") / "lake"
+def shipping_pipeline_lake(tmp_path_factory):
+    lake = tmp_path_factory.mktemp("shipping_pipeline") / "lake"
     yield lake
     shutil.rmtree(lake, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
-def fake_world_out(spark, shipping_fake_lake):
-    """One default fake-world run on a temp Delta lake shared by e2e and verify tests."""
-    from shipping.pipeline import run_fake
+def pipeline_out(spark, shipping_pipeline_lake):
+    """One default behavior run on a temp Delta lake shared by e2e and verify tests."""
+    from shipping.pipeline import run_synthetic
 
-    return run_fake(spark, seed=7, scale="tiny", lake_root=shipping_fake_lake)
+    return run_synthetic(spark, seed=7, scale="tiny", lake_root=shipping_pipeline_lake)
 
 
 @pytest.fixture(scope="session")
-def finance_fake_lake(tmp_path_factory):
-    lake = tmp_path_factory.mktemp("finance_fake_world") / "lake"
+def finance_pipeline_lake(tmp_path_factory):
+    lake = tmp_path_factory.mktemp("finance_pipeline") / "lake"
     yield lake
     shutil.rmtree(lake, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
-def finance_fake_world_out(spark, finance_fake_lake):
-    from finance.pipeline import run_fake
+def finance_pipeline_out(spark, finance_pipeline_lake):
+    from finance.pipeline import run_synthetic
 
-    return run_fake(spark, seed=7, scale="tiny", lake_root=finance_fake_lake)
+    return run_synthetic(spark, seed=7, scale="tiny", lake_root=finance_pipeline_lake)

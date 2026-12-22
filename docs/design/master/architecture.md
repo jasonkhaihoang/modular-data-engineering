@@ -154,7 +154,7 @@ Two independent micro-batch speeds:
 
 - **CDC transport + schema gate:** `data_platform.cdc` owns topic layout (`<domain>.<entity>.cdc`, natural-key key, 3 partitions default), ODCS→Avro derivation (row + Debezium 2.x envelope wire schema), structural validation and backward-compatibility checks, the Apicurio/Confluent-compatible registry client, the producer structural gate, and `setup.py` (topics + schema alignment + Debezium connector registration). `cdc/debezium/*.json` configures Debezium Postgres per domain; `cdc/oltp/*.sql` defines the OLTP tables. `setup.py` registers ODCS-derived envelopes for new subjects and otherwise aligns the registered schema's `after` row fields with ODCS (Debezium auto-registers its own `Envelope`), refusing misaligned schemas.
 - **Streaming bronze:** `data_platform.streaming.ingest` decodes both Confluent (5-byte) and Apicurio/Debezium legacy (9-byte) Avro framing, applies the domain contract gate as a safety net, quarantines poison/contract breaches with reason codes, and appends to bronze Delta with CDF enabled using per-`batch_id` Delta `txnAppId`/`txnVersion` for idempotent checkpoint replay. `streaming.cli` runs Kafka → bronze (5 min default, `--available-now` for smoke).
-- **RT products:** `data_platform.streaming.rt` + `iceberg.py` implement `RtProduct` (default 30 min, 1–50 configurable), `foreachBatch` SQL over `rt_changes` + snapshot views, idempotent natural-key MERGE, and native Iceberg sinks through UC Iceberg REST (`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`, catalog `uc_iceberg`, warehouse `<domain>_dev`); `DeltaRtSink` covers fake-world temp sinks. Products: `shipping.streaming.gold_port_performance_rt`, `finance.streaming.gold_document_discrepancies_rt`.
+- **RT products:** `data_platform.streaming.rt` + `iceberg.py` implement `RtProduct` (default 30 min, 1–50 configurable), `foreachBatch` SQL over `rt_changes` + snapshot views, idempotent natural-key MERGE, and native Iceberg sinks through UC Iceberg REST (`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`, catalog `uc_iceberg`, warehouse `<domain>_dev`); `DeltaRtSink` covers behavior temp sinks. Products: `shipping.streaming.gold_port_performance_rt`, `finance.streaming.gold_document_discrepancies_rt`.
 - **Watermark reference ingestion:** `data_platform.watermark.ingest_watermark` appends rows newer than the persisted `updated_at` watermark (plus late new keys), quarantines bad watermarks, and leaves reruns idempotent; `shipping` routes `cppi` through it and dbt `silver_port_reference_history` is an SCD2 snapshot over the snapshots.
 - **Live validation (local Compose):** Debezium Postgres → Kafka KRaft → Spark Structured Streaming bronze (CDF enabled; checkpoint resumed after an OLTP update: 1 → 2 rows) and Spark → UC Iceberg REST → native Iceberg `gold_port_performance_rt` / `gold_document_discrepancies_rt` (2/3 rows; UC `ICEBERG`/`MANAGED`) → Trino `shipping_dev`/`finance_dev` (counts/bounds match; no UniForm). Replaying the CDF window into the Iceberg sink kept the natural-key count unchanged. UC 0.8 needs `UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` for managed Iceberg creates; MinIO credential vending + Entra OIDC remain M5/tenant items (ADR 0007/0008/0009). Finance Debezium connector config exists but only shipping was exercised against live Debezium; finance RT was validated from CDF fixtures against `finance_dev`.
 
@@ -202,7 +202,7 @@ scripts/start_thriftserver.sh  local/Compose Thrift Server launcher
 semantic/shipping/     canonical Ossie semantic model
 semantic/finance/      canonical Ossie semantic model
 dags/                  one Airflow DAG per domain (shipping.py, finance.py)
-tests/                 unit/ (pure/static logic) + contract/ (schema validation per domain) + behavior/ (seam, shell, streaming, dbt on real temp Delta) + pipeline/ (composed fake-world batch & streaming per domain) + live/ (opt-in UC/Trino/Kafka/Entra/Docker)
+tests/                 unit/ (pure/static logic) + contract/ (schema validation per domain) + behavior/ (seam, shell, streaming, dbt on real temp Delta) + pipeline/ (composed behavior batch & streaming per domain) + live/ (opt-in UC/Trino/Kafka/Entra/Docker)
 data/lake/<domain>/    delta lake: raw/bronze/silver/gold + control (local FS dev / MinIO target)
 data/reference/        vendored reference data (shipping CPPI)
 trino/catalog/         one properties file per <domain>_<env> (read-only UC Iceberg REST) + gate catalog + gitignored metastore/
@@ -228,7 +228,7 @@ Platform shells hold mechanics parameterized by domain rules; domain bindings in
 Tests are organised by altitude (layout, boundary and real-temp-Delta rules in
 `docs/design/standard/testing.md`): unit/contract (pure logic, static checks,
 contracts) → behavior (one job at a time on real temporary Delta: seam, shell,
-streaming, dbt) → pipeline (composed fake-world e2e on temp Delta) → live
+streaming, dbt) → pipeline (composed pipeline behavior e2e on temp Delta) → live
 (opt-in external services). Test our Python logic, shells, dbt model SQL,
 macros, materializations, contracts, configuration and table/control/checkpoint
 semantics — never dbt Core CLI stdout/log formatting, dbt-spark adapter
@@ -252,15 +252,15 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   tiny temp Delta fixtures through the Spark Thrift Server, with session
   fixtures in `tests/behavior/dbt/conftest.py` so splitting files does not
   multiply dbt runs. No production `data/lake/` writes; `MemoryStore` is not
-  used in behavior/fake-world paths. Defends AC-1, AC-2, AC-14.
-- **Pipeline — composed fake world (real temporary Delta):**
-  `tests/pipeline/test_fake_world.py` and
-  `tests/pipeline/test_fake_world_finance.py` run `run_fake(... lake_root=...)`
+  used in behavior/behavior paths. Defends AC-1, AC-2, AC-14.
+- **Pipeline — composed behavior (real temporary Delta):**
+  `tests/pipeline/test_shipping_pipeline.py` and
+  `tests/pipeline/test_finance_pipeline.py` run `run_synthetic(... lake_root=...)`
   for generate → bronze → dbt silver → dbt gold; `run_verify` tests read the
   same temp lake via `DeltaStore`; determinism asserts equal frames and zero
-  production lake changes; `tests/pipeline/test_streaming_fake_world.py` covers
+  production lake changes; `tests/pipeline/test_streaming_pipeline.py` covers
   fixed-version CDF fixtures, temp Delta sinks and deterministic streaming
-  fake-world runs. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18,
+  behavior runs. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18,
   AC-19, AC-25.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
   Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
@@ -300,7 +300,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   SQL/MERGE on temp Delta fixtures;
   `tests/behavior/streaming/test_streaming_rt_job.py` covers the real
   `stream_rt` job with seeded CDF snapshots, checkpoint restart and replay;
-  `tests/pipeline/test_streaming_fake_world.py` covers RT examples, bronze CDF
+  `tests/pipeline/test_streaming_pipeline.py` covers RT examples, bronze CDF
   replay and deterministic CDF fixtures without external services. Defends
   AC-23, AC-25.
 - **Watermark ingestion:** `tests/behavior/shell/test_watermark_ingest.py`
@@ -329,7 +329,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 
 ## 10. Deployment and storage
 
-**Storage:** local filesystem under `data/lake/` for local dev and unit/fake tests now; **MinIO** (S3-compatible object storage) as the lakehouse storage layer for the Compose/K8s target — Delta tables, checkpoints, streaming/dbt artefacts — behind a configurable storage root (`file://data/lake` locally, `s3://lake/<domain>/...` on MinIO) so Spark, dbt, UC and Trino read the same lake; cloud object storage later. Hot/cold data tiering is planned in the [roadmap](../../roadmap/roadmap.md).
+**Storage:** local filesystem under `data/lake/` for local dev and unit/behavior tests now; **MinIO** (S3-compatible object storage) as the lakehouse storage layer for the Compose/K8s target — Delta tables, checkpoints, streaming/dbt artefacts — behind a configurable storage root (`file://data/lake` locally, `s3://lake/<domain>/...` on MinIO) so Spark, dbt, UC and Trino read the same lake; cloud object storage later. Hot/cold data tiering is planned in the [roadmap](../../roadmap/roadmap.md).
 
 **Now (local-first):** Docker Compose brings up Postgres (OLTP + Airflow metadata), Kafka KRaft, Schema Registry, Debezium/Kafka Connect, Spark Thrift Server (`spark-thriftserver`), MinIO (target storage path), Airflow, Unity Catalog, Trino, Cube, Superset, Grafana; streaming jobs and dbt run locally or as containers; checkpoints on a host volume or MinIO.
 

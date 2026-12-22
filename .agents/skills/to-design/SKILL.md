@@ -70,7 +70,7 @@ applies it to a spec and writes the doc down.
    - *Contract placement*: which contract gates which stage, format-only vs
      runtime enforcement.
    - *Testing strategy*: the four altitudes per `AGENTS.md` testing doctrine
-     (thin interface, imperative shell, fake-world e2e, real smoke e2e —
+     (thin interface, imperative shell, pipeline behavior e2e, real smoke e2e —
      never inner pure functions directly) plus what each asserts.
    - *Decisions*: choice + why, one row per locked decision.
    - *Build order*: slice sequence with the harness spec linked.

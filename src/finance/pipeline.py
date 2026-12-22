@@ -114,19 +114,19 @@ def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
     return result
 
 
-def run_fake(
+def run_synthetic(
     spark,
     seed: int = 7,
     scale: str = "tiny",
     now: datetime | None = None,
     lake_root: str | Path | None = None,
 ) -> dict[str, DataFrame]:
-    """Fake-world e2e on real temporary Delta tables (never the production lake)."""
+    """Pipeline behavior e2e on real temporary Delta tables (never the production lake)."""
     owns_lake = lake_root is None
     lake = (
         Path(lake_root)
         if lake_root is not None
-        else Path(tempfile.mkdtemp(prefix="finance_fake_lake_"))
+        else Path(tempfile.mkdtemp(prefix="finance_pipeline_lake_"))
     )
     store = DeltaStore(spark, domain="finance", lake_root=lake)
     try:

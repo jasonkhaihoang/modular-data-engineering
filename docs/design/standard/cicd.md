@@ -10,16 +10,16 @@ CI/CD is delivery process, not a functional capability: it has no spec under
 - Pre-commit hygiene: `scripts/pre-commit.sh` runs `git diff --cached --check`
   (whitespace/conflict markers); install with `make install-hooks`.
 - `pytest tests/` is the pre-merge gate with `service` and `live` markers
-  registered and excluded by default (`--strict-markers -m "not service and not live"`):
+  registered and default excluding only `live` (`--strict-markers -m "not live"`):
   unit + contract logic/static/contract suites, behavior suites against real
-  temporary Delta (seam, shell, streaming, dbt), composed pipeline fake-world
-  e2e, AC/TC traceability (`tests/unit/test_traceability.py`) and
+  temporary Delta (seam, shell, streaming, dbt), composed pipeline behavior
+  e2e, service-backed tests (which skip cleanly when Compose/Docker services
+  are down), AC/TC traceability (`tests/unit/test_traceability.py`) and
   docs/test-reference checks (`tests/unit/test_docs_references.py`).
-- `pytest tests/behavior/service -m service` (`make test-service`) is the
+- `pytest tests/behavior/service -m service` (`make test-service`) runs the
   service-backed behavior gate for real pinned internal services (UC/Trino/
-  UniForm gate/Kafka/Apicurio/Entra-Docker auth); tests skip cleanly when
-  Compose or Docker services are down. `live` remains reserved for future real
-  external/production services.
+  UniForm gate/Kafka/Apicurio/Entra-Docker auth) with services up. `live`
+  remains reserved for future real external/production services.
 - `make run-shipping` / `make run-finance` is the real smoke gate (needs Unity
   Catalog for UC registration; set `UNITY_CATALOG_URL=` to skip).
 - Local macOS parity: `Dockerfile.test` + `make test-container` runs the default

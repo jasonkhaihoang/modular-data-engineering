@@ -1,11 +1,11 @@
-"""AC-4, AC-15, AC-16, AC-18, AC-19, TC-46, TC-47, TC-48: finance fake-world e2e, invariants, determinism."""
+"""AC-4, AC-15, AC-16, AC-18, AC-19, TC-46, TC-47, TC-48: finance pipeline behavior e2e, invariants, determinism."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from data_platform.io import paths
-from finance.pipeline import run_fake
+from finance.pipeline import run_synthetic
 
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
@@ -17,25 +17,25 @@ def _lake_files():
     return {str(p) for p in root.rglob("*") if p.is_file()}
 
 
-def test_fake_world_end_to_end(finance_fake_world_out):
+def test_pipeline_end_to_end(finance_pipeline_out):
     """TC-46, AC-18: all three finance gold products are non-empty through dbt."""
     for name in (
         "gold_lc_exposure",
         "gold_portfolio_summary",
         "gold_document_discrepancies",
     ):
-        assert finance_fake_world_out[name].count() > 0, name
+        assert finance_pipeline_out[name].count() > 0, name
 
 
-def test_fake_world_gold_invariants(finance_fake_world_out):
+def test_pipeline_gold_invariants(finance_pipeline_out):
     """TC-47, AC-19: amounts >= 0, utilization/discrepancy rates in [0, 100]."""
-    exposure = finance_fake_world_out["gold_lc_exposure"]
+    exposure = finance_pipeline_out["gold_lc_exposure"]
     assert exposure.filter("total_issued < 0 OR total_drawn < 0").count() == 0
     assert exposure.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
-    summary = finance_fake_world_out["gold_portfolio_summary"]
+    summary = finance_pipeline_out["gold_portfolio_summary"]
     assert summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
     assert summary.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
-    discrepancies = finance_fake_world_out["gold_document_discrepancies"]
+    discrepancies = finance_pipeline_out["gold_document_discrepancies"]
     assert discrepancies.filter("discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100").count() == 0
 
 
@@ -46,18 +46,18 @@ def _comparable(df):
     )
 
 
-def test_fake_world_deterministic(spark, tmp_path):
+def test_pipeline_deterministic(spark, tmp_path):
     """TC-48: two same-seed runs are equal and touch zero production lake files."""
     before = _lake_files()
     one = {
         k: _comparable(v)
-        for k, v in run_fake(
+        for k, v in run_synthetic(
             spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run1"
         ).items()
     }
     two = {
         k: _comparable(v)
-        for k, v in run_fake(
+        for k, v in run_synthetic(
             spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run2"
         ).items()
     }
@@ -67,13 +67,13 @@ def test_fake_world_deterministic(spark, tmp_path):
     assert _lake_files() == before
 
 
-def test_fake_world_wiring_schemas_line_up(finance_fake_world_out):
+def test_pipeline_wiring_schemas_line_up(finance_pipeline_out):
     """TC-48: bronze/silver/gold columns line up across stages."""
-    bronze_cols = set(finance_fake_world_out["bronze_applicants"].columns)
+    bronze_cols = set(finance_pipeline_out["bronze_applicants"].columns)
     assert {"applicant_id", "applicant_name", "country", "credit_rating", "_ingest_ts", "_source_file"} <= bronze_cols
-    silver_cols = set(finance_fake_world_out["silver_applicants"].columns)
+    silver_cols = set(finance_pipeline_out["silver_applicants"].columns)
     assert {"applicant_id", "applicant_name", "country", "credit_rating"} <= silver_cols
-    exposure_cols = set(finance_fake_world_out["gold_lc_exposure"].columns)
+    exposure_cols = set(finance_pipeline_out["gold_lc_exposure"].columns)
     assert {
         "applicant_id",
         "country",
@@ -84,9 +84,9 @@ def test_fake_world_wiring_schemas_line_up(finance_fake_world_out):
         "total_drawn",
         "utilization_pct",
     } <= exposure_cols
-    summary_cols = set(finance_fake_world_out["gold_portfolio_summary"].columns)
+    summary_cols = set(finance_pipeline_out["gold_portfolio_summary"].columns)
     assert {"month", "currency", "lc_count", "issued_amount", "drawn_amount", "utilization_pct"} <= summary_cols
-    disc_cols = set(finance_fake_world_out["gold_document_discrepancies"].columns)
+    disc_cols = set(finance_pipeline_out["gold_document_discrepancies"].columns)
     assert {
         "month",
         "doc_type",

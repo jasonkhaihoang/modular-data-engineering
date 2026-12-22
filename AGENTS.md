@@ -21,20 +21,19 @@ internals beyond what an ADR or `TC-N` requires. Full rules:
   bronze/watermark/verify/streaming ingest/generator CLI; streaming = RT SQL
   and the real `stream_rt` job on temp Delta CDF fixtures with checkpoint
   restart/replay; dbt = shipping/finance silver/gold on temp Delta through the
-  Thrift Server with shared session fixtures. No `MemoryStore` in behavior or
-  fake-world paths; `data/lake/` untouched.
-- **Pipeline (`tests/pipeline`):** composed fake-world e2e per domain on an
-  explicit temp `lake_root` (`run_fake`), stage wiring/schema alignment, gold
+  Thrift Server with shared session fixtures. No `MemoryStore` in behavior paths; `data/lake/` untouched.
+- **Pipeline (`tests/pipeline`):** composed pipeline behavior e2e per domain on an
+  explicit temp `lake_root` (`run_synthetic`), stage wiring/schema alignment, gold
   invariants, determinism with zero production `data/lake/` changes, `run_verify`
   over the temp lake via `DeltaStore`, and streaming CDF fixtures/temp sinks.
-- **Service-backed behavior (`tests/behavior/service`, opt-in marker `service`):**
+- **Service-backed behavior (`tests/behavior/service`, marker `service`):**
   real pinned internal service containers (UC registration/three-part read,
   Trino reads/bounds/freshness/read-only/no static keys, UniForm V3 gate,
   Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth
-  denial). Default `pytest` excludes service and live tests
-  (`-m "not service and not live"`); run with
-  `pytest tests/behavior/service -m service`. Tests skip when services are
-  down; pure config halves stay in unit/behavior.
+  denial). Default `pytest` excludes only `live` (`-m "not live"`), so
+  service-backed tests are included by default and skip when services are down;
+  run them explicitly with `pytest tests/behavior/service -m service` when
+  services are up. Pure config halves stay in unit/behavior.
 - **Live external (reserved marker `live`):** opt-in checks against real
   third-party/production services we do not control; run with `pytest -m live`.
 - **Invariants:** gold sanity bounds (dwell ≥ 0, on-time % ∈ [0,100], TEU > 0),

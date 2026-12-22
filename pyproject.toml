@@ -34,7 +34,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers -m 'not service and not live'"
+addopts = "--strict-markers -m 'not live'"
 markers = [
   "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
   "live: opt-in external live tests against real third-party/production services; run with pytest -m live",

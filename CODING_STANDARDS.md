@@ -31,7 +31,7 @@ holds the judgement calls a reviewer must weigh.
 - Put a test at the lowest altitude that proves the behaviour (see
   `docs/design/standard/testing.md`): pure/static unit or contract, behavior for
   one job against real temporary Delta (`seam`, `shell`, `streaming`, `dbt`),
-  composed pipeline fake-world e2e, opt-in service-backed behavior, or reserved external live checks.
+  composed pipeline pipeline behavior e2e, opt-in service-backed behavior, or reserved external live checks.
 - Assert the observable contract (tables, counts, reason codes, control versions,
   bounds) over implementation details. Do not mock cores, assert dbt CLI
   stdout/log formatting, or test engine internals beyond ADR/TC requirements.

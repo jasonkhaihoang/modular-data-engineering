@@ -98,7 +98,7 @@ class RtSink(Protocol):
 
 
 class DeltaRtSink:
-    """Temp Delta sink for fake-world/streaming tests (same MERGE semantics, no Iceberg)."""
+    """Temp Delta sink for behavior/streaming tests (same MERGE semantics, no Iceberg)."""
 
     def __init__(self, lake_root: str | Path):
         self.lake_root = Path(lake_root)

@@ -1,4 +1,4 @@
-# Platform — Fake-World Harness Spec
+# Platform — Behavior Harness Spec
 
 **Status:** draft · **Audience:** builder + reviewer · shared across domains (shipping + finance use the same harness)
 
@@ -8,7 +8,7 @@ Prove pipeline behavior without touching the production lake: stage routing,
 cross-stage wiring, and gold invariants — using real temporary Delta tables
 (Parquet + `_delta_log`) under pytest temp directories through `DeltaStore`/
 Spark Delta. The harness is shared: each domain plugs its generator and stage
-specs into `run_fake`; a streaming fake world uses Delta CDF fixtures at fixed
+specs into `run_synthetic`; a streaming behavior uses Delta CDF fixtures at fixed
 versions.
 
 ## 2. Non-goals
@@ -27,15 +27,15 @@ flowchart TB
     subgraph BEHAVIOR[behavior — real temp Delta, one job]
         S1[seam / shell / streaming / dbt test] --> R1[tables + control outcomes ✓]
     end
-    subgraph FAKE[pipeline — composed, real temp Delta]
-        E2E[run_fake with explicit lake_root<br/>bronze → silver → gold] --> R2[wiring + invariants + determinism ✓]
+    subgraph PIPELINE[pipeline — composed, real temp Delta]
+        E2E[run_synthetic with explicit lake_root<br/>bronze → silver → gold] --> R2[wiring + invariants + determinism ✓]
     end
     subgraph REAL[real lake — DeltaStore, opt-in smoke]
         P[pipeline.py<br/>make run-shipping] --> RD[(bronze/silver/gold delta)]
     end
     UNIT -. logic .-> BEHAVIOR
-    BEHAVIOR -. same code path .-> FAKE
-    FAKE -. same code path .-> REAL
+    BEHAVIOR -. same code path .-> PIPELINE
+    PIPELINE -. same code path .-> REAL
 ```
 
 Each layer answers one question: unit/contract = "logic right?"; behavior =
@@ -89,30 +89,31 @@ flowchart LR
   formatting. dbt models are tested against tiny temp Delta fixtures; shared
   session fixtures in `tests/behavior/dbt/conftest.py` avoid multiplied dbt
   runs across the flat split files.
-- **FH-3 `run_fake(spark, seed, scale, now, lake_root) -> dict[str, DataFrame]`:**
+- **FH-3 `run_synthetic(spark, seed, scale, now, lake_root) -> dict[str, DataFrame]`:**
   per domain — full generate/ingest → bronze → dbt silver → dbt gold against an
   explicit temp Delta lake root. One call, returns every stage frame; temp lake
-  cleanup on exit when the harness owns it. Streaming fake world reads Delta CDF
+  cleanup on exit when the harness owns it. Streaming behavior reads Delta CDF
   fixtures at fixed versions into temp Delta sinks; the real `stream_rt` job is
   tested against seeded temp Delta CDF tables and `DeltaRtSink`.
 - **FH-4 E2E assertions:** all gold frames non-empty; schemas line up across
   stages (no dangling column refs); invariants hold (shipping: dwell ≥ 0, on-time
   % ∈ [0, 100], TEU > 0; finance: amounts ≥ 0, utilization % and discrepancy
   rate % ∈ [0, 100]); zero production lake files touched.
-- **FH-5 Determinism:** same seed → same frames (two `run_fake` calls with the
+- **FH-5 Determinism:** same seed → same frames (two `run_synthetic` calls with the
   same explicit temp/seed produce equal frames; production `data/lake/` file set
   unchanged).
 - **FH-6 Fixtures:** session `spark` in root `tests/conftest.py`; temp Delta
   roots via `tmp_path`/`tmp_path_factory`; dbt session fixtures in
   `tests/behavior/dbt/conftest.py`; service-backed checks under `tests/behavior/service/`
-  are opt-in (`pytest tests/behavior/service -m service`, marker registered,
-  default excludes `service` and `live`).
+  are included by default (`pytest`, skipping when services are down) and can
+  run explicitly with `pytest tests/behavior/service -m service`; default
+  excludes only reserved `live`.
 
 ## 6. Example
 
 ```python
-def test_fake_world_gold_sane(spark, tmp_path):
-    out = run_fake(spark, seed=7, lake_root=tmp_path / "lake")
+def test_pipeline_gold_sane(spark, tmp_path):
+    out = run_synthetic(spark, seed=7, lake_root=tmp_path / "lake")
     gold = out["gold_port_performance"]
     assert gold.count() > 0
     assert gold.filter("avg_dwell_hrs < 0").count() == 0
@@ -121,11 +122,11 @@ def test_fake_world_gold_sane(spark, tmp_path):
 
 ## 7. Acceptance
 
-- **AC-7 Fake-world run:** each domain's full pipeline executes without touching production lake files (temp Delta roots).
+- **AC-7 Pipeline behavior run:** each domain's full pipeline executes without touching production lake files (temp Delta roots).
 - **AC-14 Thin-interface/shell tests:** ingestion shell tests + dbt model tests per domain green, asserting routing/contract behaviour only.
-- **AC-15 `run_fake` e2e:** per domain — gold non-empty, invariants hold, no production lake files touched.
+- **AC-15 `run_synthetic` e2e:** per domain — gold non-empty, invariants hold, no production lake files touched.
 - **AC-16 Determinism:** determinism check passes (same seed, equal frames).
-- **AC-17 Suite budget:** unit + contract suite still < 5 min (AC-9); fake-world suite may run longer locally and joins CI/CD later.
+- **AC-17 Suite budget:** unit + contract suite still < 5 min (AC-9); behavior suite may run longer locally and joins CI/CD later.
 
 ## Test cases
 
@@ -133,7 +134,7 @@ def test_fake_world_gold_sane(spark, tmp_path):
 |----|--------|----------------------|----------|------|
 | TC-31 | FH-1, AC-14 | MemoryStore namespace isolation + teardown | same table in another namespace invisible; `drop_namespace` clears state | `tests/behavior/seam/test_store.py::test_memory_roundtrip`, `test_memory_namespace_isolation` |
 | TC-32 | FH-2, AC-14 | shell tests per shared shell assert routing | routing (tables, counts, quarantine) asserted for ingest + dbt silver/gold models | `tests/behavior/shell/test_bronze.py::test_ingest_routing_via_store`, `tests/behavior/dbt/test_shipping_silver.py::test_dbt_silver_routing_via_store`, `tests/behavior/dbt/test_shipping_gold.py::test_gold_models_sql` |
-| TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_fake` e2e | 3 gold frames non-empty; invariants hold; zero production lake files touched | `tests/pipeline/test_fake_world.py::test_fake_world_end_to_end`, `test_fake_world_gold_invariants` |
-| TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_fake_world.py::test_fake_world_wiring_schemas_line_up` |
-| TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs; production lake unchanged | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
-| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + temp Delta fixtures; unit/contract suite < 5 min; fake-world may run longer | `tests/pipeline/test_fake_world.py::test_fake_world_deterministic` |
+| TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_synthetic` e2e | 3 gold frames non-empty; invariants hold; zero production lake files touched | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_end_to_end`, `test_pipeline_gold_invariants` |
+| TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_wiring_schemas_line_up` |
+| TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs; production lake unchanged | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_deterministic` |
+| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + temp Delta fixtures; unit/contract suite < 5 min; behavior may run longer | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_deterministic` |
