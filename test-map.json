@@ -1,0 +1,654 @@
+{
+  "version": 1,
+  "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Use `scripts/select_tests.py` to resolve paths; run selected tests with `scripts/run_selected_tests.py <job>`.",
+  "jobs": {
+    "unit-contract": {
+      "tests": ["tests/unit", "tests/contract"],
+      "extra_args": []
+    },
+    "behavior-shell-streaming": {
+      "tests": [
+        "tests/behavior/seam",
+        "tests/behavior/shell",
+        "tests/behavior/streaming"
+      ],
+      "extra_args": []
+    },
+    "behavior-dbt": {
+      "tests": ["tests/behavior/dbt"],
+      "extra_args": []
+    },
+    "behavior-pipeline-e2e": {
+      "tests": ["tests/pipeline"],
+      "extra_args": []
+    },
+    "behavior-service-serving": {
+      "tests": [
+        "tests/behavior/service/test_uc.py",
+        "tests/behavior/service/test_trino.py",
+        "tests/behavior/service/test_uniform_gate.py",
+        "tests/behavior/service/test_serving_auth.py"
+      ],
+      "extra_args": ["-m", "service"]
+    },
+    "behavior-service-streaming": {
+      "tests": [
+        "tests/behavior/service/test_kafka_cdc.py",
+        "tests/behavior/service/test_avro_registry.py"
+      ],
+      "extra_args": ["-m", "service"]
+    }
+  },
+  "rules": [
+    {
+      "id": "no-test-docs",
+      "match": [
+        "docs/plans/**",
+        "docs/roadmap/**",
+        "docs/adr/**",
+        "README.md",
+        ".agents/**",
+        ".commandcode/**",
+        ".gitignore",
+        ".dockerignore",
+        ".env.example",
+        ".DS_Store",
+        "skills-lock.json",
+        "scripts/pre-commit.sh",
+        "scripts/pre-push.sh"
+      ],
+      "targets": {}
+    },
+    {
+      "id": "traceability-docs",
+      "match": [
+        "docs/functional/**",
+        "docs/design/**",
+        "docs/explainers/**",
+        "docs/REPO_MAP.md",
+        "AGENTS.md",
+        "CONTEXT.md",
+        "CODING_STANDARDS.md"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_traceability.py",
+          "tests/unit/test_docs_references.py"
+        ]
+      }
+    },
+    {
+      "id": "test-map-tooling",
+      "match": [
+        "test-map.json",
+        "scripts/select_tests.py",
+        "scripts/run_selected_tests.py",
+        "tests/unit/test_test_map.py"
+      ],
+      "targets": {
+        "unit-contract": ["tests/unit/test_test_map.py"]
+      }
+    },
+    {
+      "id": "ci-and-build-config",
+      "match": [
+        ".github/workflows/ci.yml",
+        "pyproject.toml",
+        "Makefile",
+        "Dockerfile*",
+        "docker-compose.yml",
+        "requirements-airflow.txt"
+      ],
+      "targets": "all"
+    },
+    {
+      "id": "root-test-support",
+      "match": ["tests/__init__.py", "tests/conftest.py"],
+      "targets": "all"
+    },
+    {
+      "id": "behavior-test-support",
+      "match": ["tests/behavior/__init__.py"],
+      "targets": {
+        "behavior-shell-streaming": "default",
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default",
+        "behavior-service-serving": "default",
+        "behavior-service-streaming": "default"
+      }
+    },
+    {
+      "id": "unit-tests",
+      "match": ["tests/unit/test_*.py", "tests/contract/test_*.py"],
+      "targets": {
+        "unit-contract": ["$file"]
+      }
+    },
+    {
+      "id": "unit-contract-support",
+      "match": ["tests/unit/**", "tests/contract/**"],
+      "targets": {
+        "unit-contract": "default"
+      }
+    },
+    {
+      "id": "behavior-shell-streaming-tests",
+      "match": [
+        "tests/behavior/seam/test_*.py",
+        "tests/behavior/shell/test_*.py",
+        "tests/behavior/streaming/test_*.py"
+      ],
+      "targets": {
+        "behavior-shell-streaming": ["$file"]
+      }
+    },
+    {
+      "id": "behavior-shell-streaming-support",
+      "match": [
+        "tests/behavior/seam/**",
+        "tests/behavior/shell/**",
+        "tests/behavior/streaming/**"
+      ],
+      "targets": {
+        "behavior-shell-streaming": "default"
+      }
+    },
+    {
+      "id": "behavior-dbt-tests",
+      "match": ["tests/behavior/dbt/test_*.py"],
+      "targets": {
+        "behavior-dbt": ["$file"]
+      }
+    },
+    {
+      "id": "behavior-dbt-support",
+      "match": ["tests/behavior/dbt/**"],
+      "targets": {
+        "behavior-dbt": "default"
+      }
+    },
+    {
+      "id": "behavior-service-serving-tests",
+      "match": [
+        "tests/behavior/service/test_uc.py",
+        "tests/behavior/service/test_trino.py",
+        "tests/behavior/service/test_uniform_gate.py",
+        "tests/behavior/service/test_serving_auth.py"
+      ],
+      "targets": {
+        "behavior-service-serving": ["$file"]
+      }
+    },
+    {
+      "id": "behavior-service-streaming-tests",
+      "match": [
+        "tests/behavior/service/test_kafka_cdc.py",
+        "tests/behavior/service/test_avro_registry.py"
+      ],
+      "targets": {
+        "behavior-service-streaming": ["$file"]
+      }
+    },
+    {
+      "id": "behavior-service-support",
+      "match": ["tests/behavior/service/**"],
+      "targets": {
+        "behavior-service-serving": "default",
+        "behavior-service-streaming": "default"
+      }
+    },
+    {
+      "id": "behavior-pipeline-tests",
+      "match": ["tests/pipeline/test_*.py"],
+      "targets": {
+        "behavior-pipeline-e2e": ["$file"]
+      }
+    },
+    {
+      "id": "behavior-pipeline-support",
+      "match": ["tests/pipeline/**"],
+      "targets": {
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "shipping-generate",
+      "match": ["src/shipping/generate/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_generate.py",
+          "tests/unit/test_domain_isolation.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_generate.py",
+          "tests/behavior/shell/test_verify.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "finance-generate",
+      "match": ["src/finance/generate/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_finance_generate.py",
+          "tests/unit/test_domain_isolation.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_finance_generate.py",
+          "tests/behavior/shell/test_finance_verify.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "shipping-contracts",
+      "match": ["src/shipping/contracts/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/contract/test_contracts.py",
+          "tests/contract/test_avro_contracts.py"
+        ],
+        "behavior-shell-streaming": ["tests/behavior/shell/test_bronze.py"],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "finance-contracts",
+      "match": ["src/finance/contracts/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/contract/test_finance_contracts.py",
+          "tests/contract/test_avro_contracts.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "shipping-bronze",
+      "match": ["src/shipping/bronze/**"],
+      "targets": {
+        "behavior-shell-streaming": ["tests/behavior/shell/test_bronze.py"],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "finance-bronze",
+      "match": ["src/finance/bronze/**"],
+      "targets": {
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "shipping-pipeline",
+      "match": ["src/shipping/pipeline.py", "src/shipping/__main__.py"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_dag.py",
+          "tests/unit/test_domain_isolation.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_generate.py",
+          "tests/behavior/shell/test_verify.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "finance-pipeline",
+      "match": ["src/finance/pipeline.py", "src/finance/__main__.py"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_dag.py",
+          "tests/unit/test_domain_isolation.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_finance_generate.py",
+          "tests/behavior/shell/test_finance_verify.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "shipping-streaming",
+      "match": ["src/shipping/streaming/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_rt_sql.py",
+          "tests/unit/test_streaming_rt.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/streaming/test_streaming_rt.py",
+          "tests/behavior/streaming/test_streaming_rt_job.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"]
+      }
+    },
+    {
+      "id": "finance-streaming",
+      "match": ["src/finance/streaming/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_rt_sql.py",
+          "tests/unit/test_streaming_rt.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/streaming/test_streaming_rt.py",
+          "tests/behavior/streaming/test_streaming_rt_job.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"]
+      }
+    },
+    {
+      "id": "platform-streaming",
+      "match": ["src/data_platform/streaming/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_streaming_rt.py",
+          "tests/unit/test_rt_sql.py",
+          "tests/unit/test_kafka_cdc.py"
+        ],
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_streaming_ingest.py",
+          "tests/behavior/streaming/test_streaming_rt.py",
+          "tests/behavior/streaming/test_streaming_rt_job.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"],
+        "behavior-service-streaming": ["tests/behavior/service/test_kafka_cdc.py"]
+      }
+    },
+    {
+      "id": "platform-cdc",
+      "match": ["src/data_platform/cdc/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_cdc_schema.py",
+          "tests/unit/test_kafka_cdc.py",
+          "tests/contract/test_avro_contracts.py"
+        ],
+        "behavior-shell-streaming": ["tests/behavior/shell/test_streaming_ingest.py"],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_streaming_pipeline.py"],
+        "behavior-service-streaming": [
+          "tests/behavior/service/test_kafka_cdc.py",
+          "tests/behavior/service/test_avro_registry.py"
+        ]
+      }
+    },
+    {
+      "id": "platform-io-trino",
+      "match": ["src/data_platform/io/trino.py"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_trino.py"],
+        "behavior-service-serving": [
+          "tests/behavior/service/test_trino.py",
+          "tests/behavior/service/test_uniform_gate.py",
+          "tests/behavior/service/test_serving_auth.py"
+        ]
+      }
+    },
+    {
+      "id": "platform-io-uc",
+      "match": ["src/data_platform/io/uc.py"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_uc.py"],
+        "behavior-service-serving": [
+          "tests/behavior/service/test_uc.py",
+          "tests/behavior/service/test_trino.py",
+          "tests/behavior/service/test_uniform_gate.py",
+          "tests/behavior/service/test_serving_auth.py"
+        ]
+      }
+    },
+    {
+      "id": "platform-io-paths",
+      "match": ["src/data_platform/io/paths.py"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_paths.py"],
+        "behavior-shell-streaming": [
+          "tests/behavior/seam/test_store.py",
+          "tests/behavior/seam/test_io.py"
+        ],
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-io-thriftserver",
+      "match": ["src/data_platform/io/thriftserver.py"],
+      "targets": {
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-io-store",
+      "match": [
+        "src/data_platform/io/store.py",
+        "src/data_platform/io/readers.py",
+        "src/data_platform/io/writers.py"
+      ],
+      "targets": {
+        "behavior-shell-streaming": [
+          "tests/behavior/seam/test_store.py",
+          "tests/behavior/seam/test_io.py"
+        ],
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-io-spark",
+      "match": ["src/data_platform/io/spark.py"],
+      "targets": "all"
+    },
+    {
+      "id": "platform-io",
+      "match": ["src/data_platform/io/**"],
+      "targets": {
+        "behavior-shell-streaming": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-auth",
+      "match": ["src/data_platform/auth.py"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_auth.py",
+          "tests/unit/test_serving_auth.py"
+        ],
+        "behavior-service-serving": ["tests/behavior/service/test_serving_auth.py"]
+      }
+    },
+    {
+      "id": "platform-batch",
+      "match": ["src/data_platform/batch.py"],
+      "targets": {
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-watermark",
+      "match": ["src/data_platform/watermark.py"],
+      "targets": {
+        "behavior-shell-streaming": ["tests/behavior/shell/test_watermark_ingest.py"],
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-quarantine",
+      "match": ["src/data_platform/quarantine.py"],
+      "targets": {
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_bronze.py",
+          "tests/behavior/shell/test_streaming_ingest.py",
+          "tests/behavior/shell/test_verify.py"
+        ],
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "platform-core",
+      "match": ["src/data_platform/__init__.py"],
+      "targets": {
+        "unit-contract": "default"
+      }
+    },
+    {
+      "id": "domain-cdc",
+      "match": ["src/shipping/cdc.py", "src/finance/cdc.py"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_kafka_cdc.py", "tests/unit/test_cdc_schema.py"],
+        "behavior-service-streaming": [
+          "tests/behavior/service/test_kafka_cdc.py",
+          "tests/behavior/service/test_avro_registry.py"
+        ]
+      }
+    },
+    {
+      "id": "domain-packages",
+      "match": ["src/shipping/__init__.py", "src/finance/__init__.py"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_domain_isolation.py"]
+      }
+    },
+    {
+      "id": "dags",
+      "match": ["dags/**"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_dag.py"]
+      }
+    },
+    {
+      "id": "dbt-shared",
+      "match": ["dbt/shared/**"],
+      "targets": {
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "dbt-shipping-gold",
+      "match": [
+        "dbt/shipping/models/gold/**",
+        "dbt/shipping/tests/**"
+      ],
+      "targets": {
+        "behavior-dbt": [
+          "tests/behavior/dbt/test_shipping_gold.py",
+          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "dbt-shipping-silver",
+      "match": [
+        "dbt/shipping/models/silver/**",
+        "dbt/shipping/macros/**",
+        "dbt/shipping/dbt_project.yml",
+        "dbt/shipping/profiles.yml"
+      ],
+      "targets": {
+        "behavior-dbt": [
+          "tests/behavior/dbt/test_shipping_silver.py",
+          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "dbt-finance-gold",
+      "match": [
+        "dbt/finance/models/gold/**",
+        "dbt/finance/tests/**"
+      ],
+      "targets": {
+        "behavior-dbt": [
+          "tests/behavior/dbt/test_finance_gold.py",
+          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "dbt-finance-silver",
+      "match": [
+        "dbt/finance/models/silver/**",
+        "dbt/finance/macros/**",
+        "dbt/finance/dbt_project.yml",
+        "dbt/finance/profiles.yml"
+      ],
+      "targets": {
+        "behavior-dbt": [
+          "tests/behavior/dbt/test_finance_silver.py",
+          "tests/behavior/dbt/test_delta_cdf_merge.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_finance_pipeline.py"]
+      }
+    },
+    {
+      "id": "dbt-other",
+      "match": ["dbt/**"],
+      "targets": {
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "trino-catalog",
+      "match": ["trino/**"],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_trino.py",
+          "tests/unit/test_uniform_gate.py",
+          "tests/unit/test_serving_auth.py"
+        ],
+        "behavior-service-serving": [
+          "tests/behavior/service/test_trino.py",
+          "tests/behavior/service/test_uniform_gate.py",
+          "tests/behavior/service/test_serving_auth.py"
+        ]
+      }
+    },
+    {
+      "id": "cdc-config",
+      "match": ["cdc/**"],
+      "targets": {
+        "unit-contract": ["tests/unit/test_kafka_cdc.py", "tests/unit/test_cdc_schema.py"],
+        "behavior-service-streaming": [
+          "tests/behavior/service/test_kafka_cdc.py",
+          "tests/behavior/service/test_avro_registry.py"
+        ]
+      }
+    },
+    {
+      "id": "thriftserver-config",
+      "match": ["conf/spark-thriftserver.conf", "scripts/start_thriftserver.sh"],
+      "targets": {
+        "behavior-dbt": "default",
+        "behavior-pipeline-e2e": "default"
+      }
+    },
+    {
+      "id": "reference-data",
+      "match": ["data/reference/**"],
+      "targets": {
+        "behavior-shell-streaming": [
+          "tests/behavior/shell/test_generate.py",
+          "tests/behavior/shell/test_bronze.py"
+        ],
+        "behavior-pipeline-e2e": ["tests/pipeline/test_shipping_pipeline.py"]
+      }
+    },
+    {
+      "id": "contracts-root",
+      "match": ["contracts/**"],
+      "targets": {
+        "unit-contract": "default"
+      }
+    }
+  ],
+  "fallback": {
+    "targets": "all"
+  }
+}

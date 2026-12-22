@@ -34,6 +34,17 @@ tests/
 Flat dbt test filenames avoid pytest module-name collisions across domain
 subdirectories.
 
+## Targeted test selection
+
+[`test-map.json`](../../../test-map.json) maps changed paths to CI jobs and
+pytest targets. `scripts/select_tests.py` resolves changed files (explicit
+`--files` or git `--base`/`--head`) into selected jobs/targets; `--all` selects
+everything and `--github-output` emits compact `jobs`/`targets` for CI.
+`scripts/run_selected_tests.py <job>` runs one job's selected targets from the
+`TEST_TARGETS` JSON. Rules are first-match per file: trivial docs such as
+`docs/plans/**`, `docs/roadmap/**` and `docs/adr/**` select no tests; unmatched
+paths fall back to all jobs. Keep the map granular as new paths and tests land.
+
 ## Altitudes
 
 - **Unit + contract (fast logic/static):**
@@ -163,7 +174,8 @@ Rules:
   Delta-heavy tests into behavior/pipeline keeps the fast suite fast.
   Behavior/pipeline suites may take longer locally and run in parallel GitHub
   Actions jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`,
-  `pipeline`) directly on Linux workers.
+  `behavior-pipeline-e2e`) directly on Linux workers. CI selects only the jobs
+  and test targets matched by `test-map.json` for the changed files.
 - Local Linux parity: `Dockerfile.test` + `make test-container` runs the
   non-service suite in a plain Linux container on Docker Desktop (Python 3.11 +
   Java 17 + repo deps; no Docker daemon/socket/DinD). Service-backed tests run

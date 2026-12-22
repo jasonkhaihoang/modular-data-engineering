@@ -18,7 +18,37 @@ env:
   SPARK_LOCAL_IP: 127.0.0.1
 
 jobs:
+  select-tests:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Select affected jobs and tests
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python scripts/select_tests.py --base "$BASE_SHA" --head "$HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            python scripts/select_tests.py --base "$BEFORE_SHA" --head "$HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
+          else
+            python scripts/select_tests.py --all --github-output >> "$GITHUB_OUTPUT"
+          fi
+
   unit-contract:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'unit-contract')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,10 +67,15 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - run: python -m pytest tests/unit tests/contract -q
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py unit-contract
       - run: git diff --check
 
   behavior-shell-streaming:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-shell-streaming')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,9 +94,14 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - run: python -m pytest tests/behavior/seam tests/behavior/shell tests/behavior/streaming -q
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-shell-streaming
 
   behavior-dbt:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-dbt')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,9 +120,14 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - run: python -m pytest tests/behavior/dbt -q
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-dbt
 
-  pipeline:
+  behavior-pipeline-e2e:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-pipeline-e2e')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,9 +146,14 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      - run: python -m pytest tests/pipeline -q
+      - name: Run selected tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-pipeline-e2e
 
   behavior-service-serving:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-service-serving')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,19 +191,17 @@ jobs:
         run: |
           make run-shipping
           make run-finance
-      - name: Run serving service-backed tests
-        run: >-
-          python -m pytest
-          tests/behavior/service/test_uc.py
-          tests/behavior/service/test_trino.py
-          tests/behavior/service/test_uniform_gate.py
-          tests/behavior/service/test_serving_auth.py
-          -m service -q
+      - name: Run selected service-backed serving tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-service-serving
       - name: Stop services
         if: always()
         run: docker compose down -v
 
   behavior-service-streaming:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'behavior-service-streaming')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -182,12 +230,10 @@ jobs:
           done
           docker compose --profile streaming logs kafka apicurio
           exit 1
-      - name: Run streaming service-backed tests
-        run: >-
-          python -m pytest
-          tests/behavior/service/test_kafka_cdc.py
-          tests/behavior/service/test_avro_registry.py
-          -m service -q
+      - name: Run selected service-backed streaming tests
+        env:
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/run_selected_tests.py behavior-service-streaming
       - name: Stop services
         if: always()
         run: docker compose --profile streaming down -v

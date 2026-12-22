@@ -31,9 +31,10 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   run directly on the Linux runner (no test container or DinD). Each job creates
   `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
   (streaming job uses `.[dev,streaming]`).
-  - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `pipeline`
-  - `behavior-service-serving`: Compose `unitycatalog` + `trino`, seed `make run-shipping`/`make run-finance`, then host `pytest tests/behavior/service/test_{uc,trino,uniform_gate,serving_auth}.py -m service`
-  - `behavior-service-streaming`: Compose `kafka` + `apicurio`, then host `pytest tests/behavior/service/test_{kafka_cdc,avro_registry}.py -m service`
+  - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes the selected jobs/targets as outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
+  - parallel `unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `behavior-pipeline-e2e`
+  - `behavior-service-serving`: Compose `unitycatalog` + `trino`, seed `make run-shipping`/`make run-finance`, then run selected service tests
+  - `behavior-service-streaming`: Compose `kafka` + `apicurio`, then run selected Kafka/Apicurio service tests
 
 ## Non-goals
 

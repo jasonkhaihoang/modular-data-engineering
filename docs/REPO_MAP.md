@@ -59,6 +59,9 @@ dbt/finance/            finance dbt project (dbt-spark)
   tests/                generic (positive) + singular gold bounds/unique-key tests
 conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, local[2], single session)
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
+scripts/select_tests.py        resolves changed paths via test-map.json to targeted CI jobs/pytest targets
+scripts/run_selected_tests.py  runs one CI job's selected test targets from TEST_TARGETS JSON
+test-map.json                  changed-path -> targeted job/test map (first-match rules; trivial docs select none)
 trino/catalog/          shipping_dev.properties + finance_dev.properties (read-only UC Iceberg REST catalogs, local fs)
                         + uniform_gate.properties (ADR 0008 no-HMS validation gate) + gitignored metastore/
 dags/shipping.py        Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
@@ -117,7 +120,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |
 | Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0009 Entra ID OIDC fixture) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
-| How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, TC rules, fixtures) |
+| How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, TC rules, fixtures, targeted selection) |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | How do we ship / CI? | `docs/design/standard/cicd.md` |
 | What are the review standards? | `CODING_STANDARDS.md` |
@@ -140,7 +143,8 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make test` / `make test-service` / `make test-live` / `make clean` — default suite / service-backed suite / reserved external live suite / cleanup
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
-- `.github/workflows/ci.yml` — Linux GitHub Actions: parallel unit/contract, behavior (shell/streaming), dbt, pipeline jobs + host-run service-backed serving/streaming jobs with UC/Trino and Kafka/Apicurio service containers
+- `.venv/bin/python scripts/select_tests.py --files <path>...` — inspect which jobs/tests a change selects (use `--all` for everything, `--base/--head` for a git diff)
+- `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs (`unit-contract`, `behavior-shell-streaming`, `behavior-dbt`, `behavior-pipeline-e2e`, `behavior-service-serving`, `behavior-service-streaming`); service jobs run with UC/Trino and Kafka/Apicurio containers
 
 ## Query with Trino / DBeaver
 
