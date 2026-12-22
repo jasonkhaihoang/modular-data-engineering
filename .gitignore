@@ -19,3 +19,4 @@ dbt/**/.user.yml
 
 trino/metastore/*
 !trino/metastore/.gitkeep
+llm.api.key.env
