@@ -26,6 +26,10 @@ def test_uc_name_mapping():
     assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
     assert uc.uc_name("gold_port_performance") == "shipping_dev.gold.port_performance"
     assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
+    assert (
+        uc.uc_name("gold_document_discrepancies_and_causes", domain="finance")
+        == "finance_dev.gold.document_discrepancies_and_causes"
+    )
 
 
 @pytest.mark.tc("TC-26")

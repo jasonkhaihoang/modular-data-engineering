@@ -33,10 +33,17 @@ def test_catalog_and_path_isolation(monkeypatch, tmp_path):
     assert uc.catalog_name("shipping") != uc.catalog_name("finance")
 
     assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
+    assert (
+        uc.uc_name("gold_document_discrepancies_and_causes", domain="finance")
+        == "finance_dev.gold.document_discrepancies_and_causes"
+    )
     assert uc.uc_name("gold_port_performance", domain="shipping") == (
         "shipping_dev.gold.port_performance"
     )
     assert delta_path("gold_lc_exposure", domain="finance") == tmp_path / "finance" / "gold" / "lc_exposure"
+    assert delta_path("gold_document_discrepancies_and_causes", domain="finance") == (
+        tmp_path / "finance" / "gold" / "document_discrepancies_and_causes"
+    )
     assert delta_path("gold_port_performance", domain="shipping") == (
         tmp_path / "shipping" / "gold" / "port_performance"
     )

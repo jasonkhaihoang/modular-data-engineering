@@ -45,7 +45,7 @@ A month × currency view of issued and drawn LC amounts and utilization — the 
 _Avoid_: report, ledger
 
 **Document discrepancy rate**:
-The percentage of presentations in a month and document type that carry a discrepancy — the `gold_document_discrepancies` product.
+The percentage of presentations in a month and document type that carry a discrepancy — measured on the `gold_document_discrepancies_and_causes` product via the `finance_document_discrepancies` semantic view.
 _Avoid_: error rate, rejection rate
 
 **Credit rating**:

@@ -19,7 +19,6 @@ from data_platform.streaming import (
     cdf_window,
 )
 from data_platform.streaming.ingest import run_bronze_micro_batch
-from finance.contracts.check import assert_product as assert_finance_product
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.cdc import TOPICS as SHIPPING_TOPICS
 from shipping.contracts.check import assert_product as assert_shipping_product
@@ -136,7 +135,13 @@ def test_rt_examples(spark, tmp_path):
     shipping_out, finance_out = _run_world(spark, tmp_path / "world")
     assert shipping_out.count() == 1
     assert_shipping_product(shipping_out, "gold_port_performance")
-    assert_finance_product(finance_out, "gold_document_discrepancies")
+    assert set(finance_out.columns) == {
+        "month",
+        "doc_type",
+        "presentation_count",
+        "discrepancy_count",
+        "discrepancy_rate_pct",
+    }
     assert shipping_out.filter(
         "avg_dwell_hrs < 0 OR on_time_pct < 0 OR on_time_pct > 100 OR total_teu <= 0"
     ).count() == 0

@@ -1,9 +1,8 @@
 """Finance near-real-time product definitions (Delta CDF micro-batch SQL).
 
-`gold_document_discrepancies_rt` mirrors the batch
-`gold_document_discrepancies` rules over the CDF change window of
-`silver_presentations` and is merged on its natural key `(month, doc_type)`
-into a native Iceberg table.
+`gold_document_discrepancies_rt` aggregates presentation discrepancy counts
+over the CDF change window of `silver_presentations` by month and doc_type and
+is merged on its natural key `(month, doc_type)` into a native Iceberg table.
 """
 
 from __future__ import annotations
