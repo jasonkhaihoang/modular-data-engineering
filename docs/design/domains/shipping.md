@@ -100,9 +100,24 @@ _Avoid_: container path, trace
 - **Product grains:** `gold_port_performance` is a monthly port snapshot keyed by (`locode`, `month`); `gold_voyage_economics` is keyed by `voyage_id`; `gold_container_journeys` is keyed by `container_id`.
 - **Ownership:** the shipping domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)).
 
-## 5. Acceptance mapping
+## 5. M4 semantic-layer model
+
+- **Ownership:** domain-owned Ossie input in `semantic/shipping/` is
+  environment-agnostic; the platform generator resolves `<domain>_<env>` and
+  emits domain-prefixed Cube cubes/views.
+- **Datasets and semantic views:** Ossie datasets cover the three batch gold
+  products and the RT product; Cube views are `shipping_port_performance`,
+  `shipping_voyage_economics`, `shipping_container_journeys` and
+  `shipping_port_performance_rt`. Measures and dimensions follow §2.
+- **Batch vs RT:** standard gold is batch Delta UniForm; `gold_port_performance_rt`
+  is the streaming-owned native Iceberg near-real-time port view. Superset runs
+  governed KPI dashboards over Cube SQL API; Grafana runs RT ops dashboards over
+  `shipping_port_performance_rt` through Cube SQL API.
+
+## 6. Acceptance mapping
 
 | AC | Domain element |
 |----|----------------|
 | AC-5 Gold non-empty | the three product definitions above produce non-empty results for the shipping dataset |
 | AC-6 Gold sane | the business invariants in §2 hold for all product rows |
+| AC-27 Canonical semantic models | the shipping Ossie model covers the shipping gold and RT datasets, dimensions and KPI metrics; shipping Cube views are domain-prefixed and derived from it |

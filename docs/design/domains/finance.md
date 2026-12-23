@@ -84,7 +84,7 @@ A presentation inherits its currency and applicant from its LC.
 - **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
 - **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
 
-## 5. Planned M4 semantic-layer changes
+## 5. M4 semantic-layer design
 
 - **Batch gold:** `gold_document_discrepancies_and_causes` at presentation grain
   (`presentation_id`, `presented_date`, `doc_type`, `discrepancy_code`,
@@ -104,6 +104,12 @@ A presentation inherits its currency and applicant from its LC.
 - **Batch vs RT:** batch is a presentation-grain fact with Cube semantic
   aggregates and cause slicing; RT is a focused operational B/L late-presentation
   queue. The difference is intentional; no month × doc_type RT aggregate remains.
+- **Semantic ownership:** domain-owned Ossie input in `semantic/finance/`
+  (environment-agnostic); platform generates domain-prefixed Cube views. The
+  semantic view `finance_document_late_presentation_ops_rt` derives
+  `requires_buyer_waiver` as an always-true product rule and
+  `shipping_line_responsible` from `discrepancy_reason` (`CARRIER_DELAY` /
+  `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` → false).
 
 ## 6. Acceptance mapping
 
@@ -112,3 +118,4 @@ A presentation inherits its currency and applicant from its LC.
 | AC-18 Finance gold non-empty | the three product definitions above produce non-empty results for the finance dataset |
 | AC-19 Finance gold sane | the business invariants in §2 hold for all product rows |
 | AC-20 Domain isolation | the finance domain owns a distinct data model and catalog/namespace set; no shipping entities or keys are shared |
+| AC-27 Canonical semantic models | the finance Ossie model covers the finance gold and RT datasets, dimensions and KPI metrics; finance Cube views are domain-prefixed and derived from it |

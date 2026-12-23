@@ -51,6 +51,6 @@ flowchart TB
     TR -->|reads gold files with vended creds| MINIO
     CUBE -->|pushdown SQL| TR
     SUP -->|SQL API| CUBE
-    GRF -->|SQL| TR
+    GRF -->|SQL API| CUBE
     UC -. validates JWT / JWKS .-> IDP
     TR -. OIDC token .-> IDP

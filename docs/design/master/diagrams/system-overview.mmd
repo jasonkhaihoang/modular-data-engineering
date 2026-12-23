@@ -25,7 +25,9 @@ flowchart TB
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
         TR["Trino read-only<br/>Iceberg REST via UC"]
-        CUBE[Cube semantic layer<br/>pushdown · no cache]
+        OSSIE[semantic/<domain><br/>domain-owned Ossie]
+        GEN[platform semantic generator<br/>pinned Ossie→Cube]
+        CUBE[Cube semantic layer<br/>shared · domain-prefixed views<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
     end
     PG1 --> DBZ
@@ -48,6 +50,7 @@ flowchart TB
     TR -->|Iceberg REST: metadata + vended creds| UC
     TR -->|reads gold files with vended creds| GLD
     TR -->|reads gold files with vended creds| RT
+    OSSIE --> GEN --> CUBE
     CUBE -->|pushdown SQL| TR
-    BI -->|queries| CUBE
+    BI -->|Cube SQL API| CUBE
     BI -->|ad hoc SQL| TR
