@@ -66,7 +66,7 @@ erDiagram
 | `gold_lc_exposure` | applicant × currency | LC count, total issued, total drawn, utilization % |
 | `gold_portfolio_summary` | month × currency | LC count, issued amount, drawn amount, utilization % |
 | `gold_document_discrepancies` | month × doc_type | presentation count, discrepancy count, discrepancy rate % |
-| `gold_document_discrepancies_rt` (streaming candidate, native Iceberg; to be retired in M4) | month × doc_type | near-real-time version from Delta CDF |
+| `gold_document_late_presentation_ops_rt` (streaming, native Iceberg) | presentation (`presentation_id`) | focused B/L late-presentation ops queue (`lc_id`, `doc_type`, `amount`, `presented_date`, `discrepancy_code`, `discrepancy_reason`) from Delta CDF; reason updates mutate the row, rows leaving the filter are retracted |
 
 ### Planned M4 product changes (aligned business decisions; pending implementation)
 
@@ -79,11 +79,16 @@ erDiagram
   with Cube semantic views `finance_document_discrepancies` (month × doc_type)
   and `finance_discrepancy_causes` (month × doc_type × discrepancy_code ×
   discrepancy_reason).
-- Retire `gold_document_discrepancies_rt`; replace it with native Iceberg
-  `gold_document_late_presentation_ops_rt` containing only
+- RT ops product (implemented in #39): native Iceberg
+  `gold_document_late_presentation_ops_rt` replaces the retired
+  `gold_document_discrepancies_rt` month × doc_type aggregate. It contains only
   `doc_type = BILL_OF_LADING` + `discrepancy_code = LATE_PRESENTATION`, keyed by
-  `presentation_id`, exposed as Cube view
-  `finance_document_late_presentation_ops_rt`. Every row requires buyer waiver;
+  `presentation_id`, preserving `discrepancy_reason` and the relevant
+  presentation fields, and is exposed as Cube view
+  `finance_document_late_presentation_ops_rt`. A reason update mutates the
+  existing row; a presentation leaving the filter (document type or discrepancy
+  code update) is retracted; no-change windows, checkpoint restart and replay
+  are idempotent. Every row requires buyer waiver (no constant column stored);
   `shipping_line_responsible` is derived from `discrepancy_reason` in the
   semantic view. Batch vs RT grain/feature differences are documented as a
   deliberate M4 decision.
@@ -126,5 +131,5 @@ erDiagram
 | TC-76 | FR-12, AC-2 | M4 `discrepancy_reason` edge cases: `NONE` with null accepted; `NONE` with non-null reason rejected; non-`NONE` missing/invalid reason rejected; `LATE_PRESENTATION` allows `CARRIER_DELAY`/`PORT_DELAY`; `AMOUNT_MISMATCH`/`MISSING_DOCUMENT` reject carrier/port delay and allow `SELLER_PROCESS`/`UNKNOWN` | valid rows kept with reason; invalid combinations quarantined `invalid_discrepancy_reason`; no invalid row reaches gold | `tests/behavior/dbt/test_finance_silver.py::test_clean_presentations_discrepancy_reason_rules`, `test_presentations_reason_schema_tests_pass`, `tests/unit/test_finance_generate.py::test_presentations_carry_discrepancy_reason`, `tests/contract/test_finance_contracts.py::test_presentations_source_gate_carries_and_validates_discrepancy_reason`, `tests/behavior/shell/test_finance_generate.py::test_bronze_ingest_carries_discrepancy_reason` |
 | TC-77 | FR-13, AC-18, AC-19 | M4 `gold_document_discrepancies_and_causes` edge cases: all presentations retained including `NONE` with null reason; duplicate presentation deduped; UTC month boundary; all-discrepancy/all-`NONE` cohorts yield rates 0–100; unique presentation key; all three discrepancy codes present | one row per presentation; rates bounded; `NONE` rows have null reason and no cause slice | TBD (M4 implementation) |
 | TC-78 | FR-13, AC-18, AC-19, AC-27 | M4 semantic views `finance_document_discrepancies` and `finance_discrepancy_causes` edge cases: month × doc_type denominator includes `NONE`; all-`NONE` cohort has rate 0 and no cause rows; cause slices reconcile to overall discrepancy count/rate; `NONE` excluded from causes | totals reconcile; rates bounded; cause rows only for non-`NONE` codes and allowed reasons | TBD (M4 implementation) |
-| TC-79 | FR-16, AC-23, AC-25 | M4 `gold_document_late_presentation_ops_rt` / `finance_document_late_presentation_ops_rt` edge cases: only `BILL_OF_LADING` + `LATE_PRESENTATION`; excludes other doc types/codes; reason values preserved; derived `shipping_line_responsible` true only for `CARRIER_DELAY`/`PORT_DELAY`; `requires_buyer_waiver` always true; reason update mutates row; presentation leaving filter does not remain stale; checkpoint restart/replay and no-change CDF window idempotent; old `gold_document_discrepancies_rt` absent | expected queue rows and derived flags; no stale/duplicate rows; only `*_rt` written | TBD (M4 implementation) |
+| TC-79 | FR-16, AC-23, AC-25 | M4 `gold_document_late_presentation_ops_rt` / `finance_document_late_presentation_ops_rt` edge cases: only `BILL_OF_LADING` + `LATE_PRESENTATION`; excludes other doc types/codes; reason values preserved; derived `shipping_line_responsible` true only for `CARRIER_DELAY`/`PORT_DELAY`; `requires_buyer_waiver` always true; reason update mutates row; presentation leaving filter does not remain stale; checkpoint restart/replay and no-change CDF window idempotent; old `gold_document_discrepancies_rt` absent | expected queue rows and derived flags; no stale/duplicate rows; only `*_rt` written | `tests/unit/test_streaming_rt.py::test_finance_ops_rt_config_and_schema`, `tests/unit/test_streaming_rt.py::test_rt_sink_retraction_sql_aligned`, `tests/unit/test_rt_sql.py::test_finance_ops_rt_sql_filters_only_bl_late_presentation`, `tests/unit/test_rt_sql.py::test_finance_ops_rt_sql_retracts_only_changed_non_qualifying`, `tests/behavior/streaming/test_streaming_rt.py::test_finance_ops_queue_filter_and_reason_preserved`, `tests/behavior/streaming/test_streaming_rt.py::test_finance_ops_queue_reason_update_mutates_row`, `tests/behavior/streaming/test_streaming_rt.py::test_finance_ops_queue_retraction_removes_rows_leaving_filter`, `tests/behavior/streaming/test_streaming_rt.py::test_finance_ops_queue_no_change_window_leaves_sink_unchanged`, `tests/behavior/streaming/test_streaming_rt_job.py::test_stream_rt_job_finance_checkpoint_restart_and_replay`, `tests/pipeline/test_streaming_pipeline.py::test_rt_examples` |
 | TC-81 | FR-12, AC-2 | finance SCD2 applicant history edge: changed attribute closes prior version and inserts new current; unchanged rerun adds no version | one closed + one current row for changed applicant; rerun stable | `tests/behavior/dbt/test_finance_silver.py::test_scd2_applicants_history` |

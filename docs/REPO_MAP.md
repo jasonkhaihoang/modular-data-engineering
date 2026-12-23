@@ -21,8 +21,9 @@ src/data_platform/      shared platform
   streaming/            Spark Structured Streaming (AC-22/AC-23, AC-25):
                         ingest.py (Kafka Avro → contract-gate safety net → bronze Delta CDF + quarantine,
                         Confluent 5-byte + Apicurio/Debezium 9-byte framing, checkpoint/Delta txn idempotent),
-                        rt.py (Delta CDF → SQL in foreachBatch → natural-key MERGE; trigger 30 min default
-                        1–50 configurable; single-writer *_rt; DeltaRtSink + IcebergRtSink),
+                        rt.py (Delta CDF → SQL in foreachBatch → natural-key MERGE and optional
+                        retraction; trigger 30 min default 1–50 configurable; single-writer *_rt;
+                        DeltaRtSink + IcebergRtSink),
                         iceberg.py (native Iceberg via UC Iceberg REST, no Delta/UniForm),
                         cli.py (bronze / rt jobs with --available-now)
   watermark.py          updated_at watermark ingestion for non-CDC reference sources (bronze append-only)
@@ -41,7 +42,7 @@ domains:
     generate/           applicants, letters_of_credit, presentations generator + dirty-data manifest
     bronze/ingest.py    finance ingest shell (source_trade_finance contract gate → bronze + quarantine)
     contracts/          check.py + specs/ (source_trade_finance + 3 gold ODCS contracts)
-    streaming/          gold_document_discrepancies_rt RtProduct
+    streaming/          gold_document_late_presentation_ops_rt RtProduct
     pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_synthetic/run_real
 cdc/oltp/               Postgres OLTP DDL per domain (shipping_schema.sql, finance_schema.sql; wal_level=logical)
 cdc/debezium/           Debezium Postgres connector configs per domain (topic routing <domain>.<entity>.cdc,
@@ -162,7 +163,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
-- `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_discrepancies_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
+- `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_late_presentation_ops_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
 - `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming behavior; service-backed Kafka tests live under `tests/behavior/service`)
 - `make test` / `make test-service` / `make test-live` / `make clean` — default suite / service-backed suite / reserved external live suite / cleanup
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
@@ -185,7 +186,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - Serving scope (ADR 0007/0008/0009): local dev Trino reads the mounted `file://` lake with no standing keys.
   Vended MinIO/S3 credentials and Entra ID OIDC (U2M/M2M) require the M5 MinIO target and a real Entra tenant
   supplied via environment (`.env.example`; never committed) — no vending/auth is faked locally.
-- Streaming (M3): `gold_port_performance_rt` / `gold_document_discrepancies_rt` are native Iceberg tables written
+- Streaming (M3): `gold_port_performance_rt` / `gold_document_late_presentation_ops_rt` are native Iceberg tables written
   by Spark through UC's Iceberg REST catalog (`UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` on the local UC
   service; tables materialize under `data/lake/__unitystorage/tables/...` as `ICEBERG`/`MANAGED` in UC) and
   read by Trino through the same `shipping_dev`/`finance_dev` catalog — no Delta/UniForm step for `*_rt`.

@@ -25,7 +25,7 @@ flowchart LR
         S2[Sources<br/>applicants · letters_of_credit · presentations] --> B2[bronze.* Delta]
         B2 --> SI2[silver.* Delta]
         SI2 --> G2[gold.* Delta + UniForm]
-        SI2 --> RT2[gold.document_discrepancies_rt<br/>native Iceberg]
+        SI2 --> RT2[gold.document_late_presentation_ops_rt<br/>native Iceberg]
     end
 
     PLAT[Shared platform<br/>contracts · ingest shells · dbt · streaming · UC/Trino · behavior harness]
@@ -36,7 +36,7 @@ flowchart LR
 | Domain | Catalog (dev) | Lake path | Sources | Gold products |
 |---|---|---|---|---|
 | **Shipping** | `shipping_dev` | `data/lake/shipping/` | `vessels`, `voyages`, `container_events` (synthetic + dirty), `cppi` (World Bank CSV reference) | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys`; RT `gold_port_performance_rt` |
-| **Finance** (trade finance) | `finance_dev` | `data/lake/finance/` | `applicants`, `letters_of_credit`, `presentations` (synthetic + dirty) | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies`; RT `gold_document_discrepancies_rt` |
+| **Finance** (trade finance) | `finance_dev` | `data/lake/finance/` | `applicants`, `letters_of_credit`, `presentations` (synthetic + dirty) | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies`; RT `gold_document_late_presentation_ops_rt` |
 
 Isolation tests enforce separate catalogs, lake paths, tables, and dbt projects. Neither domain imports the other, the platform imports neither, and names never collide (`shipping_dev.gold.port_performance` vs `finance_dev.gold.lc_exposure`).
 
@@ -174,7 +174,7 @@ The value is the decisions and trust the products enable, not the table count.
 
 - **Credit and exposure monitoring:** `gold_lc_exposure` gives applicant × currency exposure (LC count, issued, drawn, utilization) so risk and relationship teams can see facility usage and limits.
 - **Portfolio management:** `gold_portfolio_summary` rolls issued/drawn amounts and utilization up by month and currency for treasury and management reporting.
-- **Operational compliance:** `gold_document_discrepancies` measures presentation volume and discrepancy rate by document type, pointing training or process changes at the worst document types; `gold_document_discrepancies_rt` gives an early warning.
+- **Operational compliance:** `gold_document_discrepancies` measures presentation volume and discrepancy rate by document type, pointing training or process changes at the worst document types; `gold_document_late_presentation_ops_rt` gives an early warning queue of late B/L presentations requiring buyer waiver.
 - **Point-in-time audit:** `silver_applicants_history` (SCD2) preserves changes to applicant attributes such as credit rating.
 
 ### Platform value
