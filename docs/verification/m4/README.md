@@ -37,3 +37,30 @@ thing being verified:
   - `tests/unit/test_traceability.py`, `tests/unit/test_docs_references.py`
 - **Observed:** 12 unit/RT SQL/docs checks pass; shipping RT behavior file 3 passed; both streaming job tests 2 passed; integration unit suite 67 passed.
 - **Service-backed evidence:** pending platform stack verification pass for final M4 completion.
+
+## Ticket #41 — platform Ossie validation + deterministic Cube generation + shipping model
+
+- **Status:** committed on `ticket-41` and merged into `m4-semantic-layer`.
+- **Converter provenance:** `apache-ossie-cube` (`apache/ossie-converters`, `cube/`)
+  pinned at commit `fb84844e4a24c2db009b94573c3584e628661fc1` in `pyproject.toml`;
+  recorded in `src/data_platform/semantic/__init__.py` and verified against the
+  installed distribution's `direct_url.json` by
+  `tests/contract/test_semantic_models.py::test_pinned_converter_commit_is_recorded_and_installed`.
+- **Offline/contract checks (no services, no Spark):**
+  - `tests/contract/test_semantic_models.py` — shipping Ossie coverage of all 4 gold/RT
+    datasets, dimensions, KPI metrics and AI context; missing/unknown/duplicate/broken
+    references and malformed/unsupported input fail validation; converter pin.
+  - `tests/unit/test_semantic_generation.py` — domain-prefixed views/cubes, env resolution
+    (`shipping_dev`/`_test`/`_prod` literal catalogs), metric-to-Ossie-definition mapping,
+    no pre-aggregations/caching, byte-stable generation across fresh processes, and
+    generation failure before writing Cube models.
+  - `tests/unit/test_traceability.py`, `tests/unit/test_docs_references.py`,
+    `tests/unit/test_test_map.py` — TC-67/TC-68/TC-69 de-pended, doc references resolve,
+    test-map routing selects the semantic tests.
+- **Observed:** `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH=$PWD/src .venv/bin/python -m pytest tests/unit tests/contract -q` → 132 passed.
+  Focused semantic + traceability selection: 62 passed.
+  CLI: `PYTHONPATH=$PWD/src .venv/bin/python -m data_platform.semantic generate --domain shipping --env dev --output <tmp>` emits 4 cube files + 4 view files (domain-prefixed) + manifest; unknown domain exits 1 with a clear error.
+- **AC-27 evidence:** recorded in `docs/design/domains/shipping.md` §6/§7 and the
+  `docs/functional/platform/semantic-layer.md` TC-67/TC-68/TC-69 test references.
+- **Service-backed evidence:** not applicable to this slice (offline generation only);
+  Cube runtime/pushdown service checks follow in #43.
