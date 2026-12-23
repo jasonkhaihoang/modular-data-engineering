@@ -97,6 +97,84 @@ services:
       retries: 12
       start_period: 20s
 
+  superset:
+    # Governed KPI surface (M4 #45): queries Cube's SQL API (Postgres wire)
+    # with versioned dashboards provisioned at startup.
+    image: mde-superset:local
+    build:
+      context: ./conf/superset
+      dockerfile: Dockerfile
+    hostname: superset
+    depends_on:
+      cube:
+        condition: service_healthy
+    ports:
+      - "${SUPERSET_PORT:-18088}:8088"
+    volumes:
+      - supersethome:/app/superset_home
+      - ./conf/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    environment:
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-local_superset_dev_secret}
+      SUPERSET_DATABASE_URI: sqlite:////app/superset_home/superset.db
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+      SUPERSET_LOAD_EXAMPLES: "false"
+      GUNICORN_TIMEOUT: "120"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        superset db upgrade
+        superset fab create-admin \
+          --username "$$SUPERSET_ADMIN_USERNAME" \
+          --firstname Governed --lastname Admin \
+          --email "$$SUPERSET_ADMIN_EMAIL" \
+          --password "$$SUPERSET_ADMIN_PASSWORD" || true
+        superset init
+        exec /usr/bin/run-server.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  superset-provision:
+    # One-shot idempotent startup provisioning of versioned governed dashboards
+    # (dashboards/<domain>/governed.yaml) into Superset. Queries Cube SQL API.
+    image: mde-bi-provision:local
+    build:
+      context: ./conf/provision
+      dockerfile: Dockerfile
+    depends_on:
+      superset:
+        condition: service_healthy
+    restart: "no"
+    working_dir: /app
+    entrypoint: []
+    command:
+      - python
+      - -m
+      - data_platform.bi
+      - provision
+      - --kind
+      - governed
+      - --tool
+      - superset
+    environment:
+      PYTHONPATH: /app/src
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_CUBE_SQLALCHEMY_URI: ${SUPERSET_CUBE_SQLALCHEMY_URI:-postgresql://cube:cube@cube:15432/postgres}
+    volumes:
+      - ./src:/app/src:ro
+      - ./dashboards:/app/dashboards:ro
+      - ./semantic:/app/semantic:ro
+
   spark-thriftserver:
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
     hostname: spark-thriftserver
@@ -323,3 +401,4 @@ volumes:
   kafkadata:
   oltpshippingdata:
   oltpfinancedata:
+  supersethome:

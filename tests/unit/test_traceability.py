@@ -36,7 +36,7 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 # propagation remain M5/user-tenant items (ADR 0008/0009).
 _PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
 _PENDING_TC: set[str] = {
-    "TC-73", "TC-74", "TC-75",
+    "TC-74", "TC-75",
 }
 # Pending IDs whose covered portion already has tagged tests while the rest of
 # the test case remains open: TC-74's visual-quality review/Metabase fallback

@@ -408,10 +408,14 @@ def test_prototype_services_are_pinned_profile_opt_in_and_metabase_is_prototype_
     assert "trino" not in json.dumps(metabase).lower()
     assert "depends_on" not in metabase
 
-    # Metabase is prototype-only and not part of the permanent stack file.
+    # Metabase is prototype-only and not part of the permanent stack file;
+    # Superset became the permanent governed KPI surface in #45 (still Cube SQL
+    # API only, no direct Trino connection).
     main = yaml.safe_load(MAIN_COMPOSE.read_text())
     assert "metabase" not in main["services"]
-    assert "superset" not in main["services"]
+    governed_superset = main["services"]["superset"]
+    assert governed_superset["build"]["context"] == "./conf/superset"
+    assert "trino" not in json.dumps(governed_superset).lower()
     assert "metabase" not in (REPO / ".gitignore").read_text()
 
 
@@ -496,10 +500,14 @@ def test_prototype_provisioning_and_cleanup_are_repeatable():
         text=True,
     )
     selected = json.loads(selector.stdout)
-    assert selected["jobs"] == ["unit-contract"]
-    assert selected["targets"] == {
-        "unit-contract": ["tests/unit/test_bi_prototype.py"]
-    }
+    assert selected["jobs"] == ["unit-contract", "behavior-service-semantic"]
+    assert selected["targets"]["unit-contract"] == [
+        "tests/unit/test_bi_prototype.py",
+        "tests/unit/test_bi_governed.py",
+    ]
+    assert selected["targets"]["behavior-service-semantic"] == [
+        "tests/behavior/service/test_superset_governed_dashboards.py"
+    ]
 
 
 # --- decision / visual-gate evidence ------------------------------------------

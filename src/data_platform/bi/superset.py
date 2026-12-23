@@ -134,7 +134,10 @@ def superset_chart_params(
 
 
 def superset_chart_payload(
-    chart: ChartSpec, dataset_id: int, labels: LabelSpec | None = None
+    chart: ChartSpec,
+    dataset_id: int,
+    labels: LabelSpec | None = None,
+    source_kind: str = "prototype",
 ) -> dict[str, Any]:
     """API payload for one chart (semantic reference only, no metric formulas)."""
     params = superset_chart_params(chart, dataset_id, labels)
@@ -147,7 +150,7 @@ def superset_chart_payload(
         "description": (
             f"Cube SQL API view {chart.view}; semantic measure reference only "
             "(metrics come from semantic/<domain>/ Ossie models).\n"
-            f"Prototype query: {build_chart_sql(chart)}"
+            f"{source_kind.capitalize()} query: {build_chart_sql(chart)}"
         ),
     }
 
@@ -166,6 +169,7 @@ def superset_dashboard_payload(
     )
     kpi_charts = [entry for entry in ordered if by_spec_id[entry["spec_id"]].kind == "kpi"]
     other_charts = [entry for entry in ordered if by_spec_id[entry["spec_id"]].kind != "kpi"]
+    prefix = "governed" if spec.source_kind == "governed" else "prototype"
 
     position: dict[str, Any] = {
         "DASHBOARD_VERSION_KEY": "v2",
@@ -210,7 +214,7 @@ def superset_dashboard_payload(
                     "height": row["height"],
                     "width": row["width"],
                     "sliceName": entry["title"],
-                    "uuid": f"prototype-chart-{entry['id']}",
+                    "uuid": f"{prefix}-chart-{spec.id}-{entry['id']}",
                 },
             }
     json_metadata = {
@@ -236,7 +240,7 @@ def superset_dashboard_payload(
     }
     return {
         "dashboard_title": spec.title,
-        "slug": f"prototype-{spec.id}",
+        "slug": f"{prefix}-{spec.id}",
         "published": True,
         "css": "",
         "position_json": json.dumps(position),
@@ -372,9 +376,13 @@ class SupersetProvisioner:
         return int(created["id"])
 
     def ensure_chart(
-        self, chart: ChartSpec, dataset_id: int, labels: LabelSpec | None = None
+        self,
+        chart: ChartSpec,
+        dataset_id: int,
+        labels: LabelSpec | None = None,
+        source_kind: str = "prototype",
     ) -> int:
-        payload = superset_chart_payload(chart, dataset_id, labels)
+        payload = superset_chart_payload(chart, dataset_id, labels, source_kind)
         existing = self._find("chart", "slice_name", chart.title)
         if existing:
             self._request("PUT", f"/api/v1/chart/{existing['id']}", payload)
@@ -405,7 +413,9 @@ class SupersetProvisioner:
         dataset_ids = {view: self.ensure_dataset(view, database_id) for view in spec.semantic_views}
         chart_entries: list[dict[str, Any]] = []
         for chart in spec.charts:
-            chart_id = self.ensure_chart(chart, dataset_ids[chart.view], spec.labels)
+            chart_id = self.ensure_chart(
+                chart, dataset_ids[chart.view], spec.labels, spec.source_kind
+            )
             chart_entries.append(
                 {"spec_id": chart.id, "id": chart_id, "title": chart.title}
             )

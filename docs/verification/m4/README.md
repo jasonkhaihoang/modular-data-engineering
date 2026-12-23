@@ -256,3 +256,59 @@ thing being verified:
   stopped/removed after capture; baseline UC/Trino on 8081/8082 untouched;
   `data/lake` left populated; screenshots retained under
   `docs/verification/m4/visual-gate/`.
+
+## Ticket #45 — governed Superset KPI dashboards and provisioning
+
+- **Status:** implemented on `ticket-45`; merges into `m4-semantic-layer` on completion.
+- **Deliverables:**
+  - Versioned governed dashboard specs `dashboards/shipping/governed.yaml` and
+    `dashboards/finance/governed.yaml` covering every semantic view in each
+    domain contract (7 dashboards, 39 charts: port performance, voyage
+    economics, container journeys, shipping RT, finance exposure/portfolio,
+    document discrepancies/causes, finance late-presentation ops). Every chart
+    references semantic dimensions and `MEASURE(<metric>)` only; no
+    hand-authored metric formulas.
+  - `src/data_platform/bi/`: governed spec loading/validation in `spec.py`
+    (required readable labels, unique dashboard/chart titles, complete semantic
+    contract view coverage), governed source-kind slugs/UUIDs in the Superset
+    payloads, and CLI `render/provision --kind governed` (governed default tool
+    is Superset).
+  - Permanent stack wiring in `docker-compose.yml`: pinned `superset` service
+    (`mde-superset:local`, `apache/superset:4.1.2` + `psycopg2-binary==2.9.10`,
+    host port `18088`) and one-shot `superset-provision` service using
+    `conf/provision/Dockerfile` (`python:3.11-slim` + pinned
+    `PyYAML==6.0.2`/`sqlglot==30.41.0`) that idempotently imports the versioned
+    governed specs at startup. `make semantic-up` starts both and
+    `make bi-governed-render`/`bi-governed-provision` support local iteration.
+  - Tests: `tests/unit/test_bi_governed.py` (specs/coverage/labels, negative
+    validation, payloads, CLI, startup wiring), `tests/behavior/service/test_superset_governed_dashboards.py`
+    (`@pytest.mark.tc("TC-73")`: idempotent provisioning + chart params semantic
+    SQL, Cube SQL/Trino/gold value parity; skips cleanly when services are
+    down). TC-73 removed from pending sets; TC-74/TC-75 remain pending.
+- **Offline/contract checks:**
+  - `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **211 passed** (after merge with integration tip).
+  - Focused: `tests/unit/test_bi_governed.py tests/unit/test_bi_prototype.py tests/unit/test_traceability.py tests/unit/test_docs_references.py tests/unit/test_test_map.py -q` → **53 passed**.
+  - `docker compose config -q` → exit 0; `python -m data_platform.bi render --kind governed --json` → both domains, 7 dashboards, semantic SQL only.
+- **Service-backed evidence (TC-73):**
+  - Superset governed service on host port `18088` (image build + configured
+    Cube SQL API datasource) against the baseline Cube/Trino/UC stack:
+    `SUPERSET_URL=http://localhost:18088 CUBE_API_URL=http://localhost:4000 TRINO_URL=http://localhost:8081 UNITY_CATALOG_URL=http://localhost:8082 PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/behavior/service/test_superset_governed_dashboards.py -m service -q`
+    → **2 passed** (71.59s): provisioning twice returned identical dashboard
+    IDs/chart lists with unique governed slugs/charts; chart params contain
+    semantic `MEASURE(...)` only; Cube SQL KPIs matched Trino gold
+    (`shipping_port_performance` vessel calls and finance discrepancy cohort
+    counts/rate by doc type).
+  - Skip behavior: rerunning the same command with
+    `SUPERSET_URL=http://localhost:9` → **2 skipped** with
+    `Superset not reachable at http://localhost:9` in 0.05s.
+  - Startup provisioning command (`mde-bi-provision:local`, same mounts/env as
+    `superset-provision`) → exit 0, reports 7 governed dashboards and 39 charts
+    provisioned idempotently.
+- **AC-29 / TC-73 evidence:** versioned governed dashboards provisioned through
+  Cube's SQL API only, idempotent reprovisioning verified live and by payload
+  tests, Cube/Trino/gold value parity verified, startup wiring tested; AC-29
+  remains pending overall in traceability until #46/#47 complete the M4
+  surface and close-out.
+- **Cleanup:** temporary Superset container/volume and provisioning image were
+  used for isolated verification; baseline UC/Trino/Cube left running on their
+  default ports; no production `data/lake/` mutation from dashboard tests.

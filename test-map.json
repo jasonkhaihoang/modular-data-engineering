@@ -110,7 +110,8 @@
     },
     "behavior-service-semantic": {
       "tests": [
-        "tests/behavior/service/test_cube_semantic.py"
+        "tests/behavior/service/test_cube_semantic.py",
+        "tests/behavior/service/test_superset_governed_dashboards.py"
       ],
       "extra_args": [
         "-m",
@@ -487,7 +488,8 @@
     {
       "id": "behavior-service-semantic-tests",
       "match": [
-        "tests/behavior/service/test_cube_semantic.py"
+        "tests/behavior/service/test_cube_semantic.py",
+        "tests/behavior/service/test_superset_governed_dashboards.py"
       ],
       "targets": {
         "behavior-service-semantic": [
@@ -887,7 +889,11 @@
       ],
       "targets": {
         "unit-contract": [
-          "tests/unit/test_bi_prototype.py"
+          "tests/unit/test_bi_prototype.py",
+          "tests/unit/test_bi_governed.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_superset_governed_dashboards.py"
         ]
       }
     },

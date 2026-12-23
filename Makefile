@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -107,10 +107,16 @@ semantic-models:
 	done
 
 semantic-up: semantic-models
-	docker compose up -d unitycatalog trino cube
+	docker compose up -d unitycatalog trino cube superset superset-provision
 
 semantic-down:
-	docker compose stop cube
+	docker compose stop cube superset
+
+bi-governed-render:
+	PYTHONPATH=src $(PY) -m data_platform.bi render --kind governed $(if $(DOMAIN),--domain $(DOMAIN),) $(if $(JSON),--json,)
+
+bi-governed-provision:
+	PYTHONPATH=src $(PY) -m data_platform.bi provision --kind governed --tool superset $(if $(DOMAIN),--domain $(DOMAIN),)
 
 semantic-test:
 	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py tests/unit/test_semantic_runtime.py -q

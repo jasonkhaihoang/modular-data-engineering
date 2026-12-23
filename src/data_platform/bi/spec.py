@@ -1,11 +1,18 @@
-"""Thin BI prototype dashboard specifications (FR-20, AC-29 visual gate).
+"""Versioned BI dashboard specifications (FR-20, AC-29).
 
-Domain-owned YAML under ``dashboards/<domain>/prototype.yaml`` names the thin
-visual-gate dashboard (one per domain) in semantic terms only: Cube views,
-dimensions, metrics, optional dimension filters and ordering. The platform
-builds the Cube SQL (``MEASURE(<metric>)`` over the domain-prefixed view) and
-translates the same spec into Superset and Metabase surfaces, so neither BI
-tool nor this module hand-authors a metric formula.
+Two versioned spec kinds live under ``dashboards/<domain>/``, both authored in
+semantic terms only (Cube views, dimensions, metrics, optional filters and
+ordering):
+
+- ``prototype.yaml`` — the thin M4 visual-gate prototype (#44), provisioned
+  into Superset and the prototype-only Metabase fallback;
+- ``governed.yaml`` — the full governed KPI dashboards (#45), provisioned into
+  the permanent Superset service at startup. A governed file declares one or
+  more dashboards covering every semantic view in the domain contract.
+
+The platform builds the Cube SQL (``MEASURE(<metric>)`` over the
+domain-prefixed view) and translates the same spec into the BI surfaces, so
+neither BI tool nor this module hand-authors a metric formula.
 
 The module is pure apart from reading the versioned YAML/config artefacts and
 the domain semantic contracts; no services or tool APIs are touched here.
@@ -29,9 +36,11 @@ from data_platform.semantic.validation import semantic_models
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DASHBOARDS_ROOT = REPO_ROOT / "dashboards"
 PROTOTYPE_FILENAME = "prototype.yaml"
+GOVERNED_FILENAME = "governed.yaml"
 DOMAINS = ("shipping", "finance")
 CHART_KINDS = frozenset({"kpi", "table", "bar"})
 FILTER_OPERATORS = frozenset({"is_not_null"})
+SOURCE_KINDS = frozenset({"prototype", "governed"})
 IDENTIFIER = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 FORBIDDEN_SQL_TOKENS = (
     "SUM(",
@@ -45,7 +54,12 @@ FORBIDDEN_SQL_TOKENS = (
 
 
 class PrototypeSpecError(ValueError):
-    """Raised when a prototype dashboard spec is malformed or breaks the contract."""
+    """Raised when a dashboard spec is malformed or breaks the contract."""
+
+
+# Governed specs raise the same validation error type; the alias keeps call
+# sites readable without changing prototype error semantics.
+GovernedSpecError = PrototypeSpecError
 
 
 @dataclass(frozen=True)
@@ -98,6 +112,9 @@ class DashboardSpec:
     charts: tuple[ChartSpec, ...]
     source_path: Path
     labels: LabelSpec = LabelSpec()
+    # "prototype" (thin visual-gate surface) or "governed" (full KPI surface);
+    # controls the dashboard slug/uuid prefix and the Superset query label.
+    source_kind: str = "prototype"
 
 
 # --- load + validate -----------------------------------------------------------
@@ -240,6 +257,63 @@ def _parse_labels(raw: Any, what: str) -> LabelSpec:
     )
 
 
+def _parse_dashboard_block(
+    raw: Any,
+    *,
+    source_path: Path,
+    domain: str,
+    labels: LabelSpec,
+    source_kind: str,
+    what: str,
+) -> DashboardSpec:
+    dashboard = _require_mapping(raw, what)
+    _require_keys(
+        dashboard,
+        {"id", "title", "description", "semantic_views", "charts"},
+        what,
+    )
+    dashboard_id = dashboard.get("id")
+    title = dashboard.get("title")
+    description = dashboard.get("description", "")
+    if not isinstance(dashboard_id, str) or not IDENTIFIER.match(dashboard_id):
+        raise PrototypeSpecError(f"{what}: id must be an identifier")
+    if not isinstance(title, str) or not title.strip():
+        raise PrototypeSpecError(f"{what}: title is required")
+    if not isinstance(description, str):
+        raise PrototypeSpecError(f"{what}: description must be text")
+    semantic_views = _string_list(
+        dashboard.get("semantic_views"), f"{what}.semantic_views", allow_empty=False
+    )
+    raw_charts = dashboard.get("charts")
+    if not isinstance(raw_charts, list) or not raw_charts:
+        raise PrototypeSpecError(f"{what}: charts must be a non-empty list")
+    charts = tuple(
+        _parse_chart(item, f"{what}.charts[{index}]")
+        for index, item in enumerate(raw_charts)
+    )
+    ids = [chart.id for chart in charts]
+    if len(set(ids)) != len(ids):
+        raise PrototypeSpecError(f"{what}: duplicate chart ids {sorted(ids)}")
+    used_views = {chart.view for chart in charts}
+    if set(semantic_views) != used_views:
+        raise PrototypeSpecError(
+            f"{what}: semantic_views {sorted(semantic_views)} do not match chart "
+            f"views {sorted(used_views)}"
+        )
+    return DashboardSpec(
+        version=1,
+        domain=domain,
+        id=dashboard_id,
+        title=title.strip(),
+        description=description,
+        semantic_views=semantic_views,
+        charts=charts,
+        source_path=source_path,
+        labels=labels,
+        source_kind=source_kind,
+    )
+
+
 def parse_dashboard_spec(
     document: Any, *, source_path: Path, semantic_root: Path | str = SEMANTIC_ROOT
 ) -> DashboardSpec:
@@ -254,54 +328,106 @@ def parse_dashboard_spec(
         raise PrototypeSpecError(
             f"{source_path}: domain must be one of {list(DOMAINS)}, got {domain!r}"
         )
-    dashboard = _require_mapping(root.get("dashboard"), f"{source_path}.dashboard")
-    _require_keys(
-        dashboard,
-        {"id", "title", "description", "semantic_views", "charts"},
-        f"{source_path}.dashboard",
-    )
-    dashboard_id = dashboard.get("id")
-    title = dashboard.get("title")
-    description = dashboard.get("description", "")
-    if not isinstance(dashboard_id, str) or not IDENTIFIER.match(dashboard_id):
-        raise PrototypeSpecError(f"{source_path}: dashboard.id must be an identifier")
-    if not isinstance(title, str) or not title.strip():
-        raise PrototypeSpecError(f"{source_path}: dashboard.title is required")
-    if not isinstance(description, str):
-        raise PrototypeSpecError(f"{source_path}: dashboard.description must be text")
-    semantic_views = _string_list(
-        dashboard.get("semantic_views"), f"{source_path}.dashboard.semantic_views", allow_empty=False
-    )
-    raw_charts = dashboard.get("charts")
-    if not isinstance(raw_charts, list) or not raw_charts:
-        raise PrototypeSpecError(f"{source_path}: dashboard.charts must be a non-empty list")
-    charts = tuple(
-        _parse_chart(item, f"{source_path}.dashboard.charts[{index}]")
-        for index, item in enumerate(raw_charts)
-    )
-    ids = [chart.id for chart in charts]
-    if len(set(ids)) != len(ids):
-        raise PrototypeSpecError(f"{source_path}: duplicate chart ids {sorted(ids)}")
-    used_views = {chart.view for chart in charts}
-    if set(semantic_views) != used_views:
-        raise PrototypeSpecError(
-            f"{source_path}: semantic_views {sorted(semantic_views)} do not match chart "
-            f"views {sorted(used_views)}"
-        )
     labels = _parse_labels(root.get("labels"), f"{source_path}.labels")
-    spec = DashboardSpec(
-        version=1,
-        domain=domain,
-        id=dashboard_id,
-        title=title.strip(),
-        description=description,
-        semantic_views=semantic_views,
-        charts=charts,
+    spec = _parse_dashboard_block(
+        root.get("dashboard"),
         source_path=source_path,
+        domain=domain,
         labels=labels,
+        source_kind="prototype",
+        what=f"{source_path}.dashboard",
     )
     validate_against_semantic(spec, semantic_root=semantic_root)
     return spec
+
+
+def _require_governed_labels(spec: DashboardSpec) -> None:
+    """Governed dashboards must label every metric and dimension they surface."""
+    used_metrics = {metric for chart in spec.charts for metric in chart.metrics}
+    used_dimensions = {
+        dimension
+        for chart in spec.charts
+        for dimension in (
+            *chart.dimensions,
+            *(flt.dimension for flt in chart.filters),
+        )
+    }
+    labeled_metrics = {name for name, _ in spec.labels.metrics}
+    labeled_dimensions = {name for name, _ in spec.labels.dimensions}
+    missing_metrics = sorted(used_metrics - labeled_metrics)
+    if missing_metrics:
+        raise PrototypeSpecError(
+            f"{spec.source_path}: governed dashboard '{spec.id}' lacks readable labels "
+            f"for metrics {missing_metrics}"
+        )
+    missing_dimensions = sorted(used_dimensions - labeled_dimensions)
+    if missing_dimensions:
+        raise PrototypeSpecError(
+            f"{spec.source_path}: governed dashboard '{spec.id}' lacks readable labels "
+            f"for dimensions {missing_dimensions}"
+        )
+
+
+def parse_governed_document(
+    document: Any, *, source_path: Path, semantic_root: Path | str = SEMANTIC_ROOT
+) -> tuple[DashboardSpec, ...]:
+    """Validate one domain's versioned governed dashboard file (one or more dashboards)."""
+    root = _require_mapping(document, str(source_path))
+    _require_keys(root, {"version", "domain", "labels", "dashboards"}, str(source_path))
+    version = root.get("version")
+    domain = root.get("domain")
+    if version != 1:
+        raise PrototypeSpecError(f"{source_path}: unsupported spec version {version!r}")
+    if domain not in DOMAINS:
+        raise PrototypeSpecError(
+            f"{source_path}: domain must be one of {list(DOMAINS)}, got {domain!r}"
+        )
+    labels = _parse_labels(root.get("labels"), f"{source_path}.labels")
+    raw_dashboards = root.get("dashboards")
+    if not isinstance(raw_dashboards, list) or not raw_dashboards:
+        raise PrototypeSpecError(f"{source_path}: dashboards must be a non-empty list")
+    specs = tuple(
+        _parse_dashboard_block(
+            item,
+            source_path=source_path,
+            domain=domain,
+            labels=labels,
+            source_kind="governed",
+            what=f"{source_path}.dashboards[{index}]",
+        )
+        for index, item in enumerate(raw_dashboards)
+    )
+    ids = [spec.id for spec in specs]
+    duplicates = sorted({value for value in ids if ids.count(value) > 1})
+    if duplicates:
+        raise PrototypeSpecError(f"{source_path}: duplicate dashboard ids {duplicates}")
+    titles = [spec.title for spec in specs]
+    duplicate_titles = sorted({value for value in titles if titles.count(value) > 1})
+    if duplicate_titles:
+        raise PrototypeSpecError(f"{source_path}: duplicate dashboard titles {duplicate_titles}")
+    chart_titles = [chart.title for spec in specs for chart in spec.charts]
+    duplicate_chart_titles = sorted(
+        {value for value in chart_titles if chart_titles.count(value) > 1}
+    )
+    if duplicate_chart_titles:
+        # Superset identifies charts by slice_name; duplicate titles would make
+        # dashboards share/overwrite one chart instead of provisioning distinct panels.
+        raise PrototypeSpecError(
+            f"{source_path}: duplicate chart titles {duplicate_chart_titles}"
+        )
+    for spec in specs:
+        validate_against_semantic(spec, semantic_root=semantic_root)
+        _require_governed_labels(spec)
+    contract, documents = load_domain_documents(domain, semantic_root)
+    semantic_models(domain, contract, documents)
+    declared_views = set(contract.get("views") or {})
+    covered_views = {view for spec in specs for view in spec.semantic_views}
+    missing_views = sorted(declared_views - covered_views)
+    if missing_views:
+        raise PrototypeSpecError(
+            f"{source_path}: governed dashboards do not cover semantic views {missing_views}"
+        )
+    return specs
 
 
 def validate_against_semantic(
@@ -392,6 +518,53 @@ def load_prototype_specs(
         load_dashboard_spec(domain, root=root, semantic_root=semantic_root)
         for domain in DOMAINS
     )
+
+
+def load_governed_dashboard_specs(
+    domain: str, *, root: Path | str = DASHBOARDS_ROOT, semantic_root: Path | str = SEMANTIC_ROOT
+) -> tuple[DashboardSpec, ...]:
+    """Read and validate ``dashboards/<domain>/governed.yaml`` (one or more dashboards)."""
+    if domain not in DOMAINS:
+        raise PrototypeSpecError(
+            f"domain must be one of {list(DOMAINS)}, got {domain!r}"
+        )
+    path = Path(root) / domain / GOVERNED_FILENAME
+    if not path.is_file():
+        raise PrototypeSpecError(f"governed dashboard spec missing: {path}")
+    document = load_yaml_document(path.read_text(), str(path))
+    return parse_governed_document(document, source_path=path, semantic_root=semantic_root)
+
+
+def load_governed_specs(
+    domain: str | None = None,
+    *,
+    root: Path | str = DASHBOARDS_ROOT,
+    semantic_root: Path | str = SEMANTIC_ROOT,
+) -> tuple[DashboardSpec, ...]:
+    """Load governed dashboards for one domain or both in stable domain order.
+
+    Dashboard titles and chart titles must be unique across all governed specs
+    because Superset identifies dashboards/charts by those names in one instance.
+    """
+    domains = (domain,) if domain else DOMAINS
+    specs: list[DashboardSpec] = []
+    for item in domains:
+        specs.extend(
+            load_governed_dashboard_specs(item, root=root, semantic_root=semantic_root)
+        )
+    dashboard_titles = [spec.title for spec in specs]
+    duplicate_dashboards = sorted(
+        {title for title in dashboard_titles if dashboard_titles.count(title) > 1}
+    )
+    if duplicate_dashboards:
+        raise PrototypeSpecError(f"duplicate governed dashboard titles {duplicate_dashboards}")
+    chart_titles = [chart.title for spec in specs for chart in spec.charts]
+    duplicate_charts = sorted(
+        {title for title in chart_titles if chart_titles.count(title) > 1}
+    )
+    if duplicate_charts:
+        raise PrototypeSpecError(f"duplicate governed chart titles {duplicate_charts}")
+    return tuple(specs)
 
 
 # --- semantic SQL rendering ----------------------------------------------------
