@@ -161,7 +161,11 @@ Rules:
   coverage. Every non-pending `TC-N` must be tagged on at least one test;
   pending `TC-N` IDs live in `_PENDING_TC` and must not be tagged. Thus tagged
   IDs are covered and pending IDs are the remaining uncovered cases needing a
-  test.
+  test. Explicitly partial-pending IDs also live in `_PARTIAL_PENDING_TC`
+  (currently TC-74: its visual-gate review/fallback-decision portion is covered
+  by #44 while its Grafana RT dashboard portion stays pending #46); they stay
+  in `_PENDING_TC`, may carry partial-coverage metadata, and are not counted as
+  fully covered.
 - `tests/unit/test_traceability.py` also enforces AC→design, AC→test, AC→TC,
   unique TC IDs, and the `## Test cases` section. Canonical design docs are
   `docs/design/master/*.md` and `docs/design/domains/*.md`.
@@ -171,7 +175,9 @@ Rules:
 - Pending TC IDs are the M4 semantic-layer cases (TC-70..TC-75) and finance
   semantic edge case TC-78; remove each from `_PENDING_TC` as its test gains
   `@pytest.mark.tc(...)` metadata. TC-67..TC-69, TC-76, TC-77, TC-79 and TC-80
-  are covered. Serving-auth TC-65/AC-26 is
+  are covered (TC-74 is partial-pending: #44 covers the visual-gate
+  review/fallback decision while the Grafana RT dashboard portion is #46).
+  Serving-auth TC-65/AC-26 is
   covered; MinIO credential vending and Entra ID token propagation remain
   M5/user-tenant items (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.

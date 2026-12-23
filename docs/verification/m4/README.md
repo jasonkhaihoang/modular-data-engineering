@@ -193,3 +193,66 @@ thing being verified:
   are up and skip cleanly when down, offline semantic tests service-free). TC-75
   stays pending because Superset/Grafana dashboard services and provisioning
   (#44–#46) are not present yet.
+
+## Ticket #44 — BI visual gate: thin Superset vs Metabase prototypes
+
+- **Status:** implemented on `ticket-44`; merges into `m4-semantic-layer` on completion.
+- **Deliverables:** thin shipping (`shipping_port_performance`) and finance
+  (`finance_document_discrepancies` / `finance_discrepancy_causes`) prototype
+  dashboards described once in semantic terms under `dashboards/<domain>/prototype.yaml`
+  and provisioned into Superset and Metabase over Cube's SQL API (Postgres wire)
+  with no duplicated metric formulas; pin-versioned prototype-only services in
+  `docker-compose.prototype.yml` (`bi-prototype` profile: Superset
+  `apache/superset:4.1.2` + pinned `psycopg2-binary==2.9.10` via
+  `conf/superset/Dockerfile`, Metabase `metabase/metabase:v0.58.48`); platform
+  adapters/CLI in `src/data_platform/bi/` (`python -m data_platform.bi
+  render|provision|status`); repeatable lifecycle/provisioning/cleanup via
+  `scripts/bi_prototype.sh` and Makefile targets
+  `bi-prototype-up|provision|status|down|cleanup`; versioned
+  `conf/superset/superset_config.py`.
+- **Decision recorded:** see
+  [`docs/verification/m4/visual-gate.md`](visual-gate.md). **Superset remains the
+  governed KPI tool; Metabase stays prototype-only as the fallback** (not a
+  permanent stack dependency). Implementer decision from the recorded visual
+  review; no separate user approval is claimed. Recorded in
+  `docs/design/master/architecture.md` §8.1, `docs/functional/platform/semantic-layer.md`
+  §5/TC-74, and `docs/adr/0004-ossie-first-cube-semantic-layer.md`.
+- **Service-backed evidence (isolated project `ticket-44-bi`, alternate host
+  ports; baseline UC/Trino on 8081/8082 untouched):** both prototype dashboards
+  rendered real data in both tools; Cube SQL KPI values matched Trino gold
+  (`shipping`: 80 vessel calls, 158 TEU, 3097.3611111111 avg dwell, 100 on-time;
+  `finance`: 50 presentations, 19 discrepancies, 38% rate) and matched the
+  rendered Superset/Metabase surfaces (screenshots under
+  `docs/verification/m4/visual-gate/`: `superset-shipping.png`,
+  `superset-finance.png`, `metabase-shipping.png`, `metabase-finance.png`).
+  Provisioning was idempotent on rerun (6 panels/cards per domain).
+- **Offline/contract checks (no services):**
+  - `tests/unit/test_bi_prototype.py` — prototype spec validation (semantic
+    members only, unknown metric/view/dimension/filter/order/label rejection),
+    generated Cube SQL contains only `MEASURE(<metric>)` and no metric formula
+    tokens, Superset/Metabase payloads over `cube:15432` (no Trino, no
+    duplicate formulas), prototype Compose pins/profile/ports and Metabase
+    prototype-only placement, repeatable script/Makefile/selector wiring, and
+    recorded visual-gate decision/screenshots.
+  - `tests/unit/test_traceability.py` — TC-74 tagged only for the visual-gate
+    portion and kept pending as partial-pending (`_PARTIAL_PENDING_TC`) until
+    #46 covers Grafana; TC-73/TC-75 and other tickets' pending metadata unchanged.
+  - `tests/unit/test_docs_references.py`, `tests/unit/test_test_map.py` —
+    documented TC-74 test references resolve; new `platform-bi-prototype`
+    selector rule routes the specs/config/CLI paths to the new unit test.
+- **Observed (offline):**
+  - `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit/test_bi_prototype.py tests/unit/test_traceability.py tests/unit/test_docs_references.py tests/unit/test_test_map.py -q` → **48 passed**.
+  - `JAVA_HOME=... PATH=... PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **206 passed**.
+  - `docker compose -f docker-compose.prototype.yml config -q` → exit 0; merged
+    `docker-compose.yml` + `docker-compose.prototype.yml` + isolation override
+    config → exit 0.
+- **AC-29/TC-74 gate evidence:** one thin dashboard per domain ran in both
+  Superset and Metabase via Cube SQL API with displayed semantic KPI values and
+  no duplicated formulas; repeatable provisioning/cleanup documented; visual
+  comparison reviewed and decision recorded. TC-74 is partial-pending (visual
+  gate portion covered; Grafana RT portion is #46); AC-29 remains pending until
+  full Superset/Grafana dashboards (#45/#46).
+- **Cleanup:** prototype containers and isolated semantic stack for the worktree
+  stopped/removed after capture; baseline UC/Trino on 8081/8082 untouched;
+  `data/lake` left populated; screenshots retained under
+  `docs/verification/m4/visual-gate/`.

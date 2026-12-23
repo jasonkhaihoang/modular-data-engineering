@@ -128,7 +128,7 @@ flowchart LR
 | TC-71 | FR-19, AC-28 | pushdown/no-cache freshness: Cube query targets Trino and reflects an updated gold/RT row on the next query | SQL pushdown reaches Trino; no cache or pre-aggregation serves stale results | `tests/behavior/service/test_cube_semantic.py::test_cube_sql_preview_pushes_down_to_both_domain_catalogs`, `tests/behavior/service/test_cube_semantic.py::test_updated_rt_row_is_visible_on_next_cube_query` |
 | TC-72 | FR-19, AC-28 | Cube/Trino read-only boundary: Cube cannot create/update/drop tables or write the lake/catalog | writes are rejected; cube metadata stays read-only | `tests/behavior/service/test_cube_semantic.py::test_cube_read_only_boundary_rejects_writes_and_leaves_state_unchanged` |
 | TC-73 | FR-20, AC-29 | Superset dashboard provisioning and KPI values via Cube SQL API; no duplicated metric formulas | dashboards are provisioned from versioned config; displayed values match semantic KPIs | TBD (M4 implementation) |
-| TC-74 | FR-20, AC-29 | Grafana RT operations dashboard reflects `*_rt` data; visual-quality review and Metabase fallback decision | RT metrics render from Cube/Trino; review/fallback decision recorded | TBD (M4 implementation) |
+| TC-74 | FR-20, AC-29 | Grafana RT operations dashboard reflects `*_rt` data; visual-quality review and Metabase fallback decision | RT metrics render from Cube/Trino; review/fallback decision recorded | Partial visual-gate portion (#44): `tests/unit/test_bi_prototype.py::test_visual_gate_decision_artifact_records_review_and_fallback`, `tests/unit/test_bi_prototype.py::test_prototype_provisioning_and_cleanup_are_repeatable`; Grafana RT dashboard portion remains TBD (#46) |
 | TC-75 | FR-21, AC-30 | local Compose stack starts Cube/Superset/Grafana; service-backed tests run when up and skip cleanly when down; offline Ossie tests need no services | stack health, model load, dashboard queries pass; skips are explicit; offline tests stay fast | TBD (M4 implementation; Cube backend portion covered by `tests/behavior/service/test_cube_semantic.py`; Superset/Grafana dashboards pending) |
 
 ## 5. Resolved design decisions
@@ -151,6 +151,20 @@ flowchart LR
   dashboard per domain: shipping port performance and finance document
   discrepancies) evaluated for balanced clarity and readability before full
   dashboards.
+- **Visual-gate decision (M4 #44):** the thin shipping
+  (`shipping_port_performance`) and finance
+  (`finance_document_discrepancies` / `finance_discrepancy_causes`) prototypes
+  ran in both Superset and Metabase over Cube's SQL API with no duplicated
+  metric formulas; captured screenshots, rendered KPI parity and the evaluation
+  are in
+  [`docs/verification/m4/visual-gate.md`](../../verification/m4/visual-gate.md).
+  **Decision: Superset remains the governed KPI tool; Metabase stays
+  prototype-only as the fallback and is not a permanent stack dependency.**
+  This is the implementer decision from the visual review; no separate user
+  approval is claimed. The short runbook note is:
+  `make semantic-up && make bi-prototype-up && make bi-prototype-provision`
+  (status `make bi-prototype-status`; cleanup `make bi-prototype-cleanup`).
+  Full Superset/Grafana dashboards remain #45/#46.
 - **Scope:** both shipping and finance, all gold and RT products. Finance domain
   M4 changes (see finance spec/design and business context) include the
   presentation-grain batch table `gold_document_discrepancies_and_causes`,

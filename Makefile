@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -117,6 +117,33 @@ semantic-test:
 
 semantic-service-test:
 	$(PY) -m pytest tests/behavior/service/test_cube_semantic.py -m service -q
+
+# --- BI visual-gate prototype (M4 #44; Superset vs Metabase over Cube SQL API) --
+# Prototype-only services live in docker-compose.prototype.yml under the
+# `bi-prototype` profile; Metabase is not a permanent stack dependency.
+# Run `make semantic-up` first, then up -> provision -> status; cleanup removes
+# the disposable prototype containers and volumes only. See
+# docs/verification/m4/visual-gate.md.
+PYTHON_BIN ?= $(PY)
+TOOL ?= both
+
+bi-prototype-up:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh up
+
+bi-prototype-provision:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh provision $(TOOL)
+
+bi-prototype-status:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh status $(TOOL)
+
+bi-prototype-down:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh down
+
+bi-prototype-cleanup:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh cleanup
+
+test-bi-prototype:
+	PYTHONPATH=src $(PY) -m pytest tests/unit/test_bi_prototype.py tests/unit/test_traceability.py tests/unit/test_docs_references.py tests/unit/test_test_map.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

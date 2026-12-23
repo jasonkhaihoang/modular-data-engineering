@@ -877,6 +877,21 @@
       }
     },
     {
+      "id": "platform-bi-prototype",
+      "match": [
+        "src/data_platform/bi/**",
+        "dashboards/**",
+        "conf/superset/**",
+        "docker-compose.prototype.yml",
+        "scripts/bi_prototype.sh"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_bi_prototype.py"
+        ]
+      }
+    },
+    {
       "id": "platform-semantic",
       "match": [
         "src/data_platform/semantic/**",

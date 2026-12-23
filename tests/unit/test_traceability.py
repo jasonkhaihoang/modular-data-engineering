@@ -10,7 +10,9 @@ linking it to the test-case ID(s) it defends. This test enforces that:
 - TC-N IDs are globally unique and each names the AC-N it defends;
 - every declared AC-N is covered by at least one TC-N;
 - every non-pending declared TC-N is tagged on at least one test, and pending
-  TC-N IDs are not tagged on a test (so covered vs still-needed is derivable).
+  TC-N IDs are not tagged on a test (so covered vs still-needed is derivable),
+  except explicitly partial-pending IDs that carry metadata only for the
+  covered portion while remaining pending for the rest of their scope.
 
 Presence, not completeness: one metadata tag per ID passes. Specs without AC-N
 or TC-N impose no ID constraint (lazy adoption).
@@ -36,6 +38,11 @@ _PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
 _PENDING_TC: set[str] = {
     "TC-73", "TC-74", "TC-75",
 }
+# Pending IDs whose covered portion already has tagged tests while the rest of
+# the test case remains open: TC-74's visual-quality review/Metabase fallback
+# decision is covered by #44, while the Grafana RT operations dashboard stays
+# pending full dashboard ticket #46.
+_PARTIAL_PENDING_TC: set[str] = {"TC-74"}
 
 DESIGN_DOCS = sorted(
     [
@@ -181,5 +188,12 @@ def test_every_tc_cited_by_a_test():
         tc for tc in declarations if tc not in _PENDING_TC and tc not in metadata
     )
     assert not missing, f"TC-N with no test metadata: {missing}"
-    unexpected = sorted(tc for tc in _PENDING_TC if tc in metadata)
+    missing_partial = sorted(tc for tc in _PARTIAL_PENDING_TC if tc not in metadata)
+    assert not missing_partial, f"partial-pending TC-N with no tagged test: {missing_partial}"
+    unexpected = sorted(
+        tc
+        for tc in _PENDING_TC
+        if tc in metadata and tc not in _PARTIAL_PENDING_TC
+    )
     assert not unexpected, f"pending TC-N tagged on a test: {unexpected}"
+    assert _PARTIAL_PENDING_TC <= _PENDING_TC, "partial-pending IDs must stay pending"
