@@ -111,6 +111,8 @@ class DeltaRtSink:
         from delta.tables import DeltaTable
 
         assert_streaming_owned(product.name)
+        if df.limit(1).count() == 0:
+            return
         path = self.path(product)
         if not (path / "_delta_log").exists():
             writers.write_delta(df, path, mode="overwrite")
@@ -169,6 +171,8 @@ class IcebergRtSink:
 
     def merge(self, product: RtProduct, df: DataFrame) -> None:
         assert_streaming_owned(product.name)
+        if df.limit(1).count() == 0:
+            return
         spark = df.sparkSession
         table = self.table_name(product)
         # UC Iceberg REST maps namespaces to UC schemas; ensure it exists for a

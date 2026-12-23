@@ -80,4 +80,5 @@ Bronze append, silver merge-after-audit, gold merge-on-keys. See
 
 ## Plans and workflow
 
-See `docs/design/standard/plans.md`.
+See `docs/design/standard/plans.md` — integration branch, per-slice PRs into it
+for CI, and verification evidence under `docs/verification/`.
