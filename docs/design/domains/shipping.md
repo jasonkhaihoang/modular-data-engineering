@@ -118,7 +118,17 @@ domain inventory.
 
 - **Ownership:** domain-owned Ossie input in `semantic/shipping/` is
   environment-agnostic; the platform generator resolves `<domain>_<env>` and
-  emits domain-prefixed Cube cubes/views.
+  emits domain-prefixed Cube cubes/views. One Ossie model per Cube view
+  (`shipping_port_performance.ossie.yaml`,
+  `shipping_voyage_economics.ossie.yaml`,
+  `shipping_container_journeys.ossie.yaml`,
+  `shipping_port_performance_rt.ossie.yaml`) owns the datasets, dimensions, KPI
+  metrics and AI context; `semantic/shipping/contract.yaml` names the required
+  views, gold datasets, dimensions and metrics the platform validates before
+  generation. `python -m data_platform.semantic generate --domain shipping
+  --env dev` resolves the catalog and writes the Cube model under the
+  gitignored `build/cube/model/` directory (build/start artifact, never
+  committed).
 - **Datasets and semantic views:** Ossie datasets cover the batch gold products
   and the RT product; Cube views are listed in §5. Measures and dimensions follow
   §2.
@@ -135,4 +145,4 @@ domain inventory.
 |----|----------------|
 | AC-5 Gold non-empty | the three product definitions above produce non-empty results for the shipping dataset |
 | AC-6 Gold sane | the business invariants in §2 hold for all product rows |
-| AC-27 Canonical semantic models | the shipping Ossie model covers the shipping gold and RT datasets, dimensions and KPI metrics; shipping Cube views are domain-prefixed and derived from it |
+| AC-27 Canonical semantic models | the shipping Ossie model covers the shipping gold and RT datasets, dimensions and KPI metrics; shipping Cube views are domain-prefixed and derived from it. Evidence: `tests/contract/test_semantic_models.py::test_shipping_models_declare_required_dimensions_and_kpi_metrics`, `tests/unit/test_semantic_generation.py::test_every_generated_metric_maps_to_its_ossie_definition`, `tests/unit/test_semantic_generation.py::test_generation_is_byte_stable_across_processes` |

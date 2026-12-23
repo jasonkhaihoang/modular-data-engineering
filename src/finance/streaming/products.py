@@ -1,61 +1,92 @@
 """Finance near-real-time product definitions (Delta CDF micro-batch SQL).
 
-`gold_document_discrepancies_rt` aggregates presentation discrepancy counts
-over the CDF change window of `silver_presentations` by month and doc_type and
-is merged on its natural key `(month, doc_type)` into a native Iceberg table.
+`gold_document_late_presentation_ops_rt` is the focused operational queue over
+`silver_presentations`: only `doc_type = BILL_OF_LADING` and
+`discrepancy_code = LATE_PRESENTATION` presentations, keyed by
+`presentation_id`, with `discrepancy_reason` preserved. A reason update mutates
+the queue row; a presentation that leaves the filter (document type or
+discrepancy code change) is retracted from the queue.
 """
 
 from __future__ import annotations
 
 from data_platform.streaming.rt import RtProduct
 
-DOCUMENT_DISCREPANCIES_RT_SQL = """
-with affected as (
-    select distinct
-        date_trunc('month', to_timestamp(presented_date)) as month,
-        doc_type
+LATE_PRESENTATION_OPS_SQL = """
+with changed as (
+    select distinct presentation_id
     from rt_changes
     where presentation_id is not null
 ),
-agg as (
+qualifying as (
     select
-        date_trunc('month', to_timestamp(presented_date)) as month,
+        presentation_id,
+        lc_id,
         doc_type,
-        count(*) as presentation_count,
-        sum(case when discrepancy_code <> 'NONE' then 1 else 0 end) as discrepancy_count
+        amount,
+        to_timestamp(presented_date) as presented_date,
+        discrepancy_code,
+        discrepancy_reason
     from silver_presentations
-    group by date_trunc('month', to_timestamp(presented_date)), doc_type
+    where presentation_id is not null
+      and doc_type = 'BILL_OF_LADING'
+      and discrepancy_code = 'LATE_PRESENTATION'
 )
 select
-    g.month,
-    g.doc_type,
-    g.presentation_count,
-    g.discrepancy_count,
-    100.0 * g.discrepancy_count / g.presentation_count as discrepancy_rate_pct
-from affected f
-join agg g
-    on g.month = f.month and g.doc_type = f.doc_type
+    q.presentation_id,
+    q.lc_id,
+    q.doc_type,
+    q.amount,
+    q.presented_date,
+    q.discrepancy_code,
+    q.discrepancy_reason
+from qualifying q
+join changed c
+    on c.presentation_id = q.presentation_id
 """
 
-gold_document_discrepancies_rt = RtProduct(
-    name="gold_document_discrepancies_rt",
+LATE_PRESENTATION_OPS_RETRACT_SQL = """
+with changed as (
+    select distinct presentation_id
+    from rt_changes
+    where presentation_id is not null
+),
+qualifying as (
+    select presentation_id
+    from silver_presentations
+    where presentation_id is not null
+      and doc_type = 'BILL_OF_LADING'
+      and discrepancy_code = 'LATE_PRESENTATION'
+)
+select c.presentation_id
+from changed c
+left join qualifying q
+    on q.presentation_id = c.presentation_id
+where q.presentation_id is null
+"""
+
+gold_document_late_presentation_ops_rt = RtProduct(
+    name="gold_document_late_presentation_ops_rt",
     domain="finance",
     layer="gold",
-    entity="document_discrepancies_rt",
+    entity="document_late_presentation_ops_rt",
     upstream="silver_presentations",
-    keys=("month", "doc_type"),
-    sql=DOCUMENT_DISCREPANCIES_RT_SQL,
+    keys=("presentation_id",),
+    sql=LATE_PRESENTATION_OPS_SQL,
+    retract_sql=LATE_PRESENTATION_OPS_RETRACT_SQL,
     snapshots=("silver_presentations",),
     trigger_minutes=30,
     sink_format="iceberg",
     schema=(
-        ("month", "timestamp"),
+        ("presentation_id", "string"),
+        ("lc_id", "string"),
         ("doc_type", "string"),
-        ("presentation_count", "bigint"),
-        ("discrepancy_count", "bigint"),
-        ("discrepancy_rate_pct", "double"),
+        ("amount", "double"),
+        ("presented_date", "timestamp"),
+        ("discrepancy_code", "string"),
+        ("discrepancy_reason", "string"),
     ),
 )
 
-PRODUCTS = {"gold_document_discrepancies_rt": gold_document_discrepancies_rt}
+PRODUCTS = {"gold_document_late_presentation_ops_rt": gold_document_late_presentation_ops_rt}
 RT_TABLES = tuple(PRODUCTS)

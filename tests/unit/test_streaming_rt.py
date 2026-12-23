@@ -17,6 +17,8 @@ from data_platform.streaming import (
     RtProduct,
     assert_streaming_owned,
     catalog_conf,
+    retract_delete_sql,
+    upsert_merge_sql,
     validate_trigger_minutes,
 )
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, create_table_sql
@@ -24,7 +26,7 @@ from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 
 SHIPPING_PRODUCT = SHIPPING_PRODUCTS["gold_port_performance_rt"]
-FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_discrepancies_rt"]
+FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_late_presentation_ops_rt"]
 
 
 @pytest.mark.tc("TC-59")
@@ -93,7 +95,7 @@ def test_single_writer_ownership():
     streaming_tables = set(SHIPPING_PRODUCTS) | set(FINANCE_PRODUCTS)
     assert streaming_tables == {
         "gold_port_performance_rt",
-        "gold_document_discrepancies_rt",
+        "gold_document_late_presentation_ops_rt",
     }
     batch_tables = set(shipping_pipeline.GOLD_TABLES) | set(finance_pipeline.GOLD_TABLES)
     assert streaming_tables.isdisjoint(batch_tables)
@@ -125,3 +127,72 @@ def test_rt_native_iceberg_no_uniform_lag():
         dbt_project = (repo / "dbt" / project / "dbt_project.yml").read_text()
         assert "delta.universalFormat.enabledFormats" in dbt_project
         assert "delta.enableIcebergCompatV2" in dbt_project
+
+
+@pytest.mark.tc("TC-79")
+def test_finance_ops_rt_config_and_schema():
+    """TC-79, AC-23: focused B/L late-presentation queue keyed by presentation_id; old aggregate retired."""
+    assert set(FINANCE_PRODUCTS) == {"gold_document_late_presentation_ops_rt"}
+    assert "gold_document_discrepancies_rt" not in FINANCE_PRODUCTS
+    product = FINANCE_PRODUCT
+    assert product.name == "gold_document_late_presentation_ops_rt"
+    assert product.domain == "finance"
+    assert product.layer == "gold"
+    assert product.entity == "document_late_presentation_ops_rt"
+    assert product.upstream == "silver_presentations"
+    assert product.keys == ("presentation_id",)
+    assert product.snapshots == ("silver_presentations",)
+    assert product.sink_format == "iceberg"
+    assert product.trigger_minutes == 30
+    assert product.retract_sql.strip()
+
+    columns = dict(product.schema)
+    assert columns == {
+        "presentation_id": "string",
+        "lc_id": "string",
+        "doc_type": "string",
+        "amount": "double",
+        "presented_date": "timestamp",
+        "discrepancy_code": "string",
+        "discrepancy_reason": "string",
+    }
+    # Derived semantic flags stay in the finance semantic view, not as stored columns.
+    assert "requires_buyer_waiver" not in columns
+    assert "shipping_line_responsible" not in columns
+    assert "month" not in columns
+
+    sink = IcebergRtSink()
+    assert sink.table_name(product) == (
+        "uc_iceberg.gold.document_late_presentation_ops_rt"
+    )
+    sql = sink.create_sql(product)
+    assert "USING iceberg" in sql
+    assert "presentation_id string" in sql
+    assert "discrepancy_reason string" in sql
+    assert "gold_document_discrepancies_rt" not in sql
+
+
+@pytest.mark.tc("TC-79")
+def test_rt_sink_retraction_sql_aligned():
+    """TC-79: both native Iceberg lifecycle statements key on presentation_id and delete leaving rows."""
+    table = "uc_iceberg.gold.document_late_presentation_ops_rt"
+    retract_sql = retract_delete_sql(table, "_rt_retract", ("presentation_id",))
+    assert retract_sql == (
+        f"MERGE INTO {table} t USING _rt_retract s ON t.presentation_id = s.presentation_id "
+        "WHEN MATCHED THEN DELETE"
+    )
+    upsert_sql = upsert_merge_sql(
+        table,
+        "_rt_sink",
+        ("presentation_id", "discrepancy_reason"),
+        ("presentation_id",),
+    )
+    assert "ON t.presentation_id = s.presentation_id" in upsert_sql
+    assert "WHEN MATCHED THEN UPDATE SET" in upsert_sql
+    assert "WHEN NOT MATCHED THEN INSERT" in upsert_sql
+    import inspect
+
+    from data_platform.streaming import DeltaRtSink
+
+    for sink_cls in (DeltaRtSink, IcebergRtSink):
+        assert "retract" in inspect.signature(sink_cls.merge).parameters

@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-test
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -89,8 +89,16 @@ streaming-rt:
 test-streaming:
 	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
 		tests/behavior/shell/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
-		tests/behavior/streaming/test_streaming_rt.py tests/behavior/streaming/test_streaming_rt_job.py \
+		tests/unit/test_rt_sql.py tests/behavior/streaming/test_streaming_rt.py \
+		tests/behavior/streaming/test_streaming_rt_job.py \
 		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_pipeline.py -q
+
+# --- Semantic layer (M4) -------------------------------------------------------
+semantic-generate:
+	$(PY) -m data_platform.semantic generate --domain $(DOMAIN) --env $(ENV)
+
+semantic-test:
+	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

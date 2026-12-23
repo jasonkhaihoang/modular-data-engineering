@@ -26,7 +26,9 @@ from data_platform.streaming.rt import (
     apply_rt_micro_batch,
     assert_streaming_owned,
     cdf_window,
+    retract_delete_sql,
     stream_rt,
+    upsert_merge_sql,
     validate_trigger_minutes,
 )
 
@@ -48,10 +50,12 @@ __all__ = [
     "cdf_window",
     "create_table_sql",
     "is_native_iceberg_sql",
+    "retract_delete_sql",
     "run_bronze_micro_batch",
     "split_cdc_batch",
     "stream_bronze",
     "stream_rt",
+    "upsert_merge_sql",
     "validate_trigger_minutes",
     "write_bronze_batch",
 ]

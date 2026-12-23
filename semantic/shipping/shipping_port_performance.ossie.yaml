@@ -1,0 +1,62 @@
+version: 0.3.0.dev0
+name: shipping_port_performance
+description: Shipping port performance by port and month from gold_port_performance.
+ai_context:
+  instructions: >-
+    Use for port performance KPI questions about vessel calls, TEU throughput,
+    average port dwell and on-time performance. Grain is one row per UN/LOCODE
+    and calendar month; filter by locode and month.
+  synonyms:
+    - port performance
+    - port stats
+datasets:
+  - name: shipping_gold_port_performance
+    source: "{catalog}.gold.port_performance"
+    primary_key: [locode, month]
+    description: Gold port performance, one row per port (locode) and month.
+    fields:
+      - name: locode
+        expression:
+          sql: locode
+        datatype: String
+        dimension:
+          is_time: false
+        description: UN/LOCODE of the port in the 15-port shipping universe.
+        ai_context:
+          synonyms:
+            - port
+            - port code
+      - name: month
+        expression:
+          sql: month
+        datatype: DateTime
+        dimension:
+          is_time: true
+        description: Calendar month of the port-call events.
+    metrics:
+      - name: vessel_calls
+        expression:
+          sql: SUM(source.vessel_calls)
+        datatype: Integer
+        description: >-
+          Distinct voyages with LOAD or DISCHARGE events at the port in the
+          month.
+      - name: total_teu
+        expression:
+          sql: SUM(source.total_teu)
+        datatype: Integer
+        description: >-
+          Sum of TEU on LOAD and DISCHARGE events at the port in the month.
+      - name: avg_dwell_hrs
+        expression:
+          sql: AVG(source.avg_dwell_hrs)
+        datatype: Float
+        description: >-
+          Mean port dwell hours over voyage-port pairs in the month.
+      - name: on_time_pct
+        expression:
+          sql: AVG(source.on_time_pct)
+        datatype: Float
+        description: >-
+          Percentage of port-call voyages whose actual arrival is no later than
+          planned arrival.

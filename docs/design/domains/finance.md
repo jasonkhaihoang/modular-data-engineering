@@ -114,7 +114,10 @@ inventory.
   `discrepancy_code = LATE_PRESENTATION`, exposed as Cube view
   `finance_document_late_presentation_ops_rt`. Every row requires buyer waiver
   (no constant column); `shipping_line_responsible` is derived from
-  `discrepancy_reason` in the semantic view.
+  `discrepancy_reason` in the semantic view. Streaming lifecycle: a reason
+  update mutates the existing queue row; a presentation leaving the filter
+  (document type or discrepancy code update) is retracted from the queue;
+  no-change CDF windows and checkpoint replay leave the queue unchanged.
 - **Batch vs RT:** batch is a presentation-grain fact with Cube semantic
   aggregates and cause slicing; RT is a focused operational B/L late-presentation
   queue. The difference is intentional; no month × doc_type RT aggregate remains.

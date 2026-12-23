@@ -53,10 +53,22 @@ def test_catalog_and_path_isolation(monkeypatch, tmp_path):
 
     from finance import pipeline as finance_pipeline
     from shipping import pipeline as shipping_pipeline
+    from finance.streaming import PRODUCTS as finance_rt
+    from shipping.streaming import PRODUCTS as shipping_rt
 
     assert set(finance_pipeline.ENTITIES).isdisjoint(shipping_pipeline.ENTITIES)
     assert set(finance_pipeline.GOLD_TABLES).isdisjoint(shipping_pipeline.GOLD_TABLES)
     assert set(finance_pipeline.SILVER_TABLES).isdisjoint(shipping_pipeline.SILVER_TABLES)
+    assert set(finance_pipeline.STREAMING_RT_TABLES) == {
+        "gold_document_late_presentation_ops_rt"
+    }
+    assert set(finance_pipeline.STREAMING_RT_TABLES).isdisjoint(
+        shipping_pipeline.STREAMING_RT_TABLES
+    )
+    assert set(finance_rt) == {"gold_document_late_presentation_ops_rt"}
+    assert set(finance_rt).isdisjoint(shipping_rt)
+    assert all(product.domain == "finance" for product in finance_rt.values())
+    assert all(product.domain == "shipping" for product in shipping_rt.values())
 
     assert "shipping" not in _imports("finance")
     assert "finance" not in _imports("shipping")

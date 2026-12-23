@@ -1,16 +1,18 @@
-"""AC-23, TC-59, TC-60: real stream_rt job on temp Delta CDF fixtures and DeltaRtSink.
+"""AC-23, TC-59, TC-60, TC-79, TC-80: real stream_rt job on temp Delta CDF fixtures and DeltaRtSink.
 
 Seeds real temporary Delta CDF tables for the required snapshots (shipping
 `silver_container_events` + `silver_voyages`; finance `silver_presentations`),
 starts the actual `stream_rt(... available_now=True)` query, awaits
-termination, appends a new CDF version and restarts from the same checkpoint,
+termination, advances a new CDF version and restarts from the same checkpoint,
 then replays the CDF window to assert snapshot-view resolution, merged rows /
-natural-key counts, and idempotent replay. No Kafka/UC/Iceberg required.
+natural-key counts, retraction/update semantics, and idempotent replay. No
+Kafka/UC/Iceberg required.
 """
 
 from __future__ import annotations
 
 import pytest
+from delta.tables import DeltaTable
 
 from data_platform.io import DeltaStore, writers
 from data_platform.streaming import DeltaRtSink, stream_rt
@@ -18,7 +20,7 @@ from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 
 SHIPPING_PRODUCT = SHIPPING_PRODUCTS["gold_port_performance_rt"]
-FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_discrepancies_rt"]
+FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_late_presentation_ops_rt"]
 
 EVENT_COLS = ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"]
 VOYAGE_COLS = [
@@ -31,7 +33,15 @@ VOYAGE_COLS = [
     "arr_planned",
     "arr_actual",
 ]
-PRES_COLS = ["presentation_id", "lc_id", "doc_type", "amount", "presented_date", "discrepancy_code"]
+PRES_COLS = [
+    "presentation_id",
+    "lc_id",
+    "doc_type",
+    "amount",
+    "presented_date",
+    "discrepancy_code",
+    "discrepancy_reason",
+]
 
 SHIPPING_EVENTS_V0 = [
     ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
@@ -45,12 +55,18 @@ SHIPPING_VOYAGES = [
     ("Y2", "V1", "NLRTM", "USLAX", "2024-02-01T00:00:00", "2024-02-01T00:00:00", "2024-03-01T00:00:00", "2024-03-03T00:00:00"),
 ]
 FINANCE_PRES_V0 = [
-    ("P1", "L1", "INVOICE", 200.0, "2024-02-10T00:00:00", "NONE"),
-    ("P2", "L1", "INVOICE", 100.0, "2024-03-10T00:00:00", "LATE_PRESENTATION"),
-    ("P3", "L2", "BILL_OF_LADING", 50.0, "2024-03-15T00:00:00", "AMOUNT_MISMATCH"),
+    ("P1", "L1", "BILL_OF_LADING", 100.0, "2024-03-10T00:00:00", "LATE_PRESENTATION", "CARRIER_DELAY"),
+    ("P2", "L1", "BILL_OF_LADING", 120.0, "2024-03-11T00:00:00", "LATE_PRESENTATION", "SELLER_PROCESS"),
+    ("P3", "L1", "INVOICE", 200.0, "2024-02-10T00:00:00", "LATE_PRESENTATION", "PORT_DELAY"),
+    ("P4", "L2", "BILL_OF_LADING", 50.0, "2024-03-15T00:00:00", "AMOUNT_MISMATCH", "UNKNOWN"),
+    ("P5", "L1", "PACKING_LIST", 80.0, "2024-03-16T00:00:00", "NONE", None),
 ]
-FINANCE_PRES_V1 = [("P4", "L1", "INVOICE", 150.0, "2024-02-15T00:00:00", "NONE")]
-FINANCE_PRES_V2 = [("P5", "L1", "INVOICE", 50.0, "2024-04-05T00:00:00", "MISSING_DOCUMENT")]
+# Version 1: P1 reason update; P2 leaves the filter (doc_type change); P6 joins.
+FINANCE_PRES_V1 = [
+    ("P1", "L1", "BILL_OF_LADING", 100.0, "2024-03-10T00:00:00", "LATE_PRESENTATION", "PORT_DELAY"),
+    ("P2", "L1", "INVOICE", 120.0, "2024-03-11T00:00:00", "LATE_PRESENTATION", "SELLER_PROCESS"),
+    ("P6", "L1", "BILL_OF_LADING", 90.0, "2024-04-01T00:00:00", "LATE_PRESENTATION", "UNKNOWN"),
+]
 
 
 def _write_versions(spark, path, cols, versions):
@@ -61,6 +77,18 @@ def _write_versions(spark, path, cols, versions):
             mode="overwrite" if index == 0 else "append",
             change_data_feed=True,
         )
+
+
+def _merge_presentations(spark, path, rows):
+    source = spark.createDataFrame(rows, PRES_COLS)
+    (
+        DeltaTable.forPath(spark, str(path))
+        .alias("t")
+        .merge(source.alias("s"), "t.presentation_id = s.presentation_id")
+        .whenMatchedUpdateAll()
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
 
 
 def _run_available_now(spark, product, store, sink, checkpoint_dir, **kwargs):
@@ -85,6 +113,13 @@ def _sink_table(spark, sink, product):
     path = sink.path(product)
     assert (path / "_delta_log").exists()
     return spark.read.format("delta").load(str(path))
+
+
+def _finance_queue(spark, sink):
+    return {
+        r["presentation_id"]: (r["discrepancy_reason"], r["doc_type"], r["discrepancy_code"])
+        for r in _sink_table(spark, sink, FINANCE_PRODUCT).collect()
+    }
 
 
 @pytest.fixture(scope="module")
@@ -152,51 +187,41 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
     assert replayed.filter("locode = 'SGSIN'").collect()[0]["total_teu"] == 8
 
 
-@pytest.mark.tc("TC-59")
+@pytest.mark.tc("TC-59", "TC-60", "TC-79")
 def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
-    """TC-59: finance stream_rt job resolves the presentations snapshot and merges keyed rows."""
+    """TC-79: finance ops queue resolves snapshots, updates reason, retracts formatted-out rows, replays."""
     lake = tmp_path / "lake"
     store = DeltaStore(separate_session, domain="finance", lake_root=lake)
     pres_path = lake / "finance" / "silver" / "presentations"
-    _write_versions(spark, pres_path, PRES_COLS, [FINANCE_PRES_V0, FINANCE_PRES_V1])
+    _write_versions(spark, pres_path, PRES_COLS, [FINANCE_PRES_V0])
 
     sink = DeltaRtSink(tmp_path / "sink")
     checkpoint = tmp_path / "checkpoint"
 
     _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
-    stored = _sink_table(spark, sink, FINANCE_PRODUCT)
-    assert stored.count() == 3
-    assert stored.select("month", "doc_type").distinct().count() == 3
-    rows = {
-        (str(r["month"])[:7], r["doc_type"]): (
-            r["presentation_count"],
-            r["discrepancy_count"],
-            float(r["discrepancy_rate_pct"]),
-        )
-        for r in stored.collect()
-    }
-    assert rows[("2024-02", "INVOICE")] == (2, 0, 0.0)
-    assert rows[("2024-03", "INVOICE")] == (1, 1, 100.0)
-    assert rows[("2024-03", "BILL_OF_LADING")] == (1, 1, 100.0)
-    assert stored.filter(
-        "presentation_count < 0 OR discrepancy_count < 0 "
-        "OR discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100"
-    ).count() == 0
+    queue = _finance_queue(spark, sink)
+    assert set(queue) == {"P1", "P2"}
+    assert queue["P1"] == ("CARRIER_DELAY", "BILL_OF_LADING", "LATE_PRESENTATION")
+    assert queue["P2"] == ("SELLER_PROCESS", "BILL_OF_LADING", "LATE_PRESENTATION")
+    assert not (sink.path(FINANCE_PRODUCT).parent / "document_discrepancies_rt").exists()
 
-    writers.write_delta(
-        spark.createDataFrame(FINANCE_PRES_V2, PRES_COLS),
-        pres_path,
-        mode="append",
-        change_data_feed=True,
-    )
+    # Version 1: P1 reason update, P2 leaves the B/L filter, P6 enters the queue.
+    _merge_presentations(spark, pres_path, FINANCE_PRES_V1)
     _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
-    stored = _sink_table(spark, sink, FINANCE_PRODUCT)
-    assert stored.count() == 4
-    assert stored.select("month", "doc_type").distinct().count() == 4
+    queue = _finance_queue(spark, sink)
+    assert set(queue) == {"P1", "P6"}
+    assert queue["P1"] == ("PORT_DELAY", "BILL_OF_LADING", "LATE_PRESENTATION")
+    assert queue["P6"] == ("UNKNOWN", "BILL_OF_LADING", "LATE_PRESENTATION")
+    assert _sink_table(spark, sink, FINANCE_PRODUCT).count() == 2
 
+    # Restarting the same checkpoint with no new data is a no-op.
+    _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
+    assert _finance_queue(spark, sink) == queue
+
+    # Replaying the same CDF window from a fresh checkpoint is idempotent.
     _run_available_now(
-        spark, FINANCE_PRODUCT, store, sink, tmp_path / "checkpoint_replay", starting_version=2
+        spark, FINANCE_PRODUCT, store, sink, tmp_path / "checkpoint_replay", starting_version=1
     )
-    replayed = _sink_table(spark, sink, FINANCE_PRODUCT)
-    assert replayed.count() == 4
-    assert replayed.select("month", "doc_type").distinct().count() == 4
+    replayed = _finance_queue(spark, sink)
+    assert replayed == queue
+    assert _sink_table(spark, sink, FINANCE_PRODUCT).count() == 2
