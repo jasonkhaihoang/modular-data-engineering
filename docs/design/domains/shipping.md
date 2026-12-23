@@ -100,21 +100,36 @@ _Avoid_: container path, trace
 - **Product grains:** `gold_port_performance` is a monthly port snapshot keyed by (`locode`, `month`); `gold_voyage_economics` is keyed by `voyage_id`; `gold_container_journeys` is keyed by `container_id`.
 - **Ownership:** the shipping domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)).
 
-## 5. M4 semantic-layer model
+## 5. Medallion tables and views
+
+Platform Medallion rules (write mode, contract gates, storage and catalog
+serving) live in the master architecture §6; this section is the shipping
+domain inventory.
+
+| Layer | Shipping tables / views | Notes |
+|---|---|---|
+| Bronze | `vessels`, `voyages`, `container_events`, `cppi` | Delta append-only; `container_events` CDC stream + batch sources; `cppi` watermark reference ingestion; quarantine per source |
+| Silver | `silver_vessels`, `silver_voyages`, `silver_container_events`, `silver_vessels_quarantine`, `silver_voyages_quarantine`, `silver_container_events_quarantine`, `silver_port_reference_history` | dbt merge-after-audit; SCD2 port reference history |
+| Gold batch | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys` | Delta UniForm; grains and KPIs in §2 |
+| Gold RT | `gold_port_performance_rt` | Native Iceberg streaming-owned near-real-time port view |
+| Cube semantic views | `shipping_port_performance`, `shipping_voyage_economics`, `shipping_container_journeys`, `shipping_port_performance_rt` | Domain-prefixed views over the shipping Ossie model; measures/dimensions from §2 |
+
+## 6. M4 semantic-layer model
 
 - **Ownership:** domain-owned Ossie input in `semantic/shipping/` is
   environment-agnostic; the platform generator resolves `<domain>_<env>` and
   emits domain-prefixed Cube cubes/views.
-- **Datasets and semantic views:** Ossie datasets cover the three batch gold
-  products and the RT product; Cube views are `shipping_port_performance`,
-  `shipping_voyage_economics`, `shipping_container_journeys` and
-  `shipping_port_performance_rt`. Measures and dimensions follow §2.
+- **Datasets and semantic views:** Ossie datasets cover the batch gold products
+  and the RT product; Cube views are listed in §5. Measures and dimensions follow
+  §2.
 - **Batch vs RT:** standard gold is batch Delta UniForm; `gold_port_performance_rt`
   is the streaming-owned native Iceberg near-real-time port view. Superset runs
   governed KPI dashboards over Cube SQL API; Grafana runs RT ops dashboards over
   `shipping_port_performance_rt` through Cube SQL API.
+- **First BI prototype content:** `shipping_port_performance` (port performance
+  KPI dashboard) for the Superset vs Metabase visual comparison.
 
-## 6. Acceptance mapping
+## 7. Acceptance mapping
 
 | AC | Domain element |
 |----|----------------|

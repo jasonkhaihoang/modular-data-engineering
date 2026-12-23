@@ -62,7 +62,7 @@ _Avoid_: banking, lending
 |---------|-------|------------|--------------------------|
 | `gold_lc_exposure` | applicant × currency | `applicant_id`, `country`, `credit_rating`, `currency` | `lc_count` = distinct LCs; `total_issued` = sum of LC amounts; `total_drawn` = sum of presentation amounts under those LCs; `utilization_pct` = 100 × `total_drawn` ÷ `total_issued` (0 when issued = 0) |
 | `gold_portfolio_summary` | month (LC issue month) × currency | `month`, `currency` | `lc_count` = distinct LCs issued in the month; `issued_amount` = sum of issued amounts; `drawn_amount` = sum of presentation amounts under those LCs; `utilization_pct` as above |
-| `gold_document_discrepancies` | month (presentation month) × document type | `month`, `doc_type` | `presentation_count` = presentations; `discrepancy_count` = presentations with `discrepancy_code ≠ NONE`; `discrepancy_rate_pct` = 100 × `discrepancy_count` ÷ `presentation_count` |
+| `gold_document_discrepancies_and_causes` | presentation (`presentation_id`); semantic views aggregate month × doc_type and by code/reason | `presented_date`, `doc_type`, `discrepancy_code`, `discrepancy_reason` | Batch fact includes all presentations (`NONE` with null reason). `finance_document_discrepancies`: `presentation_count` = all presentations, `discrepancy_count` = code ≠ `NONE`, `discrepancy_rate_pct` = 100 × discrepancy_count ÷ presentation_count. `finance_discrepancy_causes`: filter code ≠ `NONE`, slice month × doc_type × discrepancy_code × discrepancy_reason with the same cohort denominator. |
 
 A presentation inherits its currency and applicant from its LC.
 
@@ -84,7 +84,21 @@ A presentation inherits its currency and applicant from its LC.
 - **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
 - **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
 
-## 5. M4 semantic-layer design
+## 5. Medallion tables and views
+
+Platform Medallion rules (write mode, contract gates, storage and catalog
+serving) live in the master architecture §6; this section is the finance domain
+inventory.
+
+| Layer | Finance tables / views | Notes |
+|---|---|---|
+| Bronze | `applicants`, `letters_of_credit`, `presentations` | Delta append-only; CDF/quarantine; `presentations` adds nullable `discrepancy_reason` in M4 |
+| Silver | `silver_applicants`, `silver_letters_of_credit`, `silver_presentations`, `silver_applicants_quarantine`, `silver_letters_of_credit_quarantine`, `silver_presentations_quarantine`, `silver_applicants_history` | dbt merge-after-audit; SCD2 applicant history; `silver_presentations` carries `discrepancy_reason` with code-specific validation |
+| Gold batch | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies_and_causes` | Delta UniForm; presentation-grain fact for discrepancy/cause analysis replaces the physical `gold_document_discrepancies` aggregate (contract/serving churn in M4) |
+| Gold RT | `gold_document_late_presentation_ops_rt` | Native Iceberg, key `presentation_id`; only `doc_type = BILL_OF_LADING` + `discrepancy_code = LATE_PRESENTATION`; replaces retired `gold_document_discrepancies_rt` |
+| Cube semantic views | `finance_lc_exposure`, `finance_portfolio_summary`, `finance_document_discrepancies`, `finance_discrepancy_causes`, `finance_document_late_presentation_ops_rt` | Domain-prefixed views over the finance Ossie model |
+
+## 6. M4 semantic-layer design
 
 - **Batch gold:** `gold_document_discrepancies_and_causes` at presentation grain
   (`presentation_id`, `presented_date`, `doc_type`, `discrepancy_code`,
@@ -110,8 +124,11 @@ A presentation inherits its currency and applicant from its LC.
   `requires_buyer_waiver` as an always-true product rule and
   `shipping_line_responsible` from `discrepancy_reason` (`CARRIER_DELAY` /
   `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` → false).
+- **First BI prototype content:** `finance_document_discrepancies` /
+  `finance_discrepancy_causes` (document discrepancy KPI dashboard) for the
+  Superset vs Metabase visual comparison.
 
-## 6. Acceptance mapping
+## 7. Acceptance mapping
 
 | AC | Domain element |
 |----|----------------|
