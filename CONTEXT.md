@@ -65,6 +65,10 @@ _Avoid_: vertical, business unit
 Platform/infrastructure functionality: the shared capabilities and wiring across domains — ingestion, transformation, orchestration, serving, semantic-layer runtime, contracts/Avro mechanics, behavior-test harness, CI and local service wiring. Platform code lives under `src/data_platform/`, shared dbt macros under `dbt/shared/`, and specs under `docs/functional/platform/`. Platform holds no domain business logic and must not import domain packages.
 _Avoid_: core, framework
 
+**Semantic view**:
+A named Cube view in the semantic layer that exposes domain dimensions and metrics over underlying datasets; queries compile to SQL pushed down to Trino. It is logical — no storage, cache or pre-aggregation — not a database `CREATE VIEW`.
+_Avoid_: SQL view, materialized view
+
 **Test case**:
 A numbered scenario (`TC-N`) in a functional spec that pins an edge case and the `AC-N` it defends; enforced by traceability tests.
 _Avoid_: test, scenario

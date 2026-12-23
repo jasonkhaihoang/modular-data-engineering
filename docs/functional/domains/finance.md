@@ -66,7 +66,29 @@ erDiagram
 | `gold_lc_exposure` | applicant × currency | LC count, total issued, total drawn, utilization % |
 | `gold_portfolio_summary` | month × currency | LC count, issued amount, drawn amount, utilization % |
 | `gold_document_discrepancies` | month × doc_type | presentation count, discrepancy count, discrepancy rate % |
-| `gold_document_discrepancies_rt` (streaming candidate, native Iceberg) | month × doc_type | near-real-time version from Delta CDF |
+| `gold_document_discrepancies_rt` (streaming candidate, native Iceberg; to be retired in M4) | month × doc_type | near-real-time version from Delta CDF |
+
+### Planned M4 product changes (aligned business decisions; pending implementation)
+
+- `presentations` adds nullable `discrepancy_reason`: `LATE_PRESENTATION` allows
+  `SELLER_PROCESS`, `CARRIER_DELAY`, `PORT_DELAY`, `UNKNOWN`;
+  `AMOUNT_MISMATCH` and `MISSING_DOCUMENT` allow `SELLER_PROCESS` or `UNKNOWN`;
+  `NONE` has null reason.
+- Batch gold becomes presentation-grain
+  `gold_document_discrepancies_and_causes` (all presentations, including `NONE`)
+  with Cube semantic views `finance_document_discrepancies` (month × doc_type)
+  and `finance_discrepancy_causes` (month × doc_type × discrepancy_code ×
+  discrepancy_reason).
+- Retire `gold_document_discrepancies_rt`; replace it with native Iceberg
+  `gold_document_late_presentation_ops_rt` containing only
+  `doc_type = BILL_OF_LADING` + `discrepancy_code = LATE_PRESENTATION`, keyed by
+  `presentation_id`, exposed as Cube view
+  `finance_document_late_presentation_ops_rt`. Every row requires buyer waiver;
+  `shipping_line_responsible` is derived from `discrepancy_reason` in the
+  semantic view. Batch vs RT grain/feature differences are documented as a
+  deliberate M4 decision.
+- Acceptance criteria and test cases will be updated with the M4 implementation
+  tickets.
 
 ## 6. Functional requirements
 

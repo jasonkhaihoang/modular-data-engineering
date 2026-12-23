@@ -68,10 +68,11 @@ flowchart LR
   hand-author duplicate metric formulas.
 - **FR-18 Ossie validation and Cube generation:** platform validation rejects
   malformed Ossie, unknown dataset/field references, missing relationships and
-  missing required domain metrics before generation. A deterministic generator
-  produces Cube model configuration from each domain's Ossie input for its Trino
-  catalog (`<domain>_<env>`; local `shipping_dev` / `finance_dev`); generated
-  models contain no pre-aggregations or caching.
+  missing required domain metrics before generation. A deterministic build-time
+  generator, using the pinned Apache Ossie Cube converter, produces Cube model
+  configuration from each domain's Ossie input for its Trino catalog
+  (`<domain>_<env>`; local `shipping_dev` / `finance_dev`); generated models
+  contain no pre-aggregations or caching.
 - **FR-19 Cube execution and Trino pushdown:** Cube exposes SQL (Postgres wire),
   REST and GraphQL APIs backed by the generated domain models. Every query
   pushes down SQL to Trino read-only catalogs; Cube keeps no cache and writes
@@ -80,11 +81,12 @@ flowchart LR
 - **FR-20 Governed dashboards:** Superset provides shipping and finance KPI
   dashboards using Cube's SQL API and semantic dimensions/metrics. Grafana
   provides near-real-time operations dashboards for `gold_*_rt` products via
-  Cube/Trino. Dashboard provisioning is repeatable from versioned configuration.
-  Dashboards do not reimplement metric formulas. Visual quality is reviewed
-  against a short checklist; if Superset aesthetics are insufficient, the
-  Metabase fallback decision is recorded before dashboards are finalised.
-  DBeaver remains available for raw Trino exploration.
+  Cube's SQL API. Dashboard provisioning is repeatable from versioned
+  configuration imported at startup. Dashboards do not reimplement metric
+  formulas. Before full dashboard work, a thin visual comparison (one
+  representative dashboard per domain) is built in Superset and Metabase and
+  reviewed for balanced clarity and readability; the chosen tool decision is
+  recorded. DBeaver remains available for raw Trino exploration.
 - **FR-21 Local stack, test harness and docs:** pinned Cube, Superset and Grafana
   services run in local Compose alongside the existing serving stack. Commands
   generate Cube models and provision dashboards. Unit/contract tests cover Ossie
@@ -129,15 +131,32 @@ flowchart LR
 | TC-74 | FR-20, AC-29 | Grafana RT operations dashboard reflects `*_rt` data; visual-quality review and Metabase fallback decision | RT metrics render from Cube/Trino; review/fallback decision recorded | TBD (M4 implementation) |
 | TC-75 | FR-21, AC-30 | local Compose stack starts Cube/Superset/Grafana; service-backed tests run when up and skip cleanly when down; offline Ossie tests need no services | stack health, model load, dashboard queries pass; skips are explicit; offline tests stay fast | TBD (M4 implementation) |
 
-## 5. Open design decisions (resolve in the M4 design)
+## 5. Resolved design decisions
 
-- Cube topology: one Cube deployment serving both domain cubes vs one per
-  domain; how environment (`dev|test|prod`) selects Trino catalog `<domain>_<env>`.
-- Whether generated Cube artifacts are committed or produced at build/start;
-  ownership of the domain Ossie files.
-- Superset dashboard provisioning mechanism and visual-quality checklist;
-  Metabase fallback decision.
-- Ossie version/schema pin and converter behaviour; how relationships and AI
-  context map into Cube models.
-- Authentication boundary: local read-only/no-auth placeholder now; Entra ID
-  token propagation Cube → Trino → UC remains M5.
+- **Cube topology and naming:** one shared Cube deployment serves both domain
+  models. Generated cubes and semantic views are domain-prefixed (`shipping_*`,
+  `finance_*`), for example `shipping_port_performance_rt` and
+  `finance_document_late_presentation_ops_rt`. Environment is resolved at
+  generation time: domain Ossie models stay environment-agnostic and generation
+  targets `<domain>_<env>` for the selected environment.
+- **Ossie conversion:** use the official Apache Ossie Cube converter
+  (`apache-ossie-cube` from `apache/ossie-converters/cube`) pinned as a Git
+  dependency at a recorded commit. Cube model generation is build-time only;
+  generated Cube files are build artifacts, not committed to git. Build/start
+  regenerates from the domain-owned `semantic/<domain>/` Ossie source, and CI
+  verifies conversion, validation and runtime behavior.
+- **Governed dashboards:** dashboard definitions are versioned configuration
+  imported at startup. Grafana RT dashboards query Cube's SQL API, not Trino
+  directly. The visual tool gate is a thin Superset vs Metabase prototype (one
+  dashboard per domain: shipping port performance and finance document
+  discrepancies) evaluated for balanced clarity and readability before full
+  dashboards.
+- **Scope:** both shipping and finance, all gold and RT products. Finance domain
+  M4 changes (see finance spec/design and business context) include the
+  presentation-grain batch table `gold_document_discrepancies_and_causes`,
+  domain-prefixed batch semantic views, and replacement of
+  `gold_document_discrepancies_rt` with the operational
+  `gold_document_late_presentation_ops_rt` queue.
+- **Authentication boundary:** local development uses read-only Trino/Cube
+  catalogs with no fake auth; Entra ID token propagation Cube → Trino → UC
+  remains M5. Batch vs RT grain/feature differences are documented explicitly.

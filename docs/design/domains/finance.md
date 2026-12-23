@@ -13,7 +13,7 @@ A bank undertaking to pay a beneficiary on compliant presentation of documents, 
 _Avoid_: guarantee, trade loan, credit
 
 **Presentation**:
-A set of documents presented under an LC for payment, identified by `presentation_id`, with a document type, amount, presentation date, and discrepancy code.
+A set of documents presented under an LC for payment, identified by `presentation_id`, with a document type, amount, presentation date, discrepancy code, and (for discrepancies) a root-cause reason.
 _Avoid_: claim, document set, drawdown
 
 **Document type**:
@@ -21,7 +21,7 @@ The kind of document in a presentation — `INVOICE`, `BILL_OF_LADING`, `INSURAN
 _Avoid_: doc category, paper
 
 **Discrepancy**:
-A compliance failure of a presentation against LC terms; `discrepancy_code` is `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, or `MISSING_DOCUMENT`.
+A compliance failure of a presentation against LC terms; `discrepancy_code` is `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, or `MISSING_DOCUMENT`. `discrepancy_reason` records why it occurred: `LATE_PRESENTATION` allows `SELLER_PROCESS`, `CARRIER_DELAY`, `PORT_DELAY`, `UNKNOWN`; `AMOUNT_MISMATCH` and `MISSING_DOCUMENT` allow `SELLER_PROCESS` or `UNKNOWN`; `NONE` has no reason.
 _Avoid_: error, breach
 
 **Issued amount**:
@@ -84,7 +84,28 @@ A presentation inherits its currency and applicant from its LC.
 - **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
 - **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
 
-## 5. Acceptance mapping
+## 5. Planned M4 semantic-layer changes
+
+- **Batch gold:** `gold_document_discrepancies_and_causes` at presentation grain
+  (`presentation_id`, `presented_date`, `doc_type`, `discrepancy_code`,
+  `discrepancy_reason`), including all presentations (`NONE` rows with null
+  reason). Cube semantic views aggregate it:
+  - `finance_document_discrepancies` — month × doc_type overall discrepancy
+    count/rate
+  - `finance_discrepancy_causes` — month × doc_type × discrepancy_code ×
+    discrepancy_reason
+- **RT ops product:** retire `gold_document_discrepancies_rt`; replace with
+  `gold_document_late_presentation_ops_rt` (native Iceberg, key
+  `presentation_id`) containing only `doc_type = BILL_OF_LADING` and
+  `discrepancy_code = LATE_PRESENTATION`, exposed as Cube view
+  `finance_document_late_presentation_ops_rt`. Every row requires buyer waiver
+  (no constant column); `shipping_line_responsible` is derived from
+  `discrepancy_reason` in the semantic view.
+- **Batch vs RT:** batch is a presentation-grain fact with Cube semantic
+  aggregates and cause slicing; RT is a focused operational B/L late-presentation
+  queue. The difference is intentional; no month × doc_type RT aggregate remains.
+
+## 6. Acceptance mapping
 
 | AC | Domain element |
 |----|----------------|

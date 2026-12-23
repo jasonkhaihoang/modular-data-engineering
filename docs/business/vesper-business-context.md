@@ -95,9 +95,10 @@ CPPI is a port-year reference dimension/fact.
 `total_teu > 0`; `utilization_pct ∈ (0, 100]`; `transship_count ≥ 0`;
 `total_dwell_hrs ≥ 0`; `delay_hrs` may be negative when a vessel arrives early.
 
-**Near-real-time product:** `gold_port_performance_rt` mirrors the port × month
-view from the streaming path so operations can see recent cargo movement
-without waiting for the next batch cycle.
+**Near-real-time product:** `gold_port_performance_rt` (Cube semantic view
+`shipping_port_performance_rt`) mirrors the port × month view from the streaming
+path so operations can see recent cargo movement without waiting for the next
+batch cycle.
 
 ### 2.4 Why these shipping metrics matter
 
@@ -134,7 +135,7 @@ The bank checks those documents and records any discrepancy.
 |---|---|---|
 | `applicants` | one row per applicant (`applicant_id`) | Customer name, country and credit rating. A slowly changing dimension (`silver_applicants_history`) preserves rating changes over time. |
 | `letters_of_credit` | one row per LC (`lc_id`) | Applicant, currency, issued amount, issue date and expiry date. Defines the bank's committed facility and credit exposure. |
-| `presentations` | one row per document presentation (`presentation_id`) | LC reference, document type, presented amount, presentation date and discrepancy code. Defines draw activity and document quality. |
+| `presentations` | one row per document presentation (`presentation_id`) | LC reference, document type, presented amount, presentation date, discrepancy code and root-cause reason. Defines draw activity and document quality. |
 
 A presentation inherits its currency and applicant from its LC. Dirty source
 rows — invalid currencies, bad ratings, impossible dates, duplicate keys — are
@@ -146,11 +147,12 @@ quarantined with a reason code so bad records never disappear silently.
 |---|---|---|
 | Applicant | `applicant_id`, `applicant_name`, `country`, `credit_rating` | Customer exposure, concentration, risk grading |
 | Letter of credit | `lc_id`, currency, amount, issue/expiry dates | Facility size, tenor, currency exposure |
-| Presentation | `presentation_id`, `doc_type`, `amount`, `presented_date`, `discrepancy_code` | Draw and document-risk analysis |
+| Presentation | `presentation_id`, `doc_type`, `amount`, `presented_date`, `discrepancy_code`, `discrepancy_reason` | Draw and document-risk analysis |
 | Currency | `USD`, `EUR`, `GBP`, `CNY` | Currency exposure and portfolio mix |
 | Document type | `INVOICE`, `BILL_OF_LADING`, `INSURANCE`, `PACKING_LIST` | Which documents drive discrepancies |
 | Time | issue month; presentation month (UTC) | Portfolio trend and vintage analysis |
-| Discrepancy | `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, `MISSING_DOCUMENT` | Operational quality and risk |
+| Discrepancy code | `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, `MISSING_DOCUMENT` | What kind of discrepancy occurred |
+| Discrepancy reason | `SELLER_PROCESS`, `CARRIER_DELAY`, `PORT_DELAY`, `UNKNOWN` (allowed per code) | Why the discrepancy occurred |
 
 ### 3.3 Gold products and KPI definitions
 
@@ -158,15 +160,26 @@ quarantined with a reason code so bad records never disappear silently.
 |---|---|---|---|
 | `gold_lc_exposure` | applicant × currency | `applicant_id`, `country`, `credit_rating`, `currency` | `lc_count` = distinct LCs; `total_issued` = sum of LC amounts; `total_drawn` = sum of presentation amounts under those LCs; `utilization_pct` = 100 × `total_drawn` ÷ `total_issued` (0 when issued = 0) |
 | `gold_portfolio_summary` | issue month × currency | `month`, `currency` | `lc_count` = distinct LCs issued in the month; `issued_amount` = sum of issued amounts; `drawn_amount` = sum of presentation amounts under those LCs; `utilization_pct` as above |
-| `gold_document_discrepancies` | presentation month × document type | `month`, `doc_type` | `presentation_count` = presentations; `discrepancy_count` = presentations with `discrepancy_code ≠ NONE`; `discrepancy_rate_pct` = 100 × `discrepancy_count` ÷ `presentation_count` |
+| `gold_document_discrepancies_and_causes` | presentation (`presentation_id`) | `presentation_id`, `presented_date`, `doc_type`, `discrepancy_code`, `discrepancy_reason` | Batch gold fact covering all presentations (including `NONE`). Cube semantic view `finance_document_discrepancies` aggregates month × doc_type: `presentation_count` = all presentations, `discrepancy_count` = presentations with `discrepancy_code ≠ NONE`, `discrepancy_rate_pct` = 100 × `discrepancy_count` ÷ `presentation_count`. Cube semantic view `finance_discrepancy_causes` filters `discrepancy_code ≠ NONE` and slices month × doc_type × `discrepancy_code` × `discrepancy_reason` using the same cohort denominator. |
+
+**Discrepancy reason rules:** `NONE` has null `discrepancy_reason`;
+`LATE_PRESENTATION` allows `SELLER_PROCESS`, `CARRIER_DELAY`, `PORT_DELAY`,
+`UNKNOWN`; `AMOUNT_MISMATCH` and `MISSING_DOCUMENT` allow `SELLER_PROCESS` or
+`UNKNOWN`.
 
 **Business invariants:** issued and drawn amounts ≥ 0; `utilization_pct ∈
 [0, 100]`; `discrepancy_rate_pct ∈ [0, 100]`; counts ≥ 0; grain keys are
 unique.
 
-**Near-real-time product:** `gold_document_discrepancies_rt` gives the
-operations team an early view of document discrepancies as presentations
-arrive.
+**Near-real-time ops product:** `gold_document_late_presentation_ops_rt` (Cube
+semantic view `finance_document_late_presentation_ops_rt`) contains only
+`doc_type = BILL_OF_LADING` and `discrepancy_code = LATE_PRESENTATION` rows,
+one current row per `presentation_id`, as a native Iceberg table. Every row
+requires buyer waiver under the banking rule, so no constant waiver-flag column
+is stored. `shipping_line_responsible` is derived in the semantic view:
+`CARRIER_DELAY`/`PORT_DELAY` are shipping-line responsibility;
+`SELLER_PROCESS`/`UNKNOWN` are not. The old `gold_document_discrepancies_rt`
+aggregate is retired.
 
 ### 3.4 Why these finance metrics matter
 
@@ -248,24 +261,45 @@ Lading, which squeezes the seller's clock to present documents. Shipping data
 can therefore explain the root cause of a late presentation without changing
 who is responsible under the LC contract.
 
-### 4.3 Modeling need: discrepancy root cause
+### 4.3 Modeling: discrepancy code, reason and ops queue
 
-To distinguish seller document errors from carrier or port delays, the finance
-`presentations` model should carry a `discrepancy_reason` / `root_cause`
-attribute alongside `discrepancy_code`. Exact allowed values and ownership of
-that classification belong in the finance domain spec/design.
+`discrepancy_code` records **what kind** of discrepancy occurred;
+`discrepancy_reason` records **why** it occurred. A presentation with
+`discrepancy_code = NONE` has a null reason. The reason vocabulary is validated
+per code: `LATE_PRESENTATION` allows `SELLER_PROCESS`, `CARRIER_DELAY`,
+`PORT_DELAY`, `UNKNOWN`; `AMOUNT_MISMATCH` and `MISSING_DOCUMENT` allow
+`SELLER_PROCESS` or `UNKNOWN`.
 
-This keeps the domains separate: the root cause is recorded on the finance
-presentation fact, while operational delay and dwell facts remain in shipping.
-The two are joined only at the semantic/analytics layer for root-cause analysis.
-This attribute is a carry-forward requirement for the finance domain spec/design
-and the M4 Ossie model; it is not yet implemented.
+Batch gold keeps one presentation-grain table, `gold_document_discrepancies_and_causes`
+(all presentations, including `NONE`); Cube semantic views aggregate it to
+`month × doc_type` (`finance_document_discrepancies`) and to
+`month × doc_type × discrepancy_code × discrepancy_reason`
+(`finance_discrepancy_causes`). This preserves a single batch fact while
+supporting slicing and dicing.
+
+For operations, the finance RT table is the focused
+`gold_document_late_presentation_ops_rt` (`BILL_OF_LADING` +
+`LATE_PRESENTATION` only), exposed as Cube view
+`finance_document_late_presentation_ops_rt`. Finance ops uses it to contact the
+buyer for a waiver immediately; the derived `shipping_line_responsible` flag
+identifies when carrier/port delays make Vesper's shipping line responsible for
+a commercial concession.
+
+This keeps the domains separate: root cause is recorded on the finance
+presentation fact, while operational delay and dwell facts remain in shipping;
+the two are joined only at the semantic/analytics layer. The old finance RT
+aggregate `gold_document_discrepancies_rt` is retired and the deliberate batch
+vs RT grain/feature difference is documented in the M4 design.
 
 ### 4.4 Commercial resolution: the one-Vesper playbook
 
 Banking rules require the bank to pause payment on any `LATE_PRESENTATION`
 until the buyer waives it. Knowing the root cause lets Vesper act as one
 partner instead of pointing fingers:
+
+The `finance_document_late_presentation_ops_rt` view is the operational trigger
+for this playbook: it lists the B/L late presentations requiring buyer waiver
+and shows whether shipping is responsible.
 
 1. If a carrier or port delay caused the late B/L, Vesper's shipping line takes
    responsibility and offers the buyer a freight discount or waived fee.
@@ -357,9 +391,10 @@ serving and BI stack.
 | Letter of credit (LC) | A bank commitment to pay a beneficiary when conforming documents are presented |
 | Presentation | Documents submitted to draw under an LC, usually after shipment and before destination arrival |
 | Discrepancy | A document presentation that does not conform to the LC terms |
-| `LATE_PRESENTATION` | Finance-domain discrepancy: documents submitted past the allowed presentation window (seller responsibility) |
+| `LATE_PRESENTATION` | Finance-domain discrepancy code: documents submitted past the allowed presentation window |
+| `discrepancy_reason` | Root cause recorded on a presentation for allowed codes: `SELLER_PROCESS`, `CARRIER_DELAY`, `PORT_DELAY`, `UNKNOWN` |
 | Late delivery | Shipping-domain event: vessel arrives after `arr_planned` (carrier responsibility) |
-| Discrepancy root cause | Proposed `discrepancy_reason` attribute distinguishing seller document errors from carrier/port delays |
+| Late-presentation ops queue | `gold_document_late_presentation_ops_rt` / `finance_document_late_presentation_ops_rt`: current B/L late-presentation rows requiring buyer waiver action |
 | Exposure | Issued LC amounts and drawn amounts owed or committed by the bank |
 | Ossie | Vendor-neutral semantic model format; the canonical definition of Vesper's metrics |
 | Cube | Semantic-layer execution engine that pushes metric queries down to Trino |
