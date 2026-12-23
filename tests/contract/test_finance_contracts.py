@@ -38,6 +38,74 @@ def _lcs(spark, rows):
     )
 
 
+def _presentations(spark, rows):
+    return spark.createDataFrame(
+        rows,
+        [
+            "presentation_id",
+            "lc_id",
+            "doc_type",
+            "amount",
+            "presented_date",
+            "discrepancy_code",
+            "discrepancy_reason",
+        ],
+    )
+
+
+@pytest.mark.tc("TC-45", "TC-76")
+def test_presentations_source_gate_carries_and_validates_discrepancy_reason(spark):
+    """TC-45, TC-76: source contract and gate carry nullable discrepancy_reason."""
+    contract = load_contract("source_trade_finance")
+    entry = next(e for e in contract["schema"] if e["name"] == "presentations")
+    columns = {c["name"]: c for c in entry["columns"]}
+    assert columns["discrepancy_reason"]["required"] is False
+
+    df = _presentations(
+        spark,
+        [
+            ("P1", "L1", "INVOICE", 100.0, "2024-02-01T00:00:00", "NONE", None),
+            (
+                "P2",
+                "L1",
+                "BILL_OF_LADING",
+                100.0,
+                "2024-02-01T00:00:00",
+                "LATE_PRESENTATION",
+                "CARRIER_DELAY",
+            ),
+            ("P3", "L1", "INVOICE", 100.0, "2024-02-01T00:00:00", "NONE", "SELLER_PROCESS"),
+            (
+                "P4",
+                "L1",
+                "INVOICE",
+                100.0,
+                "2024-02-01T00:00:00",
+                "AMOUNT_MISMATCH",
+                "PORT_DELAY",
+            ),
+            (
+                "P5",
+                "L1",
+                "INVOICE",
+                100.0,
+                "2024-02-01T00:00:00",
+                "MISSING_DOCUMENT",
+                None,
+            ),
+        ],
+    )
+    valid, q = enforce_source(df, "source_trade_finance")
+    assert sorted(r["presentation_id"] for r in valid.collect()) == ["P1", "P2"]
+    assert "discrepancy_reason" in valid.columns
+    assert {r["presentation_id"]: r["discrepancy_reason"] for r in valid.collect()} == {
+        "P1": None,
+        "P2": "CARRIER_DELAY",
+    }
+    assert q.filter("reason_code = 'invalid_discrepancy_reason'").count() == 3
+    assert "discrepancy_reason" in q.columns
+
+
 @pytest.mark.tc("TC-45")
 def test_enforce_source_quarantines_bad_currency(spark):
     """TC-45: source gate quarantines invalid currency and missing columns."""

@@ -10,6 +10,7 @@ from finance.generate import (
     CREDIT_RATINGS,
     CURRENCIES,
     DISCREPANCY_CODES,
+    DISCREPANCY_REASONS_BY_CODE,
     DOC_TYPES,
 )
 
@@ -93,6 +94,21 @@ def _enforce(df: DataFrame, table: str) -> tuple[DataFrame, DataFrame]:
         rules.append(
             ("invalid_discrepancy_code", _not_in("discrepancy_code", DISCREPANCY_CODES))
         )
+    if "discrepancy_code" in df.columns and "discrepancy_reason" in df.columns:
+        reason_ok = F.lit(False)
+        for code, reasons in DISCREPANCY_REASONS_BY_CODE.items():
+            if code == "NONE":
+                combo = (F.col("discrepancy_code") == code) & F.col(
+                    "discrepancy_reason"
+                ).isNull()
+            else:
+                combo = (
+                    (F.col("discrepancy_code") == code)
+                    & F.col("discrepancy_reason").isNotNull()
+                    & F.col("discrepancy_reason").isin(sorted(reasons))
+                )
+            reason_ok = reason_ok | combo
+        rules.append(("invalid_discrepancy_reason", ~reason_ok))
     if "amount" in df.columns:
         rules.append(
             ("bad_amount", F.col("amount").isNull() | (F.col("amount") <= 0))

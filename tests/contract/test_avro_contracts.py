@@ -81,6 +81,7 @@ SAMPLE_ROWS = {
             "amount": 100.0,
             "presented_date": "2024-02-01T00:00:00",
             "discrepancy_code": "NONE",
+            "discrepancy_reason": None,
         },
     },
 }
@@ -190,6 +191,16 @@ def test_odcs_alignment_structural_breaches_detected():
     lc_schema = row_avro_schema(contract_fin, "letters_of_credit", namespace="finance")
     lc = SAMPLE_ROWS["finance"]["letters_of_credit"]
     assert validate_record({**lc, "amount": None}, lc_schema) == ["null_required:amount"]
+
+    presentation_schema = row_avro_schema(contract_fin, "presentations", namespace="finance")
+    presentation = SAMPLE_ROWS["finance"]["presentations"]
+    assert validate_record(presentation, presentation_schema) == []
+    assert validate_record(
+        {**presentation, "discrepancy_reason": "SELLER_PROCESS"}, presentation_schema
+    ) == []
+    assert validate_record(
+        {**presentation, "discrepancy_reason": None}, presentation_schema
+    ) == []
 
     cppi_schema = row_avro_schema(
         load_shipping_contract("source_cppi"), "cppi", namespace="shipping"
