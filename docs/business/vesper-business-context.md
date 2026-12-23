@@ -21,6 +21,12 @@ them. It operates a container shipping line across 15 major world ports and an
 in-house trade-finance bank that issues letters of credit and reviews the
 documents customers present to draw against them.
 
+A close real-world analogue is **A.P. Moller – Maersk**, a global container
+shipping and terminal operator with an affiliated trade-finance business
+(Maersk Trade Finance) that funds cargo moving through its network. Vesper uses
+that model to show how operational and financial domains can share a customer
+and a trade without sharing data models.
+
 ```mermaid
 flowchart LR
     SHIPPER[Shipper / importer] -->|books cargo| VESPER[Vesper shipping line]
@@ -112,8 +118,8 @@ without waiting for the next batch cycle.
   slower handoffs across multiple vessels.
 - **The bank cares about the same signals.** Cargo movement is the underlying
   activity behind a trade-finance facility. Port delays and missed schedules can
-  turn into late document presentations, inventory financing pressure and
-  customer liquidity strain.
+  delay the final Bill of Lading and squeeze the seller's document-presentation
+  window, leading to inventory financing pressure and customer liquidity strain.
 
 ## 3. Finance domain: financing cargo
 
@@ -186,27 +192,106 @@ arrive.
 
 Shipping and finance describe two sides of the same global trade lifecycle. A
 Vesper customer books cargo on a vessel; the bank issues a letter of credit for
-that cargo; a container is loaded and discharged; documents are presented; the
-bank pays the beneficiary if documents conform.
+that cargo; a container is loaded; the seller presents documents; the bank pays
+the beneficiary if documents conform. The bridge is the **letter of credit (LC)**:
+finance funds the trade while shipping moves it.
+
+### 4.1 One letter of credit through Vesper
+
+1. **Apply** — the buyer (applicant) requests credit; Vesper records the
+   applicant and credit rating.
+2. **Issue** — Vesper Bank commits to paying the seller (beneficiary) if the LC
+   conditions are met. This increases `total_issued` credit exposure.
+3. **Ship** — the seller loads the cargo onto a vessel (`LOAD` event in the
+   shipping domain). The vessel issues a **Bill of Lading (B/L)**, which is both
+   the shipping receipt and the document of title.
+4. **Present** — the seller does **not** wait for the vessel to arrive at the
+   destination. Right after shipment, the seller presents proof documents
+   (`INVOICE`, `BILL_OF_LADING`, `INSURANCE`, `PACKING_LIST`) to draw funds.
+   This increases `total_drawn` and `utilization_pct`.
+5. **Review** — the bank checks the documents against the LC rules and records a
+   `discrepancy_code`: `NONE`, `LATE_PRESENTATION`, `AMOUNT_MISMATCH`, or
+   `MISSING_DOCUMENT`.
 
 ```mermaid
 sequenceDiagram
-    participant Customer
+    participant Buyer as Buyer / applicant
+    participant Seller as Seller / beneficiary
     participant Bank as Vesper trade-finance bank
     participant Shipping as Vesper shipping
     participant Ports
 
-    Customer->>Bank: apply for letter of credit
-    Bank->>Bank: record applicant + LC exposure
-    Customer->>Shipping: book cargo
-    Shipping->>Ports: LOAD container at origin
-    Ports->>Shipping: container event recorded
+    Buyer->>Bank: apply for letter of credit
+    Bank->>Bank: record applicant + LC exposure (total_issued)
+    Buyer->>Shipping: book cargo
+    Seller->>Shipping: load cargo at origin
+    Shipping->>Ports: LOAD container event
+    Ports-->>Shipping: event recorded
+    Shipping-->>Seller: Bill of Lading issued
+    Seller->>Bank: present documents (INVOICE, B/L, INSURANCE, PACKING_LIST)
+    Bank->>Bank: review against LC rules; record presentation + discrepancy_code
     Shipping->>Ports: DISCHARGE container at destination
-    Customer->>Bank: present trade documents
-    Bank->>Bank: record presentation + discrepancy
 ```
 
-Look at the operational and financial signals together:
+### 4.2 Late presentation is not late delivery
+
+The two domains have distinct responsibilities and must not blur them:
+
+| Signal | Domain / owner | Meaning | KPI impact |
+|---|---|---|---|
+| `LATE_PRESENTATION` | Finance / seller | Documents were submitted after the LC's allowed presentation window | `discrepancy_count`, `discrepancy_rate_pct`; bank pauses payment until buyer waives |
+| Late delivery | Shipping / carrier | The vessel arrived after `arr_planned` | `on_time_pct`, `delay_hrs`, `avg_dwell_hrs`; not an LC discrepancy by itself |
+
+The bridge between them is narrow and indirect: port congestion (`avg_dwell_hrs`
+spikes) or an origin-vessel delay can delay issuance of the final Bill of
+Lading, which squeezes the seller's clock to present documents. Shipping data
+can therefore explain the root cause of a late presentation without changing
+who is responsible under the LC contract.
+
+### 4.3 Modeling need: discrepancy root cause
+
+To distinguish seller document errors from carrier or port delays, the finance
+`presentations` model should carry a `discrepancy_reason` / `root_cause`
+attribute alongside `discrepancy_code`. Exact allowed values and ownership of
+that classification belong in the finance domain spec/design.
+
+This keeps the domains separate: the root cause is recorded on the finance
+presentation fact, while operational delay and dwell facts remain in shipping.
+The two are joined only at the semantic/analytics layer for root-cause analysis.
+This attribute is a carry-forward requirement for the finance domain spec/design
+and the M4 Ossie model; it is not yet implemented.
+
+### 4.4 Commercial resolution: the one-Vesper playbook
+
+Banking rules require the bank to pause payment on any `LATE_PRESENTATION`
+until the buyer waives it. Knowing the root cause lets Vesper act as one
+partner instead of pointing fingers:
+
+1. If a carrier or port delay caused the late B/L, Vesper's shipping line takes
+   responsibility and offers the buyer a freight discount or waived fee.
+2. Made whole on the delay, the buyer waives the LC discrepancy with Vesper's
+   bank.
+3. The seller gets paid on time without losing margin, preserving trust across
+   buyer, seller, and Vesper.
+
+```mermaid
+flowchart LR
+    DELAY[Carrier or port delay] --> LATE_BL[Late Bill of Lading]
+    LATE_BL --> LATE_PRES[Seller presents late: LATE_PRESENTATION]
+    LATE_PRES --> ROOT[Root cause visible in analytics]
+    ROOT --> CONCESS[Shipping offers freight discount / fee waiver]
+    CONCESS --> WAIVER[Buyer made whole, waives LC discrepancy]
+    WAIVER --> PAID[Seller paid on time; trust preserved]
+```
+
+### 4.5 Architectural takeaway
+
+Keep shipping and finance data models legally and structurally separate, while
+joining their meaning at the semantic/analytics layer. That protects clean
+domain boundaries and gives Vesper the visibility to resolve cross-domain
+disputes smoothly. The analytics layer surfaces both views through one governed
+semantic model (Ossie → Cube → Superset/Grafana), but the bank questions and
+shipping questions stay distinct:
 
 - A port with falling `on_time_pct` and rising `avg_dwell_hrs` can explain a
   cluster of `LATE_PRESENTATION` discrepancies under a customer's LCs.
@@ -215,11 +300,6 @@ Look at the operational and financial signals together:
   the opposite pattern calls for review.
 - A currency or lane concentration in shipping shows where the bank's trade
   exposure is physically moving.
-
-The analytics platform surfaces both views through one governed semantic layer
-(Ossie models → Cube → Superset and Grafana), but the domains keep separate
-data models and catalogs. The bank questions and shipping questions stay
-distinct; only the interpretation joins them.
 
 ## 5. From facts to decisions
 
@@ -271,9 +351,15 @@ serving and BI stack.
 | Lane | An origin → destination trade route |
 | Dwell | Time a container spends at a port between events |
 | TEU | Twenty-foot equivalent unit — container capacity and throughput measure |
+| Applicant | The buyer requesting the letter of credit |
+| Beneficiary | The seller who presents documents and receives payment under the LC |
+| Bill of Lading (B/L) | Shipping receipt and document of title issued when cargo is loaded |
 | Letter of credit (LC) | A bank commitment to pay a beneficiary when conforming documents are presented |
-| Presentation | Documents submitted to draw under an LC |
+| Presentation | Documents submitted to draw under an LC, usually after shipment and before destination arrival |
 | Discrepancy | A document presentation that does not conform to the LC terms |
+| `LATE_PRESENTATION` | Finance-domain discrepancy: documents submitted past the allowed presentation window (seller responsibility) |
+| Late delivery | Shipping-domain event: vessel arrives after `arr_planned` (carrier responsibility) |
+| Discrepancy root cause | Proposed `discrepancy_reason` attribute distinguishing seller document errors from carrier/port delays |
 | Exposure | Issued LC amounts and drawn amounts owed or committed by the bank |
 | Ossie | Vendor-neutral semantic model format; the canonical definition of Vesper's metrics |
 | Cube | Semantic-layer execution engine that pushes metric queries down to Trino |
