@@ -15,7 +15,7 @@ TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 ICEBERG_REST = f"{CATALOG_URL}/api/2.1/unity-catalog/iceberg"
 GOLD = ("port_performance", "voyage_economics", "container_journeys")
-FINANCE_GOLD = ("lc_exposure", "portfolio_summary", "document_discrepancies")
+FINANCE_GOLD = ("lc_exposure", "portfolio_summary", "document_discrepancies_and_causes")
 
 
 def _trino_up() -> bool:
@@ -141,9 +141,13 @@ def test_trino_finance_spot_checks(finance_registered):
     )[0][0]
     assert summary_bad == 0
     disc_bad = trino.query(
-        "SELECT count(*) FROM finance_dev.gold.document_discrepancies "
-        "WHERE presentation_count < 0 OR discrepancy_count < 0 "
-        "OR discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100",
+        "SELECT count(*) FROM finance_dev.gold.document_discrepancies_and_causes "
+        "WHERE presentation_id IS NULL OR presented_date IS NULL "
+        "OR doc_type NOT IN ('INVOICE', 'BILL_OF_LADING', 'INSURANCE', 'PACKING_LIST') "
+        "OR discrepancy_code NOT IN "
+        "('NONE', 'LATE_PRESENTATION', 'AMOUNT_MISMATCH', 'MISSING_DOCUMENT') "
+        "OR (discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
+        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)",
         finance_registered,
     )[0][0]
     assert disc_bad == 0

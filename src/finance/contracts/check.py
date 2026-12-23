@@ -23,7 +23,7 @@ KNOWN_SOURCES = ("source_trade_finance",)
 KNOWN_PRODUCTS = (
     "gold_lc_exposure",
     "gold_portfolio_summary",
-    "gold_document_discrepancies",
+    "gold_document_discrepancies_and_causes",
 )
 PK_BY_TABLE = {
     "applicants": "applicant_id",
@@ -77,6 +77,23 @@ def _not_in(col: str, values) -> F.Column:
     return F.col(col).isNull() | ~F.col(col).isin(sorted(values))
 
 
+def _valid_discrepancy_reason() -> F.Column:
+    reason_ok = F.lit(False)
+    for code, reasons in DISCREPANCY_REASONS_BY_CODE.items():
+        if code == "NONE":
+            combo = (F.col("discrepancy_code") == code) & F.col(
+                "discrepancy_reason"
+            ).isNull()
+        else:
+            combo = (
+                (F.col("discrepancy_code") == code)
+                & F.col("discrepancy_reason").isNotNull()
+                & F.col("discrepancy_reason").isin(sorted(reasons))
+            )
+        reason_ok = reason_ok | combo
+    return reason_ok
+
+
 def _enforce(df: DataFrame, table: str) -> tuple[DataFrame, DataFrame]:
     pk = PK_BY_TABLE[table]
     rules: list[tuple[str, F.Column]] = [("null_key", F.col(pk).isNull())]
@@ -95,20 +112,7 @@ def _enforce(df: DataFrame, table: str) -> tuple[DataFrame, DataFrame]:
             ("invalid_discrepancy_code", _not_in("discrepancy_code", DISCREPANCY_CODES))
         )
     if "discrepancy_code" in df.columns and "discrepancy_reason" in df.columns:
-        reason_ok = F.lit(False)
-        for code, reasons in DISCREPANCY_REASONS_BY_CODE.items():
-            if code == "NONE":
-                combo = (F.col("discrepancy_code") == code) & F.col(
-                    "discrepancy_reason"
-                ).isNull()
-            else:
-                combo = (
-                    (F.col("discrepancy_code") == code)
-                    & F.col("discrepancy_reason").isNotNull()
-                    & F.col("discrepancy_reason").isin(sorted(reasons))
-                )
-            reason_ok = reason_ok | combo
-        rules.append(("invalid_discrepancy_reason", ~reason_ok))
+        rules.append(("invalid_discrepancy_reason", ~_valid_discrepancy_reason()))
     if "amount" in df.columns:
         rules.append(
             ("bad_amount", F.col("amount").isNull() | (F.col("amount") <= 0))
@@ -166,3 +170,13 @@ def assert_product(df: DataFrame, name: str) -> None:
             (F.col(column) < 0) | (F.col(column) > 100)
         ).count():
             raise ContractBreach(f"{name}: {column} out of bounds")
+    if name == "gold_document_discrepancies_and_causes":
+        invalid = df.filter(
+            F.col("presentation_id").isNull()
+            | F.col("presented_date").isNull()
+            | ~F.col("doc_type").isin(sorted(DOC_TYPES))
+            | ~F.col("discrepancy_code").isin(sorted(DISCREPANCY_CODES))
+            | ~_valid_discrepancy_reason()
+        ).count()
+        if invalid:
+            raise ContractBreach(f"{name}: invalid discrepancy fact row")

@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
 
 from data_platform import batch
 from data_platform.io import paths, uc
@@ -29,9 +30,17 @@ SILVER_TABLES = [
     "silver_presentations_quarantine",
     "silver_applicants_history",
 ]
-GOLD_TABLES = ["gold_lc_exposure", "gold_portfolio_summary", "gold_document_discrepancies"]
+GOLD_TABLES = [
+    "gold_lc_exposure",
+    "gold_portfolio_summary",
+    "gold_document_discrepancies_and_causes",
+]
 STREAMING_RT_TABLES = list(RT_TABLES)
-GOLD_ENTITIES = ("lc_exposure", "portfolio_summary", "document_discrepancies")
+GOLD_ENTITIES = (
+    "lc_exposure",
+    "portfolio_summary",
+    "document_discrepancies_and_causes",
+)
 ENTITY_CONTRACTS = {entity: "source_trade_finance" for entity in ENTITIES}
 COLUMNS = {
     "applicants": APPLICANT_COLUMNS,
@@ -83,21 +92,44 @@ def run_gold(
 def run_verify(store: TableStore) -> dict[str, int | bool]:
     exposure = store.read("gold_lc_exposure")
     summary = store.read("gold_portfolio_summary")
-    discrepancies = store.read("gold_document_discrepancies")
+    discrepancies = store.read("gold_document_discrepancies_and_causes")
+    cohorts = (
+        discrepancies.withColumn("month", F.date_trunc("month", F.col("presented_date")))
+        .groupBy("month", "doc_type")
+        .agg(
+            F.count("*").alias("presentation_count"),
+            F.sum(
+                F.when(F.col("discrepancy_code") != "NONE", 1).otherwise(0)
+            ).alias("discrepancy_count"),
+        )
+    )
+    invalid_cohorts = cohorts.filter(
+        "presentation_count <= 0 OR discrepancy_count < 0 "
+        "OR discrepancy_count > presentation_count"
+    ).count()
+    out_of_bounds_rates = cohorts.filter(
+        "100.0 * discrepancy_count / presentation_count < 0 "
+        "OR 100.0 * discrepancy_count / presentation_count > 100"
+    ).count()
+    invalid_fields = discrepancies.filter(
+        "presentation_id IS NULL OR presented_date IS NULL "
+        "OR doc_type NOT IN ('INVOICE', 'BILL_OF_LADING', 'INSURANCE', 'PACKING_LIST') "
+        "OR discrepancy_code NOT IN "
+        "('NONE', 'LATE_PRESENTATION', 'AMOUNT_MISMATCH', 'MISSING_DOCUMENT') "
+        "OR (discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
+        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)"
+    ).count()
     return {
         "lc_exposure_rows": exposure.count(),
         "portfolio_summary_rows": summary.count(),
-        "document_discrepancies_rows": discrepancies.count(),
+        "document_discrepancies_and_causes_rows": discrepancies.count(),
         "amounts_ok": exposure.filter("total_issued < 0 OR total_drawn < 0").count() == 0
-        and summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
-        and discrepancies.filter("presentation_count < 0 OR discrepancy_count < 0").count() == 0,
+        and summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0,
         "utilization_ok": exposure.filter("utilization_pct < 0 OR utilization_pct > 100").count()
         == 0
         and summary.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0,
-        "discrepancy_rate_ok": discrepancies.filter(
-            "discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100"
-        ).count()
-        == 0,
+        "discrepancy_fields_ok": invalid_fields == 0,
+        "discrepancy_rate_ok": invalid_cohorts == 0 and out_of_bounds_rates == 0,
     }
 
 
@@ -139,7 +171,7 @@ def run_synthetic(
             ("silver_applicants", "silver", "applicants"),
             ("gold_lc_exposure", "gold", "lc_exposure"),
             ("gold_portfolio_summary", "gold", "portfolio_summary"),
-            ("gold_document_discrepancies", "gold", "document_discrepancies"),
+            ("gold_document_discrepancies_and_causes", "gold", "document_discrepancies_and_causes"),
         ):
             df = spark.read.format("delta").load(str(lake / "finance" / layer / entity)).cache()
             df.count()

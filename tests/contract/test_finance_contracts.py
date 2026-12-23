@@ -1,15 +1,19 @@
-"""AC-2, AC-3, TC-45: finance ODCS contracts parse, validate and drive the gates."""
+"""AC-2, AC-3, TC-45, TC-76, TC-77: finance ODCS contracts parse, validate and drive the gates."""
+
+from datetime import datetime
+from pathlib import Path
 
 import pytest
 import yaml
 
+from finance.contracts import specs as contract_specs
 from finance.contracts.check import ContractBreach, assert_product, enforce_source, load_contract
 
 CONTRACTS = [
     "source_trade_finance",
     "gold_lc_exposure",
     "gold_portfolio_summary",
-    "gold_document_discrepancies",
+    "gold_document_discrepancies_and_causes",
 ]
 
 
@@ -24,11 +28,72 @@ def test_contract_parses_with_required_sections(name):
         assert section in c, f"{name} missing {section}"
 
 
+@pytest.mark.tc("TC-45", "TC-77")
+def test_retired_document_discrepancy_contract_removed():
+    """TC-45, TC-77: the old physical aggregate contract is replaced, not kept stale."""
+    specs = Path(contract_specs.__file__).resolve().parent
+    assert (specs / "gold_document_discrepancies_and_causes.yaml").exists()
+    assert not (specs / "gold_document_discrepancies.yaml").exists()
+
+
 @pytest.mark.tc("TC-45")
 def test_contract_ids_unique():
     """TC-45: finance contract IDs are unique."""
     ids = [load_contract(n)["id"] for n in CONTRACTS]
     assert len(set(ids)) == len(CONTRACTS)
+
+
+@pytest.mark.tc("TC-77")
+def test_document_discrepancy_fact_contract_and_gate(spark):
+    """TC-77: presentation-grain fact contract exposes nullable reason and gates fields."""
+    contract = load_contract("gold_document_discrepancies_and_causes")
+    entry = next(
+        e
+        for e in contract["schema"]
+        if e["name"] == "gold_document_discrepancies_and_causes"
+    )
+    columns = {c["name"]: c for c in entry["columns"]}
+    assert set(columns) == {
+        "presentation_id",
+        "presented_date",
+        "doc_type",
+        "discrepancy_code",
+        "discrepancy_reason",
+    }
+    assert columns["presentation_id"]["required"] is True
+    assert columns["presented_date"]["required"] is True
+    assert columns["discrepancy_code"]["required"] is True
+    assert columns["discrepancy_reason"]["required"] is False
+
+    df = spark.createDataFrame(
+        [
+            ("P1", datetime(2024, 2, 10), "INVOICE", "NONE", None),
+            (
+                "P2",
+                datetime(2024, 3, 10),
+                "BILL_OF_LADING",
+                "LATE_PRESENTATION",
+                "CARRIER_DELAY",
+            ),
+        ],
+        ["presentation_id", "presented_date", "doc_type", "discrepancy_code", "discrepancy_reason"],
+    )
+    assert_product(df, "gold_document_discrepancies_and_causes")
+    for bad in (
+        [("P3", datetime(2024, 2, 10), "INVOICE", "NONE", "SELLER_PROCESS")],
+        [("P4", datetime(2024, 2, 10), "INVOICE", "LATE_PRESENTATION", None)],
+        [("P5", datetime(2024, 2, 10), "INVOICE", "OTHER", "UNKNOWN")],
+        [("P6", datetime(2024, 2, 10), "PASSPORT", "NONE", None)],
+    ):
+        with pytest.raises(ContractBreach, match="invalid discrepancy"):
+            assert_product(
+                spark.createDataFrame(bad, df.schema),
+                "gold_document_discrepancies_and_causes",
+            )
+    with pytest.raises(ContractBreach, match="missing columns"):
+        assert_product(df.drop("discrepancy_code"), "gold_document_discrepancies_and_causes")
+    with pytest.raises(ValueError, match="unknown product contract"):
+        assert_product(df, "gold_document_discrepancies")
 
 
 def _lcs(spark, rows):
