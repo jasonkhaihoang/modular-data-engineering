@@ -31,6 +31,8 @@ vars:
   credit_ratings: [A, B, C]
   doc_types: [INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST]
   discrepancy_codes: [NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT]
+  discrepancy_reasons: [SELLER_PROCESS, CARRIER_DELAY, PORT_DELAY, UNKNOWN]
+  discrepancy_reasons_general: [SELLER_PROCESS, UNKNOWN]
 
 models:
   finance:
