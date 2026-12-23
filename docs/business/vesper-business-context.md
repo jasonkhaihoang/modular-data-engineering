@@ -21,12 +21,6 @@ them. It operates a container shipping line across 15 major world ports and an
 in-house trade-finance bank that issues letters of credit and reviews the
 documents customers present to draw against them.
 
-A close real-world analogue is **A.P. Moller – Maersk**, a global container
-shipping and terminal operator with an affiliated trade-finance business
-(Maersk Trade Finance) that funds cargo moving through its network. Vesper uses
-that model to show how operational and financial domains can share a customer
-and a trade without sharing data models.
-
 ```mermaid
 flowchart LR
     SHIPPER[Shipper / importer] -->|books cargo| VESPER[Vesper shipping line]
