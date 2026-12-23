@@ -158,7 +158,10 @@ thing being verified:
   - Command: `JAVA_HOME=... PATH=... PYTHONPATH="$PWD/src" TRINO_URL=http://localhost:18081 UNITY_CATALOG_URL=http://localhost:18082 CUBE_API_URL=http://localhost:4000 .venv/bin/python -m pytest tests/behavior/service/test_cube_semantic.py -m service -q`
     (alternate host ports used for an isolated worktree stack against the same
     pinned Compose services; CI uses the default `8081`/`8082`/`4000`/`15432`).
-  - Result: **8 passed**. Tests tagged TC-70/TC-71/TC-72/TC-78 cover:
+  - Result: **8 passed**. Rerun after merging the `m4-semantic-layer` tip (#38
+    batch gold; `make run-finance` populated `finance_dev.gold.document_discrepancies_and_causes`
+    with 50 rows, exercised by the TC-78 service test) → **8 passed**.
+  - Tests tagged TC-70/TC-71/TC-72/TC-78 cover:
     - TC-70 model load (`/cubejs-api/v1/meta` lists all 9 domain-prefixed views +
       9 cubes, zero pre-aggregations), and SQL/REST/GraphQL KPI parity vs Trino for
       shipping gold (`port_performance` by locode; voyage/container totals), finance
