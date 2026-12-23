@@ -7,6 +7,7 @@ temp Delta sinks; pure config/trigger/sink assertions live in tests/unit.
 from __future__ import annotations
 
 import pytest
+from delta.tables import DeltaTable
 
 from data_platform.io import writers
 from data_platform.streaming import (
@@ -80,7 +81,7 @@ def _snapshot(spark, lake, entity):
     return spark.read.format("delta").load(str(lake / "silver" / entity))
 
 
-@pytest.mark.tc("TC-59")
+@pytest.mark.tc("TC-59", "TC-80")
 def test_cdf_micro_batch_transform(spark, shipping_lake, finance_lake, tmp_path):
     """TC-59, AC-23: CDF window → SQL in foreachBatch → natural-key MERGE is idempotent."""
     changes = cdf_window(
@@ -160,3 +161,52 @@ def test_standard_silver_and_gold_untouched(shipping_lake, tmp_path):
         )
     after = [(p, sorted(x.name for x in p.rglob("*"))) for p in standard]
     assert before == after
+
+
+@pytest.mark.tc("TC-80")
+def test_shipping_rt_duplicate_events_and_no_change_window(spark, tmp_path):
+    """TC-80: duplicate events do not double-count; empty CDF changes leave sink untouched."""
+    lake = tmp_path / "lake"
+    events = [
+        ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
+        ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
+        ("E2", "C1", "Y1", "SGSIN", "DISCHARGE", "2024-01-12T00:00:00", 2),
+        ("W1", "C2", "Y2", "NLRTM", "LOAD", "2024-02-05T00:00:00", 3),
+    ]
+    voyages = [
+        ("Y1", "V1", "SGSIN", "NLRTM", "2024-01-01T00:00:00", "2024-01-01T00:00:00", "2024-02-01T00:00:00", "2024-02-01T00:00:00"),
+        ("Y2", "V1", "NLRTM", "USLAX", "2024-02-01T00:00:00", "2024-02-01T00:00:00", "2024-03-01T00:00:00", "2024-03-03T00:00:00"),
+    ]
+    events_path = lake / "shipping" / "silver" / "container_events"
+    voyages_path = lake / "shipping" / "silver" / "voyages"
+    writers.write_delta(
+        spark.createDataFrame(events, EVENT_COLS),
+        events_path,
+        mode="overwrite",
+        change_data_feed=True,
+    )
+    writers.write_delta(
+        spark.createDataFrame(voyages, VOYAGE_COLS),
+        voyages_path,
+        mode="overwrite",
+        change_data_feed=True,
+    )
+    changes = cdf_window(spark, events_path, starting_version=0, ending_version=0).cache()
+    snapshots = {
+        "silver_container_events": _snapshot(spark, lake / "shipping", "container_events"),
+        "silver_voyages": _snapshot(spark, lake / "shipping", "voyages"),
+    }
+    sink = DeltaRtSink(tmp_path / "sink")
+    out = apply_rt_micro_batch(spark, SHIPPING_PRODUCT, changes, snapshots, sink).cache()
+    rows = {r["locode"]: r for r in out.collect()}
+    assert set(rows) == {"SGSIN", "NLRTM"}
+    assert rows["SGSIN"]["vessel_calls"] == 1
+    assert rows["SGSIN"]["total_teu"] == 4
+
+    stored_path = sink.path(SHIPPING_PRODUCT)
+    history_before = DeltaTable.forPath(spark, str(stored_path)).history().count()
+    empty = spark.createDataFrame([], changes.schema)
+    assert apply_rt_micro_batch(spark, SHIPPING_PRODUCT, empty, snapshots, sink).count() == 0
+    assert DeltaTable.forPath(spark, str(stored_path)).history().count() == history_before
+    stored = spark.read.format("delta").load(str(stored_path)).cache()
+    assert stored.filter("locode = 'SGSIN'").collect()[0]["total_teu"] == 4
