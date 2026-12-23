@@ -1,0 +1,76 @@
+version: 0.3.0.dev0
+name: finance_lc_exposure
+description: Trade-finance LC exposure by applicant and currency from gold_lc_exposure.
+ai_context:
+  instructions: >-
+    Use for letter-of-credit exposure questions about issued and drawn amounts
+    and utilization. Grain is one row per applicant (applicant_id) and currency;
+    slice by country and credit_rating.
+  synonyms:
+    - lc exposure
+    - letter of credit exposure
+datasets:
+  - name: finance_gold_lc_exposure
+    source: "{catalog}.gold.lc_exposure"
+    primary_key: [applicant_id, currency]
+    description: Gold LC exposure, one row per applicant and currency.
+    fields:
+      - name: applicant_id
+        expression:
+          sql: applicant_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the corporate applicant that opened the LCs.
+        ai_context:
+          synonyms:
+            - applicant
+            - client
+      - name: country
+        expression:
+          sql: country
+        datatype: String
+        dimension:
+          is_time: false
+        description: Country of the applicant.
+      - name: credit_rating
+        expression:
+          sql: credit_rating
+        datatype: String
+        dimension:
+          is_time: false
+        description: Applicant credit-quality band (A, B or C).
+      - name: currency
+        expression:
+          sql: currency
+        datatype: String
+        dimension:
+          is_time: false
+        description: LC currency (USD, EUR, GBP or CNY).
+    metrics:
+      - name: lc_count
+        expression:
+          sql: SUM(source.lc_count)
+        datatype: Integer
+        description: Distinct letters of credit for the selected applicants and currencies.
+      - name: total_issued
+        expression:
+          sql: SUM(source.total_issued)
+        datatype: Float
+        description: Sum of LC face amounts (issued) for the selected exposure rows.
+      - name: total_drawn
+        expression:
+          sql: SUM(source.total_drawn)
+        datatype: Float
+        description: >-
+          Sum of presentation amounts drawn under the selected letters of credit.
+      - name: utilization_pct
+        expression:
+          sql: >-
+            CASE WHEN SUM(source.total_issued) = 0 THEN 0.0 ELSE
+            LEAST(100.0, GREATEST(0.0, 100.0 * SUM(source.total_drawn) /
+            SUM(source.total_issued))) END
+        datatype: Float
+        description: >-
+          Drawn amount as a percentage of issued amount, 0 when issued is 0 and
+          bounded to [0, 100].

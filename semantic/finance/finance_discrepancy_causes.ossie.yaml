@@ -1,0 +1,84 @@
+version: 0.3.0.dev0
+name: finance_discrepancy_causes
+description: Document discrepancy cause slices by presentation month, document type, code and reason from gold_document_discrepancies_and_causes.
+ai_context:
+  instructions: >-
+    Use for root-cause questions about document discrepancies by presentation
+    month, document type, discrepancy_code and discrepancy_reason. Cause slices
+    exclude discrepancy_code NONE (its dimension value is null), while the
+    cohort presentation_count denominator still counts every presentation,
+    including NONE, so cause counts and rates reconcile with the overall
+    document discrepancy view.
+  synonyms:
+    - discrepancy causes
+    - discrepancy root cause
+datasets:
+  - name: finance_gold_discrepancy_causes
+    source: "{catalog}.gold.document_discrepancies_and_causes"
+    primary_key: [presentation_id]
+    description: >-
+      Presentation-grain document discrepancy fact covering all presentations,
+      including NONE with a null reason; cause slices are non-NONE rows.
+    fields:
+      - name: presentation_id
+        expression:
+          sql: presentation_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the document presentation.
+      - name: presented_date
+        expression:
+          sql: presented_date
+        datatype: DateTime
+        dimension:
+          is_time: true
+        description: Date the documents were presented (UTC); month is the presentation month.
+      - name: doc_type
+        expression:
+          sql: doc_type
+        datatype: String
+        dimension:
+          is_time: false
+        description: Kind of document presented (INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST).
+      - name: discrepancy_code
+        expression:
+          sql: CASE WHEN discrepancy_code = 'NONE' THEN NULL ELSE discrepancy_code END
+        datatype: String
+        dimension:
+          is_time: false
+        description: >-
+          Discrepancy code of the cause slice; NONE is not a cause and maps to
+          null so cause rows exclude NONE.
+      - name: discrepancy_reason
+        expression:
+          sql: discrepancy_reason
+        datatype: String
+        dimension:
+          is_time: false
+        description: >-
+          Root-cause reason (SELLER_PROCESS, CARRIER_DELAY, PORT_DELAY, UNKNOWN);
+          null for NONE presentations.
+    metrics:
+      - name: presentation_count
+        expression:
+          sql: COUNT(*)
+        datatype: Integer
+        description: >-
+          All presentations in the cohort, including those with discrepancy_code
+          NONE; the shared cohort denominator.
+      - name: discrepancy_count
+        expression:
+          sql: SUM(CASE WHEN source.discrepancy_code <> 'NONE' THEN 1 ELSE 0 END)
+        datatype: Integer
+        description: Presentations with a discrepancy; discrepancy_code NONE is excluded.
+      - name: discrepancy_rate_pct
+        expression:
+          sql: >-
+            CASE WHEN COUNT(*) = 0 THEN 0.0 ELSE 100.0 *
+            SUM(CASE WHEN source.discrepancy_code <> 'NONE' THEN 1 ELSE 0 END) /
+            COUNT(*) END
+        datatype: Float
+        description: >-
+          Percentage of all presentations in the cohort that carry a non-NONE
+          discrepancy code, 0 for an all-NONE cohort and bounded to [0, 100].

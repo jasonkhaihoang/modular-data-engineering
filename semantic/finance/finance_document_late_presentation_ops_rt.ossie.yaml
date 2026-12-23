@@ -1,0 +1,98 @@
+version: 0.3.0.dev0
+name: finance_document_late_presentation_ops_rt
+description: Near-real-time finance operations queue of late-presented bills of lading from gold_document_late_presentation_ops_rt.
+ai_context:
+  instructions: >-
+    Use for near-real-time operations questions on bills of lading presented
+    late (doc_type BILL_OF_LADING with discrepancy_code LATE_PRESENTATION). One
+    row per presentation; every row requires a buyer waiver, and
+    shipping_line_responsible is derived from discrepancy_reason.
+  synonyms:
+    - late presentation ops
+    - late presentation queue
+datasets:
+  - name: finance_gold_document_late_presentation_ops_rt
+    source: "{catalog}.gold.document_late_presentation_ops_rt"
+    primary_key: [presentation_id]
+    description: >-
+      Near-real-time operational queue containing only doc_type BILL_OF_LADING
+      and discrepancy_code LATE_PRESENTATION rows, one current row per
+      presentation.
+    fields:
+      - name: presentation_id
+        expression:
+          sql: presentation_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the late-presented document presentation.
+      - name: lc_id
+        expression:
+          sql: lc_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Letter of credit the late presentation draws under.
+      - name: doc_type
+        expression:
+          sql: doc_type
+        datatype: String
+        dimension:
+          is_time: false
+        description: Document type of the queue row (BILL_OF_LADING).
+      - name: presented_date
+        expression:
+          sql: presented_date
+        datatype: DateTime
+        dimension:
+          is_time: true
+        description: Date the bill of lading was presented.
+      - name: discrepancy_code
+        expression:
+          sql: discrepancy_code
+        datatype: String
+        dimension:
+          is_time: false
+        description: Discrepancy code of the queue row (LATE_PRESENTATION).
+      - name: discrepancy_reason
+        expression:
+          sql: discrepancy_reason
+        datatype: String
+        dimension:
+          is_time: false
+        description: >-
+          Root-cause reason (SELLER_PROCESS, CARRIER_DELAY, PORT_DELAY or
+          UNKNOWN) recorded on the presentation.
+      - name: shipping_line_responsible
+        expression:
+          sql: >-
+            CASE WHEN discrepancy_reason IN ('CARRIER_DELAY', 'PORT_DELAY')
+            THEN true ELSE false END
+        datatype: Boolean
+        dimension:
+          is_time: false
+        description: >-
+          Derived product rule: true when the reason is CARRIER_DELAY or
+          PORT_DELAY, false for SELLER_PROCESS, UNKNOWN or null. Not stored in
+          the RT queue.
+      - name: requires_buyer_waiver
+        expression:
+          sql: "true"
+        datatype: Boolean
+        dimension:
+          is_time: false
+        description: >-
+          Derived always-true product rule: every late-presented bill of lading
+          requires a buyer waiver. Not stored as a constant column in the RT
+          queue.
+    metrics:
+      - name: late_presentation_count
+        expression:
+          sql: COUNT(*)
+        datatype: Integer
+        description: Number of late-presented bills of lading currently in the queue.
+      - name: late_presentation_amount
+        expression:
+          sql: SUM(source.amount)
+        datatype: Float
+        description: Sum of the amounts of the late-presented bills of lading in the queue.

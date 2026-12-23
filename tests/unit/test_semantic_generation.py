@@ -415,3 +415,297 @@ def test_failed_generation_leaves_previous_output_untouched(tmp_path):
     for relative, text in snapshot.items():
         assert (output / relative).read_text() == text
     assert (output / MANIFEST_NAME).read_text() == manifest_before
+
+
+# --- Finance generation (TC-67, TC-68, TC-69, AC-27) ---------------------------
+
+EXPECTED_FINANCE_CUBES = {
+    "finance_gold_lc_exposure": "finance_dev.gold.lc_exposure",
+    "finance_gold_portfolio_summary": "finance_dev.gold.portfolio_summary",
+    "finance_gold_document_discrepancies": (
+        "finance_dev.gold.document_discrepancies_and_causes"
+    ),
+    "finance_gold_discrepancy_causes": "finance_dev.gold.document_discrepancies_and_causes",
+    "finance_gold_document_late_presentation_ops_rt": (
+        "finance_dev.gold.document_late_presentation_ops_rt"
+    ),
+}
+
+EXPECTED_FINANCE_VIEWS = {
+    "finance_lc_exposure",
+    "finance_portfolio_summary",
+    "finance_document_discrepancies",
+    "finance_discrepancy_causes",
+    "finance_document_late_presentation_ops_rt",
+}
+
+FINANCE_VIEW_TO_CUBE = {
+    "finance_lc_exposure": "finance_gold_lc_exposure",
+    "finance_portfolio_summary": "finance_gold_portfolio_summary",
+    "finance_document_discrepancies": "finance_gold_document_discrepancies",
+    "finance_discrepancy_causes": "finance_gold_discrepancy_causes",
+    "finance_document_late_presentation_ops_rt": (
+        "finance_gold_document_late_presentation_ops_rt"
+    ),
+}
+
+
+def _finance_files(env: str = "dev") -> dict[str, str]:
+    return build_domain_files("finance", env, semantic_root=SEMANTIC)
+
+
+@pytest.mark.tc("TC-67", "TC-68")
+def test_finance_generation_emits_domain_prefixed_views_and_cubes():
+    """TC-67/TC-68, AC-27: finance generation emits domain-prefixed cubes and one view per product."""
+    files = _finance_files("dev")
+    assert sorted(files) == sorted(
+        [f"model/cubes/{name}.yml" for name in EXPECTED_FINANCE_CUBES]
+        + [f"model/views/{name}.yml" for name in EXPECTED_FINANCE_VIEWS]
+    )
+    cubes = _cubes(files)
+    assert {name: cube["sql_table"] for name, cube in cubes.items()} == EXPECTED_FINANCE_CUBES
+    assert all(name.startswith("finance_") for name in cubes)
+    views = _views(files)
+    assert set(views) == EXPECTED_FINANCE_VIEWS
+    assert all(name.startswith("finance_") for name in views)
+    for view_name, cube_name in FINANCE_VIEW_TO_CUBE.items():
+        entries = views[view_name]["cubes"]
+        assert [entry["join_path"] for entry in entries] == [cube_name]
+        assert entries[0]["includes"] == "*"
+
+
+@pytest.mark.tc("TC-67", "TC-68")
+def test_finance_generation_resolves_selected_environment_catalog():
+    """TC-67/TC-68, AC-27: finance generation resolves the selected <domain>_<env> catalog."""
+    files = _finance_files("test")
+    cubes = _cubes(files)
+    assert (
+        cubes["finance_gold_lc_exposure"]["sql_table"]
+        == "finance_test.gold.lc_exposure"
+    )
+    assert all(cube["sql_table"].startswith("finance_test.gold.") for cube in cubes.values())
+    joined = "\n".join(files.values())
+    assert "{catalog}" not in joined
+    assert "finance_dev" not in joined
+    production = _cubes(_finance_files("prod"))
+    assert production["finance_gold_document_late_presentation_ops_rt"]["sql_table"] == (
+        "finance_prod.gold.document_late_presentation_ops_rt"
+    )
+    with pytest.raises(SemanticError, match="environment"):
+        build_domain_files("finance", "qa", semantic_root=SEMANTIC)
+
+
+@pytest.mark.tc("TC-67", "TC-68")
+def test_finance_generated_model_has_no_pre_aggregations_or_cache():
+    """TC-67/TC-68, AC-27: finance Cube files carry no pre-aggregations or caching entries."""
+    files = _finance_files("dev")
+    assert files, "generation produced no files"
+    for path, content in files.items():
+        document = yaml.safe_load(content)
+        keys = set(_mapping_keys(document))
+        assert not keys & {
+            "pre_aggregations",
+            "preAggregations",
+            "refresh_key",
+            "scheduled_refresh",
+            "cache",
+            "caching",
+        }, path
+        assert "pre_aggregations" not in content, path
+        assert "preAggregations" not in content, path
+    assert _cubes(files) and _views(files)
+    assert any(cube.get("measures") for cube in _cubes(files).values())
+
+
+@pytest.mark.tc("TC-67", "TC-68")
+def test_finance_generation_is_byte_stable_across_processes(tmp_path):
+    """TC-67/TC-68, AC-27: repeated finance generation in fresh processes is byte-identical."""
+    outputs = []
+    for seed in ("0", "1"):
+        out = tmp_path / f"seed-{seed}"
+        env = os.environ.copy()
+        env["PYTHONHASHSEED"] = seed
+        env["PYTHONPATH"] = os.pathsep.join(
+            [str(REPO / "src"), env.get("PYTHONPATH", "")]
+        ).rstrip(os.pathsep)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "data_platform.semantic",
+                "generate",
+                "--domain",
+                "finance",
+                "--env",
+                "dev",
+                "--output",
+                str(out),
+                "--semantic-root",
+                str(SEMANTIC),
+            ],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        outputs.append(
+            {
+                str(path.relative_to(out)): path.read_bytes()
+                for path in sorted(out.rglob("*"))
+                if path.is_file()
+            }
+        )
+    assert outputs[0] == outputs[1]
+    expected = _finance_files("dev")
+    generated = {key: value for key, value in outputs[0].items() if key != MANIFEST_NAME}
+    assert set(generated) == set(expected)
+    for relative, text in expected.items():
+        assert outputs[0][relative] == text.encode()
+
+
+@pytest.mark.tc("TC-67")
+def test_finance_generated_model_keeps_derived_rt_product_rules():
+    """TC-67, AC-27: generated RT ops cube derives both flags instead of storing columns."""
+    cube = _cubes(_finance_files("dev"))["finance_gold_document_late_presentation_ops_rt"]
+    dimensions = {dim["name"]: dim for dim in cube["dimensions"]}
+    responsible = dimensions["shipping_line_responsible"]
+    assert responsible["type"] == "boolean"
+    assert "CARRIER_DELAY" in responsible["sql"]
+    assert "PORT_DELAY" in responsible["sql"]
+    assert "discrepancy_reason" in responsible["sql"]
+    waiver = dimensions["requires_buyer_waiver"]
+    assert waiver["type"] == "boolean"
+    assert waiver["sql"].strip().lower() in {"true", "1"}
+    for measure in cube["measures"]:
+        assert "requires_buyer_waiver" not in measure.get("sql", "")
+
+
+def _finance_model(view: str) -> dict:
+    return yaml.safe_load((SEMANTIC / "finance" / f"{view}.ossie.yaml").read_text())
+
+
+def _finance_semantic_root_with(tmp_path: Path, view: str, bad_model: object) -> Path:
+    """Copy the finance inputs into a temp semantic root, replacing one model."""
+    root = tmp_path / "semantic"
+    target = root / "finance"
+    target.mkdir(parents=True)
+    (target / "contract.yaml").write_text(
+        (SEMANTIC / "finance" / "contract.yaml").read_text()
+    )
+    for path in sorted((SEMANTIC / "finance").glob("*.ossie.yaml")):
+        if path.name == f"{view}.ossie.yaml":
+            continue
+        (target / path.name).write_text(path.read_text())
+    if isinstance(bad_model, str):
+        (target / f"{view}.ossie.yaml").write_text(bad_model)
+    else:
+        (target / f"{view}.ossie.yaml").write_text(
+            yaml.safe_dump(bad_model, sort_keys=False)
+        )
+    return root
+
+
+def _broken_finance_cases():
+    valid = _finance_model("finance_document_discrepancies")
+
+    duplicate_metric = copy.deepcopy(valid)
+    metrics = duplicate_metric["datasets"][0]["metrics"]
+    metrics.append(copy.deepcopy(metrics[0]))
+
+    unknown_field = copy.deepcopy(valid)
+    unknown_field["datasets"][0]["metrics"][0]["expression"]["sql"] = "COUNT(not_a_field)"
+
+    hardcoded_catalog = copy.deepcopy(valid)
+    hardcoded_catalog["datasets"][0]["source"] = (
+        "finance_dev.gold.document_discrepancies_and_causes"
+    )
+
+    broken_cause_expression = copy.deepcopy(_finance_model("finance_discrepancy_causes"))
+    broken_cause_expression["datasets"][0]["fields"][3]["expression"]["sql"] = "CASE WHEN"
+
+    missing_required_metric = copy.deepcopy(_finance_model("finance_portfolio_summary"))
+    missing_required_metric["datasets"][0]["metrics"] = [
+        metric
+        for metric in missing_required_metric["datasets"][0]["metrics"]
+        if metric["name"] != "utilization_pct"
+    ]
+
+    return [
+        (
+            "malformed-yaml",
+            "finance_document_discrepancies",
+            "version: 0.3.0.dev0\nname: [unclosed\n",
+            "malformed YAML",
+        ),
+        (
+            "unknown-field",
+            "finance_document_discrepancies",
+            unknown_field,
+            "not_a_field",
+        ),
+        (
+            "duplicate-metric",
+            "finance_document_discrepancies",
+            duplicate_metric,
+            "duplicate metric",
+        ),
+        (
+            "hardcoded-catalog",
+            "finance_document_discrepancies",
+            hardcoded_catalog,
+            "catalog",
+        ),
+        (
+            "broken-cause-expression",
+            "finance_discrepancy_causes",
+            broken_cause_expression,
+            "expression",
+        ),
+        (
+            "missing-required-metric",
+            "finance_portfolio_summary",
+            missing_required_metric,
+            "utilization_pct",
+        ),
+    ]
+
+
+BROKEN_FINANCE_CASES = _broken_finance_cases()
+
+
+@pytest.mark.tc("TC-67", "TC-69")
+@pytest.mark.parametrize(
+    ("label", "view", "bad_model", "message"),
+    BROKEN_FINANCE_CASES,
+    ids=[case[0] for case in BROKEN_FINANCE_CASES],
+)
+def test_finance_invalid_ossie_fails_generation_before_writing_cube_models(
+    tmp_path, label, view, bad_model, message
+):
+    """TC-67/TC-69, AC-27: invalid finance input fails generation before any Cube model write."""
+    root = _finance_semantic_root_with(tmp_path, view, bad_model)
+    output = tmp_path / "cube"
+    with pytest.raises(SemanticError, match=message):
+        generate_domain("finance", "dev", semantic_root=root, output_dir=output)
+    assert not (output / "model").exists()
+    assert not output.exists() or not any(output.iterdir())
+
+
+@pytest.mark.tc("TC-67", "TC-69")
+def test_finance_failed_generation_leaves_previous_output_untouched(tmp_path):
+    """TC-67/TC-69, AC-27: a failed finance regeneration keeps the previous valid artifact."""
+    output = tmp_path / "cube"
+    good = generate_domain("finance", "dev", semantic_root=SEMANTIC, output_dir=output)
+    snapshot = {relative: (output / relative).read_text() for relative in good.files}
+    manifest_before = (output / MANIFEST_NAME).read_text()
+
+    broken = _finance_model("finance_document_discrepancies")
+    broken["datasets"][0]["metrics"][0]["expression"]["sql"] = "COUNT(not_a_field)"
+    root = _finance_semantic_root_with(tmp_path, "finance_document_discrepancies", broken)
+    with pytest.raises(SemanticError, match="not_a_field"):
+        generate_domain("finance", "dev", semantic_root=root, output_dir=output)
+
+    for relative, text in snapshot.items():
+        assert (output / relative).read_text() == text
+    assert (output / MANIFEST_NAME).read_text() == manifest_before

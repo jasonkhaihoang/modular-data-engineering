@@ -31,6 +31,7 @@ src/data_platform/      shared platform
                         (resolve <domain>_<env> → pinned apache-ossie-cube → verify → atomic Cube build artifact)
 domains:
   semantic/shipping/    domain-owned Ossie models (<view>.ossie.yaml, env-agnostic) + contract.yaml coverage contract
+  semantic/finance/     finance domain-owned Ossie models (<view>.ossie.yaml, env-agnostic) + contract.yaml coverage contract
   src/shipping/         shipping domain
     generate/           synthetic sources + dirty-data injector (seeded); CPPI reference carries updated_at
     bronze/ingest.py    shared shell: read raw → enforce_source → append bronze + quarantine

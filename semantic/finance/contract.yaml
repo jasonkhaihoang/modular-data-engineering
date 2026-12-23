@@ -1,0 +1,46 @@
+# Finance domain semantic contract (FR-17/18, AC-27).
+#
+# Names only: metric formulas, dimensions and AI context live in the Ossie
+# models beside this file (`semantic/finance/*.ossie.yaml`). The platform
+# validator enforces this coverage before any Cube model is generated, and
+# requires every model in this directory to be listed here.
+#
+# `dataset` is the physical gold table without the catalog; the Ossie model
+# source adds the environment-agnostic `{catalog}` token, resolved to
+# `<domain>_<env>` at generation time.
+#
+# `finance_document_discrepancies` and `finance_discrepancy_causes` are two
+# semantic views over the single presentation-grain batch fact
+# `gold_document_discrepancies_and_causes` (all presentations, including
+# `NONE` with a null reason); the cause slice view excludes `NONE` through its
+# derived `discrepancy_code` dimension and shares the cohort denominator.
+domain: finance
+views:
+  finance_lc_exposure:
+    dataset: gold.lc_exposure
+    dimensions: [applicant_id, country, credit_rating, currency]
+    metrics: [lc_count, total_issued, total_drawn, utilization_pct]
+  finance_portfolio_summary:
+    dataset: gold.portfolio_summary
+    dimensions: [month, currency]
+    metrics: [lc_count, issued_amount, drawn_amount, utilization_pct]
+  finance_document_discrepancies:
+    dataset: gold.document_discrepancies_and_causes
+    dimensions: [presented_date, doc_type]
+    metrics: [presentation_count, discrepancy_count, discrepancy_rate_pct]
+  finance_discrepancy_causes:
+    dataset: gold.document_discrepancies_and_causes
+    dimensions: [presented_date, doc_type, discrepancy_code, discrepancy_reason]
+    metrics: [presentation_count, discrepancy_count, discrepancy_rate_pct]
+  finance_document_late_presentation_ops_rt:
+    dataset: gold.document_late_presentation_ops_rt
+    dimensions:
+      - presentation_id
+      - lc_id
+      - doc_type
+      - presented_date
+      - discrepancy_code
+      - discrepancy_reason
+      - shipping_line_responsible
+      - requires_buyer_waiver
+    metrics: [late_presentation_count, late_presentation_amount]

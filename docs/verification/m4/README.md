@@ -75,3 +75,52 @@ thing being verified:
   `docs/functional/platform/semantic-layer.md` TC-67/TC-68/TC-69 test references.
 - **Service-backed evidence:** not applicable to this slice (offline generation only);
   Cube runtime/pushdown service checks follow in #43.
+
+## Ticket #42 — finance Ossie semantic model and finance semantic views
+
+- **Status:** implemented on `ticket-42`; merged into `m4-semantic-layer` on completion.
+- **Domain input:** `semantic/finance/contract.yaml` + five environment-agnostic
+  Ossie models covering `gold_lc_exposure`, `gold_portfolio_summary`,
+  `gold_document_discrepancies_and_causes` and
+  `gold_document_late_presentation_ops_rt`, with domain-prefixed views
+  `finance_lc_exposure`, `finance_portfolio_summary`,
+  `finance_document_discrepancies`, `finance_discrepancy_causes` and
+  `finance_document_late_presentation_ops_rt`.
+- **Encoded finance semantic rules:**
+  - `finance_document_discrepancies` / `finance_discrepancy_causes` share the same
+    cohort metric definitions: `presentation_count = COUNT(*)` (all presentations
+    including `NONE`), `discrepancy_count = SUM(CASE WHEN discrepancy_code <> 'NONE' ...)`,
+    `discrepancy_rate_pct` with a 0 guard for empty cohorts and bounded to `[0, 100]`.
+  - `finance_discrepancy_causes` maps `NONE` to null in its derived
+    `discrepancy_code` dimension so cause rows exclude `NONE`; all-`NONE` cohorts
+    produce rate 0 and no cause rows.
+  - `finance_document_late_presentation_ops_rt` derives
+    `shipping_line_responsible` from `discrepancy_reason` (`CARRIER_DELAY` /
+    `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` / null → false) and
+    `requires_buyer_waiver` as always true — neither is stored in the RT queue.
+- **Offline/contract checks (no services, no Spark):**
+  - `tests/contract/test_semantic_models.py` — finance coverage of all four gold/RT
+    datasets, required dimensions, KPI metrics and AI context; missing
+    view/dataset/dimension/metric and malformed/unsupported references fail
+    validation; utilization zero-safety/bounds; derived RT flags; TC-78 cohort
+    rules (NONE denominator, all-NONE cohort, cause reconciliation, allowed
+    reasons) evaluated against SQLite over the authored metric SQL.
+  - `tests/unit/test_semantic_generation.py` — finance domain-prefixed cubes/views,
+    `finance_dev`/`_test`/`_prod` environment resolution, metric/mapping checks,
+    no pre-aggregations/caching, byte-stable generation across fresh processes,
+    derived RT flags in the generated cube, and malformed/missing finance
+    references failing before any Cube model is written.
+  - `tests/unit/test_traceability.py` — TC-78 removed from `_PENDING_TC`
+    (TC-79 and TC-70..75/77 remain pending).
+  - `tests/unit/test_docs_references.py` — documented test references resolve.
+- **Observed:**
+  - `PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py tests/unit/test_traceability.py tests/unit/test_docs_references.py -q` → 80 passed.
+  - `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → 167 passed.
+  - CLI: `PYTHONPATH="$PWD/src" .venv/bin/python -m data_platform.semantic generate --domain finance --env dev --output <tmp>` emits 5 domain-prefixed cubes + 5 views + manifest; two fresh-process runs are byte-identical; no `pre_aggregations`/`cache`/`refresh_key` entries; `sql_table` values resolve to `finance_dev.gold.*`.
+- **AC-27 evidence:** finance coverage and semantic-rule tests above, the finance
+  contract/view inventory in `docs/design/domains/finance.md` §2/§6/§7 and the
+  TC-67/TC-78 test references in `docs/functional/platform/semantic-layer.md`
+  and `docs/functional/domains/finance.md`.
+- **Service-backed evidence:** not applicable to this slice (offline
+  validation/generation only); Cube service query verification is completed by
+  the #43 runtime slice.
