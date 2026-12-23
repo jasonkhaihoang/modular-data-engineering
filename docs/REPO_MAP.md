@@ -116,6 +116,7 @@ docs/design/
   master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
 docs/adr/                architecture decision records (0001 catalog = domain × env … 0009 Entra ID OIDC fixture)
+docs/verification/      durable per-milestone verification evidence logs (commands, service state, observed results)
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 

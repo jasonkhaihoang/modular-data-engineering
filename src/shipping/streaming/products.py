@@ -15,6 +15,18 @@ with changed as (
     select voyage_id, port, event_type, event_time
     from rt_changes
 ),
+deduped_events as (
+    select distinct
+        event_id,
+        container_id,
+        voyage_id,
+        port,
+        event_type,
+        event_time,
+        teu
+    from silver_container_events
+    where event_id is not null
+),
 affected_voyage_port as (
     select distinct voyage_id, port
     from changed
@@ -24,7 +36,7 @@ affected as (
     select distinct
         ce.port as locode,
         date_trunc('month', to_timestamp(ce.event_time)) as month
-    from silver_container_events ce
+    from deduped_events ce
     join affected_voyage_port avp
         on ce.voyage_id = avp.voyage_id and ce.port = avp.port
     where ce.event_type in ('LOAD', 'DISCHARGE')
@@ -38,7 +50,7 @@ calls as (
         date_trunc('month', to_timestamp(ce.event_time)) as month,
         ce.voyage_id,
         ce.teu
-    from silver_container_events ce
+    from deduped_events ce
     join valid_voyages v on v.voyage_id = ce.voyage_id
     where ce.event_type in ('LOAD', 'DISCHARGE')
 ),
@@ -48,7 +60,7 @@ dwell as (
         ce.port as locode,
         (unix_timestamp(to_timestamp(max(ce.event_time)))
             - unix_timestamp(to_timestamp(min(ce.event_time)))) / 3600.0 as dwell_hrs
-    from silver_container_events ce
+    from deduped_events ce
     join valid_voyages v on v.voyage_id = ce.voyage_id
     group by ce.voyage_id, ce.port
 ),

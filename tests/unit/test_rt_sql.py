@@ -33,7 +33,7 @@ def _run_sql(spark, sql, views):
             spark.catalog.dropTempView(name)
 
 
-@pytest.mark.tc("TC-59")
+@pytest.mark.tc("TC-59", "TC-80")
 def test_shipping_rt_sql_only_affects_changed_port_month(spark):
     events = [
         ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
@@ -63,6 +63,46 @@ def test_shipping_rt_sql_only_affects_changed_port_month(spark):
     assert row["total_teu"] == 4
     assert float(row["avg_dwell_hrs"]) == 48.0
     assert float(row["on_time_pct"]) == 100.0
+
+
+@pytest.mark.tc("TC-80")
+def test_shipping_rt_sql_dedupes_events_and_ignores_empty_changes(spark):
+    events = [
+        ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
+        ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
+        ("E2", "C1", "Y1", "SGSIN", "DISCHARGE", "2024-01-12T00:00:00", 2),
+        ("W1", "C2", "Y2", "NLRTM", "LOAD", "2024-02-05T00:00:00", 3),
+    ]
+    voyages = [
+        ("Y1", "V1", "SGSIN", "NLRTM", "2024-01-01T00:00:00", "2024-01-01T00:00:00", "2024-02-01T00:00:00", "2024-02-01T00:00:00"),
+        ("Y2", "V1", "NLRTM", "USLAX", "2024-02-01T00:00:00", "2024-02-01T00:00:00", "2024-03-01T00:00:00", "2024-03-03T00:00:00"),
+    ]
+    changes = [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2)]
+    views = {
+        "rt_changes": (changes, EVENT_COLS),
+        "silver_container_events": (events, EVENT_COLS),
+        "silver_voyages": (voyages, VOYAGE_COLS),
+    }
+    rows = _run_sql(spark, SHIPPING_PRODUCT.sql, views)
+    assert len(rows) == 1
+    row = rows[0].asDict()
+    assert row["locode"] == "SGSIN"
+    assert row["vessel_calls"] == 1
+    assert row["total_teu"] == 4
+    assert float(row["avg_dwell_hrs"]) == 48.0
+
+    assert _run_sql(
+        spark,
+        SHIPPING_PRODUCT.sql,
+        {
+            "rt_changes": (
+                [("X1", "C9", "Z1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2)],
+                EVENT_COLS,
+            ),
+            "silver_container_events": (events, EVENT_COLS),
+            "silver_voyages": (voyages, VOYAGE_COLS),
+        },
+    ) == []
 
 
 @pytest.mark.tc("TC-60")
