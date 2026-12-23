@@ -27,6 +27,17 @@ thing being verified:
 - **Artifact links:** PR/issue comments, verification log entries, and any
   published artifact report; keep each slice's record tied to its ticket ID.
 
+## Ticket #37 — finance silver discrepancy_reason validation
+
+- **Status:** merged into `m4-semantic-layer` via PR #49.
+- **Offline/behavior checks:**
+  - `tests/unit/test_finance_generate.py`, `tests/unit/test_traceability.py`, `tests/unit/test_docs_references.py`
+  - `tests/contract/test_finance_contracts.py`, `tests/contract/test_avro_contracts.py`
+  - `tests/behavior/shell/test_finance_generate.py`, `tests/behavior/dbt/test_finance_silver.py`
+- **Observed:** focused suite **38 passed**; per-slice PR #49 CI **12/12 checks passed**.
+- **AC/TC evidence:** TC-76 tagged; allowed/invalid code-reason combinations, NONE/non-null reason rejection (`invalid_discrepancy_reason`), and existing reject paths covered.
+- **Service-backed evidence:** source/generator/silver tests are local temp-Delta; service-platform verification pass follows in the final M4 verification.
+
 ## Ticket #40 — shipping RT edge-case hardening
 
 - **Status:** merged into `m4-semantic-layer` (ticket branch `ticket-40`).
