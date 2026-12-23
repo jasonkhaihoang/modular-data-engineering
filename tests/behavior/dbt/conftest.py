@@ -10,6 +10,8 @@ from data_platform import batch
 from data_platform.io import writers
 from tests.behavior.dbt.helpers import (
     FINANCE_APPLICANT_COLS,
+    FINANCE_PRESENTATION_COLS,
+    FINANCE_PRESENTATION_REASON_ROWS,
     VESSEL_COLS,
     control_versions,
     history_versions,
@@ -104,6 +106,24 @@ def finance_dbt_lake(spark, tmp_path_factory):
     lake = tmp_path_factory.mktemp("finance_dbt") / "lake"
     write_finance_bronze(spark, lake)
     batch.run_dbt("build", select="tag:silver tag:gold", lake_root=lake, project="finance")
+    return {"lake": lake}
+
+
+@pytest.fixture(scope="session")
+def finance_reason_lake(spark, tmp_path_factory):
+    lake = tmp_path_factory.mktemp("finance_reason") / "lake"
+    writers.write_delta(
+        spark.createDataFrame(FINANCE_PRESENTATION_REASON_ROWS, FINANCE_PRESENTATION_COLS),
+        lake / "finance" / "bronze" / "presentations",
+        mode="overwrite",
+        change_data_feed=True,
+    )
+    batch.run_dbt(
+        "build",
+        select="silver_presentations silver_presentations_quarantine",
+        lake_root=lake,
+        project="finance",
+    )
     return {"lake": lake}
 
 

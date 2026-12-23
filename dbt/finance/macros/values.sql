@@ -13,3 +13,11 @@
 {%- macro discrepancy_code_list() -%}
   {{ value_list(var('discrepancy_codes')) }}
 {%- endmacro -%}
+
+{%- macro discrepancy_reason_list() -%}
+  {{ value_list(var('discrepancy_reasons')) }}
+{%- endmacro -%}
+
+{%- macro general_discrepancy_reason_list() -%}
+  {{ value_list(var('discrepancy_reasons_general')) }}
+{%- endmacro -%}

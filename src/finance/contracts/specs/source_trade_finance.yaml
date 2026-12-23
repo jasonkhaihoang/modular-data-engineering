@@ -63,6 +63,9 @@ schema:
       - name: discrepancy_code
         type: string
         required: true
+      - name: discrepancy_reason
+        type: string
+        required: false
 quality:
   - rule: currency in USD, EUR, GBP, CNY
     severity: error
@@ -71,6 +74,8 @@ quality:
   - rule: doc_type in INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST
     severity: error
   - rule: discrepancy_code in NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT
+    severity: error
+  - rule: discrepancy_reason null for NONE, required and allowed by discrepancy_code otherwise
     severity: error
   - rule: amount greater than 0
     severity: error

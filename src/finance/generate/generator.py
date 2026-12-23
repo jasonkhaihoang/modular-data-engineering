@@ -8,6 +8,7 @@ from finance.generate import (
     CREDIT_RATINGS,
     CURRENCIES,
     DISCREPANCY_CODES,
+    DISCREPANCY_REASONS_BY_CODE,
     DOC_TYPES,
 )
 
@@ -66,6 +67,9 @@ def generate_presentations(
                 seconds=rng.randint(0, max(1, int((expiry - issue).total_seconds())))
             )
             share = lc["amount"] / (per_lc * 2)
+            code = rng.choices(DISCREPANCY_CODES, weights=[70, 10, 10, 10], k=1)[0]
+            allowed_reasons = DISCREPANCY_REASONS_BY_CODE[code]
+            reason = rng.choice(allowed_reasons) if allowed_reasons else None
             presentations.append(
                 {
                     "presentation_id": f"P{pid:07d}",
@@ -73,9 +77,8 @@ def generate_presentations(
                     "doc_type": rng.choice(DOC_TYPES),
                     "amount": round(max(1.0, rng.uniform(share * 0.5, share)), 2),
                     "presented_date": _iso(presented),
-                    "discrepancy_code": rng.choices(
-                        DISCREPANCY_CODES, weights=[70, 10, 10, 10], k=1
-                    )[0],
+                    "discrepancy_code": code,
+                    "discrepancy_reason": reason,
                 }
             )
             pid += 1
