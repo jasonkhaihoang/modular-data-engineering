@@ -222,14 +222,14 @@ sequenceDiagram
     participant Ports
 
     Buyer->>Bank: apply for letter of credit
-    Bank->>Bank: record applicant + LC exposure (total_issued)
+    Bank->>Bank: record applicant and LC exposure (total_issued)
     Buyer->>Shipping: book cargo
     Seller->>Shipping: load cargo at origin
     Shipping->>Ports: LOAD container event
     Ports-->>Shipping: event recorded
     Shipping-->>Seller: Bill of Lading issued
     Seller->>Bank: present documents (INVOICE, B/L, INSURANCE, PACKING_LIST)
-    Bank->>Bank: review against LC rules; record presentation + discrepancy_code
+    Bank->>Bank: review against LC rules and record presentation with discrepancy_code
     Shipping->>Ports: DISCHARGE container at destination
 ```
 
