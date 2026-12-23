@@ -139,6 +139,51 @@ FINANCE_PRESENTATION_REASON_ROWS = [
     ("R19", "L1", "INVOICE", 100.0, "2024-02-01T00:00:00", "MISSING_DOCUMENT", "CARRIER_DELAY"),
     ("R20", "L1", "INVOICE", 100.0, "2024-02-01T00:00:00", "MISSING_DOCUMENT", "PORT_DELAY"),
 ]
+# TC-77 presentation-grain discrepancy fact fixture: duplicate presentation,
+# UTC month-boundary pair, all-NONE and all-discrepancy cohorts, mixed cohort,
+# and all three discrepancy codes.
+FINANCE_DISCREPANCY_FACT_ROWS = [
+    ("Q1", "L1", "INVOICE", 100.0, "2024-01-31T23:59:59", "NONE", None),
+    (
+        "Q2",
+        "L1",
+        "BILL_OF_LADING",
+        100.0,
+        "2024-02-01T00:00:00",
+        "LATE_PRESENTATION",
+        "CARRIER_DELAY",
+    ),
+    ("Q3", "L1", "INVOICE", 100.0, "2024-01-15T12:00:00", "NONE", None),
+    (
+        "Q4",
+        "L1",
+        "BILL_OF_LADING",
+        100.0,
+        "2024-01-20T00:00:00",
+        "LATE_PRESENTATION",
+        "PORT_DELAY",
+    ),
+    (
+        "Q5",
+        "L1",
+        "BILL_OF_LADING",
+        100.0,
+        "2024-01-25T00:00:00",
+        "MISSING_DOCUMENT",
+        "SELLER_PROCESS",
+    ),
+    ("Q1", "L1", "INVOICE", 100.0, "2024-01-31T23:59:59", "NONE", None),
+    ("Q6", "L1", "INVOICE", 100.0, "2024-02-02T00:00:00", "NONE", None),
+    (
+        "Q7",
+        "L1",
+        "INVOICE",
+        100.0,
+        "2024-02-03T00:00:00",
+        "AMOUNT_MISMATCH",
+        "UNKNOWN",
+    ),
+]
 
 
 def write_shipping_bronze(spark, lake) -> None:

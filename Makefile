@@ -61,7 +61,7 @@ trino-register:
 trino-register-finance:
 	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
 		$(PY) -m data_platform.io.trino --domain finance \
-		--tables lc_exposure,portfolio_summary,document_discrepancies
+		--tables lc_exposure,portfolio_summary,document_discrepancies_and_causes
 
 # --- CDC + streaming (M3) ----------------------------------------------------
 streaming-up:

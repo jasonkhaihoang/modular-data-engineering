@@ -150,8 +150,8 @@ thing being verified:
     remains covered.
   - `tests/unit/test_docs_references.py` — TC-70/71/72/78 documented test
     references resolve.
-- **Observed offline:** `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **180 passed**
-  (final count after this slice; focused semantic + test-map + traceability + docs run included the new tests).
+- **Observed offline:** `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **182 passed**
+  (final count after merging the `m4-semantic-layer` tip with #38 finance batch gold; focused semantic + test-map + traceability + docs run included the new tests).
   `docker compose config` → exit 0; cube service resolved with read-only
   `build/cube/model` + `conf/cube.js` mounts.
 - **Service-backed checks (Compose UC/Trino/Cube up, seeded `make run-shipping`/`make run-finance`, models generated):**
