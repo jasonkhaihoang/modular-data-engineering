@@ -6,6 +6,7 @@ reason codes and source_table.
 """
 
 from __future__ import annotations
+import pytest
 
 from tests.behavior.dbt.helpers import (
     EVENT_COLS,
@@ -16,6 +17,7 @@ from tests.behavior.dbt.helpers import (
 )
 
 
+@pytest.mark.tc("TC-3")
 def test_silver_vessels_quarantine(spark, base_lake):
     """TC-3: duplicate PK collapses; bad/null TEU quarantined as bad_teu."""
     clean = read_table(spark, base_lake["lake"], "shipping", "silver", "vessels")
@@ -29,6 +31,7 @@ def test_silver_vessels_quarantine(spark, base_lake):
     assert q.filter("source_table = 'silver_vessels'").count() == 5
 
 
+@pytest.mark.tc("TC-4")
 def test_silver_voyages_quarantine(spark, base_lake):
     """TC-4: unknown LOCODE / arrival before departure / null keys / duplicate."""
     clean = read_table(spark, base_lake["lake"], "shipping", "silver", "voyages")
@@ -40,6 +43,7 @@ def test_silver_voyages_quarantine(spark, base_lake):
     assert q.filter("source_table = 'silver_voyages'").count() == 5
 
 
+@pytest.mark.tc("TC-5")
 def test_silver_container_events_quarantine(spark, base_lake):
     """TC-5: every dirty event is quarantined with its reason code and count."""
     clean = read_table(spark, base_lake["lake"], "shipping", "silver", "container_events")
@@ -57,6 +61,7 @@ def test_silver_container_events_quarantine(spark, base_lake):
     assert q.filter("source_table = 'silver_container_events'").count() == 7
 
 
+@pytest.mark.tc("TC-7", "TC-32")
 def test_dbt_silver_routing_via_store(spark, base_lake):
     """TC-7, TC-32: clean rows route to silver, rejects to quarantine with source_table."""
     lake = base_lake["lake"]
@@ -67,6 +72,7 @@ def test_dbt_silver_routing_via_store(spark, base_lake):
     assert q.filter("source_table = 'silver_vessels'").count() == q.count()
 
 
+@pytest.mark.tc("TC-14")
 def test_silver_models_sql(spark, base_lake):
     """TC-14: silver models execute on Delta fixtures and materialize as Delta."""
     for entity, cols in (
@@ -81,6 +87,7 @@ def test_silver_models_sql(spark, base_lake):
         assert set(cols) <= set(df.columns)
 
 
+@pytest.mark.tc("TC-19", "TC-55")
 def test_quarantine_models(spark, base_lake):
     """TC-55, TC-19: every quarantine model carries reason_code + source_table."""
     for entity, source in (

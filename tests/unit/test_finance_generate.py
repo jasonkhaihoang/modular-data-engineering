@@ -1,19 +1,23 @@
 """AC-1, AC-9, TC-37, TC-38: finance generator pure logic — determinism and injected faults."""
+import pytest
 
 from finance.generate import FAULTS
 from finance.generate.generator import generate_all
 
 
+@pytest.mark.tc("TC-37")
 def test_deterministic_same_seed():
     """TC-37: same seed twice yields equal raw finance frames."""
     assert generate_all(7, "tiny") == generate_all(7, "tiny")
 
 
+@pytest.mark.tc("TC-37")
 def test_different_seeds_differ():
     """TC-37: seed 8 differs from seed 7."""
     assert generate_all(7, "tiny")["applicants"] != generate_all(8, "tiny")["applicants"]
 
 
+@pytest.mark.tc("TC-38")
 def test_faults_injected():
     """TC-38: dirty-data manifest counts injected faults; dirty rows present."""
     data = generate_all(7, "tiny")

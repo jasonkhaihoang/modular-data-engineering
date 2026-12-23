@@ -14,6 +14,7 @@ from data_platform.io import writers
 from tests.behavior.dbt.helpers import VESSEL_COLS, read_table, write_shipping_bronze
 
 
+@pytest.mark.tc("TC-6")
 def test_gold_port_performance(spark, base_lake):
     """TC-6: gold_port_performance sane bounds and expected grain on the fixture."""
     out = read_table(spark, base_lake["lake"], "shipping", "gold", "port_performance")
@@ -32,6 +33,7 @@ def test_gold_port_performance(spark, base_lake):
     assert float(row["on_time_pct"]) == 100.0
 
 
+@pytest.mark.tc("TC-6")
 def test_gold_voyage_economics(spark, base_lake):
     """TC-6: gold_voyage_economics lane, delay and utilization bounds."""
     out = read_table(spark, base_lake["lake"], "shipping", "gold", "voyage_economics")
@@ -45,6 +47,7 @@ def test_gold_voyage_economics(spark, base_lake):
     assert float(y2["delay_hrs"]) == 6.0
 
 
+@pytest.mark.tc("TC-6")
 def test_gold_container_journeys(spark, base_lake):
     """TC-6: gold_container_journeys origin/dest, transship count and dwell."""
     out = read_table(spark, base_lake["lake"], "shipping", "gold", "container_journeys")
@@ -56,6 +59,7 @@ def test_gold_container_journeys(spark, base_lake):
     assert float(c1["total_dwell_hrs"]) == 624.0
 
 
+@pytest.mark.tc("TC-14")
 def test_gold_models_sql(spark, base_lake):
     """TC-14: gold models execute on silver Delta tables and materialize as Delta."""
     for entity in ("port_performance", "voyage_economics", "container_journeys"):
@@ -64,6 +68,7 @@ def test_gold_models_sql(spark, base_lake):
         assert read_table(spark, base_lake["lake"], "shipping", "gold", entity).count() > 0
 
 
+@pytest.mark.tc("TC-55")
 def test_dbt_schema_tests_pass(base_lake):
     """TC-55: dbt schema/singular tests pass on the fixture."""
     proc = batch.run_dbt(
@@ -72,6 +77,7 @@ def test_dbt_schema_tests_pass(base_lake):
     assert proc.returncode == 0
 
 
+@pytest.mark.tc("TC-55")
 def test_dbt_schema_tests_fail_on_mutation(spark, tmp_path):
     """TC-55: mutating clean silver data to violate a schema test fails dbt test."""
     lake = tmp_path / "lake"

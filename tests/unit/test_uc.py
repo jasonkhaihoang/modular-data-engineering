@@ -8,6 +8,7 @@ import pytest
 from data_platform.io import uc
 
 
+@pytest.mark.tc("TC-26")
 def test_uc_column_defs_have_positions():
     col = uc.column_def("teu", "LongType", 3)
     assert col == {
@@ -19,6 +20,7 @@ def test_uc_column_defs_have_positions():
     }
 
 
+@pytest.mark.tc("TC-26")
 def test_uc_name_mapping():
     assert uc.uc_name("bronze_vessels") == "shipping_dev.bronze.vessels"
     assert uc.uc_name("silver_container_events") == "shipping_dev.silver.container_events"
@@ -26,6 +28,7 @@ def test_uc_name_mapping():
     assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
 
 
+@pytest.mark.tc("TC-26")
 def test_uc_ensure_is_idempotent_on_already_exists(monkeypatch):
     """UC 0.8 answers duplicate creates with 400 + *_ALREADY_EXISTS; treat them as no-ops."""
 
@@ -42,6 +45,7 @@ def test_uc_ensure_is_idempotent_on_already_exists(monkeypatch):
     uc.ensure_catalog("http://uc", "shipping_dev")
 
 
+@pytest.mark.tc("TC-26")
 def test_uc_ensure_reraises_other_errors(monkeypatch):
     def bad_request(*args, **kwargs):
         raise urllib.error.HTTPError(

@@ -1,6 +1,7 @@
 """TC-59, TC-60: RT product SQL model logic on temp views (no Delta I/O, no services)."""
 
 from __future__ import annotations
+import pytest
 
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
@@ -32,6 +33,7 @@ def _run_sql(spark, sql, views):
             spark.catalog.dropTempView(name)
 
 
+@pytest.mark.tc("TC-59")
 def test_shipping_rt_sql_only_affects_changed_port_month(spark):
     events = [
         ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
@@ -63,6 +65,7 @@ def test_shipping_rt_sql_only_affects_changed_port_month(spark):
     assert float(row["on_time_pct"]) == 100.0
 
 
+@pytest.mark.tc("TC-60")
 def test_finance_rt_sql_aggregates_affected_doc_types(spark):
     presentations = [
         ("P1", "L1", "INVOICE", 200.0, "2024-02-10T00:00:00", "NONE"),

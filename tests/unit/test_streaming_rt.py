@@ -27,6 +27,7 @@ SHIPPING_PRODUCT = SHIPPING_PRODUCTS["gold_port_performance_rt"]
 FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_discrepancies_rt"]
 
 
+@pytest.mark.tc("TC-59")
 def test_trigger_config():
     """TC-59, AC-23: RT default trigger is 30 min; per product configurable 1–50 min."""
     assert DEFAULT_TRIGGER_MINUTES == 30
@@ -47,6 +48,7 @@ def test_trigger_config():
         validate_trigger_minutes(True)
 
 
+@pytest.mark.tc("TC-59")
 def test_native_iceberg_sink():
     """TC-59, AC-23: RT gold sink is native Iceberg through UC Iceberg REST, not Delta/UniForm."""
     conf = catalog_conf(
@@ -82,6 +84,7 @@ def test_native_iceberg_sink():
         sink.table_name(type("P", (), {"entity": "port_performance", "name": "gold_port_performance"})())
 
 
+@pytest.mark.tc("TC-59")
 def test_single_writer_ownership():
     """TC-59, AC-23: streaming products are only *_rt; batch silver/gold are not streaming-owned."""
     from finance import pipeline as finance_pipeline
@@ -106,6 +109,7 @@ def test_single_writer_ownership():
         assert product.layer == "gold"
 
 
+@pytest.mark.tc("TC-66")
 def test_rt_native_iceberg_no_uniform_lag():
     """TC-66, AC-23: RT gold is native Iceberg (no UniForm conversion lag); standard gold stays UniForm."""
     repo = Path(__file__).resolve().parents[2]

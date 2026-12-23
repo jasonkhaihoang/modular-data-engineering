@@ -108,10 +108,10 @@ domain inventory.
 
 | Layer | Shipping tables / views | Notes |
 |---|---|---|
-| Bronze | `vessels`, `voyages`, `container_events`, `cppi` | Delta append-only; `container_events` CDC stream + batch sources; `cppi` watermark reference ingestion; quarantine per source |
-| Silver | `silver_vessels`, `silver_voyages`, `silver_container_events`, `silver_vessels_quarantine`, `silver_voyages_quarantine`, `silver_container_events_quarantine`, `silver_port_reference_history` | dbt merge-after-audit; SCD2 port reference history |
-| Gold batch | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys` | Delta UniForm; grains and KPIs in §2 |
-| Gold RT | `gold_port_performance_rt` | Native Iceberg streaming-owned near-real-time port view |
+| Bronze | `vessels`, `voyages`, `container_events`, `cppi` | Delta append-only; grains `vessel_id`, `voyage_id`, `event_id`, (`locode`, `year`); `container_events` CDC stream + batch sources; `cppi` watermark reference ingestion; quarantine per source |
+| Silver | `silver_vessels`, `silver_voyages`, `silver_container_events`, `silver_vessels_quarantine`, `silver_voyages_quarantine`, `silver_container_events_quarantine`, `silver_port_reference_history` | dbt merge-after-audit; keys `vessel_id`, `voyage_id`, `event_id`; quarantine reason codes for null/duplicate/bad TEU/locode/timestamp/arrival-order; SCD2 port reference history keyed by (`locode`, `year`) |
+| Gold batch | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys` | Delta UniForm; keys (`locode`, `month`), `voyage_id`, `container_id`; grains and KPIs in §2 |
+| Gold RT | `gold_port_performance_rt` | Native Iceberg streaming-owned keyed by (`locode`, `month`); CDF window recomputes affected keys; late updates overwrite; replay idempotent |
 | Cube semantic views | `shipping_port_performance`, `shipping_voyage_economics`, `shipping_container_journeys`, `shipping_port_performance_rt` | Domain-prefixed views over the shipping Ossie model; measures/dimensions from §2 |
 
 ## 6. M4 semantic-layer model

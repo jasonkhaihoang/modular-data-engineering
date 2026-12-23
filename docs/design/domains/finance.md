@@ -70,17 +70,17 @@ A presentation inherits its currency and applicant from its LC.
 
 ## 3. Business logic and rules
 
-- **Recognized values:** `currency ∈ {USD, EUR, GBP, CNY}`; `doc_type ∈ {INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST}`; `credit_rating ∈ {A, B, C}`; `discrepancy_code ∈ {NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT}`.
-- **Validity rules:** natural keys (`applicant_id`, `lc_id`, `presentation_id`) are required and unique; amounts must be strictly positive; expiry must not precede issue; dates and timestamps must be parseable; references to an LC must be present on presentations.
-- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `invalid_currency`, `invalid_doc_type`, `invalid_discrepancy_code`, `invalid_rating`, `bad_amount` (null or non-positive amount), `bad_timestamp` (unparseable date/time), `expiry_before_issue`. Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
-- **Business agreements (contracts):** the source agreement (`source_trade_finance`) pins accepted shapes for `applicants`, `letters_of_credit`, and `presentations`; product agreements guarantee `gold_lc_exposure`, `gold_portfolio_summary`, and `gold_document_discrepancies` — required columns plus non-negative amount guarantees.
+- **Recognized values:** `currency ∈ {USD, EUR, GBP, CNY}`; `doc_type ∈ {INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST}`; `credit_rating ∈ {A, B, C}`; `discrepancy_code ∈ {NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT}`; `discrepancy_reason ∈ {SELLER_PROCESS, CARRIER_DELAY, PORT_DELAY, UNKNOWN}`, subject to the code-specific rules above.
+- **Validity rules:** natural keys (`applicant_id`, `lc_id`, `presentation_id`) are required and unique; amounts must be strictly positive; expiry must not precede issue; dates and timestamps must be parseable; references to an LC must be present on presentations; `discrepancy_reason` is null for `NONE`, required for non-`NONE`, and must be allowed by `discrepancy_code`.
+- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `invalid_currency`, `invalid_doc_type`, `invalid_discrepancy_code`, `invalid_discrepancy_reason` (missing/non-null or code/reason combination invalid), `invalid_rating`, `bad_amount` (null or non-positive amount), `bad_timestamp` (unparseable date/time), `expiry_before_issue`. Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
+- **Business agreements (contracts):** the source agreement (`source_trade_finance`) pins accepted shapes for `applicants`, `letters_of_credit`, and `presentations` (including nullable `discrepancy_reason` in M4); product agreements guarantee the finance gold products — required columns plus non-negative amount/rate guarantees. M4 replaces the physical `gold_document_discrepancies` aggregate with presentation-grain `gold_document_discrepancies_and_causes` while preserving month × doc_type/cause access through Cube views.
 - **Domain boundary:** finance owns trade-finance entities, terminology and products. It does not import or reuse the shipping model; cross-domain analysis, if ever needed, is a separate initiative across domain boundaries.
 
 ## 4. Data modeling
 
 - **Conceptual model:** `Applicant` (natural key `applicant_id`) 1—* `Letter of credit` (natural key `lc_id`, currency, amount, issue date, expiry date) 1—* `Presentation` (natural key `presentation_id`, document type, amount, presentation date, discrepancy code). No foreign keys cross into another domain.
 - **Dimensional view:** presentations and LC amounts are the facts; dimensions are applicant (country, credit rating), currency, month, and document type. A presentation's currency is the currency of its LC.
-- **Product grains:** `gold_lc_exposure` keyed by (`applicant_id`, `currency`); `gold_portfolio_summary` keyed by (`month`, `currency`); `gold_document_discrepancies` keyed by (`month`, `doc_type`).
+- **Product grains:** `gold_lc_exposure` keyed by (`applicant_id`, `currency`); `gold_portfolio_summary` keyed by (`month`, `currency`); `gold_document_discrepancies_and_causes` keyed by `presentation_id` (presentation-grain fact; month × doc_type and cause slices aggregate via semantic views).
 - **History (SCD2):** `silver_applicants_history` is the SCD2 snapshot of applicants (`valid_from`, `valid_to`, `is_current`), fed by the bronze Delta CDF; changed attributes close the old version and insert a new current version, unchanged rows add no version.
 - **Ownership:** the finance domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)), ready to move to a separate finance repository following the same platform practice.
 
@@ -92,10 +92,10 @@ inventory.
 
 | Layer | Finance tables / views | Notes |
 |---|---|---|
-| Bronze | `applicants`, `letters_of_credit`, `presentations` | Delta append-only; CDF/quarantine; `presentations` adds nullable `discrepancy_reason` in M4 |
-| Silver | `silver_applicants`, `silver_letters_of_credit`, `silver_presentations`, `silver_applicants_quarantine`, `silver_letters_of_credit_quarantine`, `silver_presentations_quarantine`, `silver_applicants_history` | dbt merge-after-audit; SCD2 applicant history; `silver_presentations` carries `discrepancy_reason` with code-specific validation |
-| Gold batch | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies_and_causes` | Delta UniForm; presentation-grain fact for discrepancy/cause analysis replaces the physical `gold_document_discrepancies` aggregate (contract/serving churn in M4) |
-| Gold RT | `gold_document_late_presentation_ops_rt` | Native Iceberg, key `presentation_id`; only `doc_type = BILL_OF_LADING` + `discrepancy_code = LATE_PRESENTATION`; replaces retired `gold_document_discrepancies_rt` |
+| Bronze | `applicants`, `letters_of_credit`, `presentations` | Delta append-only; grains `applicant_id`, `lc_id`, `presentation_id`; CDF/quarantine; `presentations` adds nullable `discrepancy_reason` in M4 |
+| Silver | `silver_applicants`, `silver_letters_of_credit`, `silver_presentations`, `silver_applicants_quarantine`, `silver_letters_of_credit_quarantine`, `silver_presentations_quarantine`, `silver_applicants_history` | dbt merge-after-audit; keys `applicant_id`, `lc_id`, `presentation_id`; quarantine reason codes; SCD2 applicant history; `silver_presentations` carries `discrepancy_reason` with code-specific validation (`NONE` null; allowed-reason combinations) |
+| Gold batch | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies_and_causes` | Delta UniForm; keys (`applicant_id`, `currency`), (`month`, `currency`), `presentation_id`; presentation-grain fact replaces physical `gold_document_discrepancies` aggregate (contract/serving churn in M4) |
+| Gold RT | `gold_document_late_presentation_ops_rt` | Native Iceberg, key `presentation_id`; only `doc_type = BILL_OF_LADING` + `discrepancy_code = LATE_PRESENTATION`; replaces retired `gold_document_discrepancies_rt`; derived `shipping_line_responsible` from reason in semantic view |
 | Cube semantic views | `finance_lc_exposure`, `finance_portfolio_summary`, `finance_document_discrepancies`, `finance_discrepancy_causes`, `finance_document_late_presentation_ops_rt` | Domain-prefixed views over the finance Ossie model |
 
 ## 6. M4 semantic-layer design

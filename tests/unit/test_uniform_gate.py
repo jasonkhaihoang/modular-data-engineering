@@ -1,4 +1,5 @@
 """AC-12, AC-26, TC-27, TC-64: no-HMS UniForm gate catalog config (pure, no services)."""
+import pytest
 
 from pathlib import Path
 
@@ -17,6 +18,7 @@ def _props(name: str) -> dict[str, str]:
     return values
 
 
+@pytest.mark.tc("TC-64")
 def test_uniform_gate_trino_config_has_no_standing_keys():
     """TC-64, AC-26: the gate catalog is UC Iceberg REST, read-only, key-free."""
     props = _props(GATE_CATALOG)

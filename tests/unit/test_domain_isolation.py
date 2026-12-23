@@ -1,6 +1,7 @@
 """AC-20, TC-52: finance and shipping domains stay isolated in catalog, lake path and imports."""
 
 from __future__ import annotations
+import pytest
 
 import ast
 from pathlib import Path
@@ -23,6 +24,7 @@ def _imports(package: str) -> set[str]:
     return roots
 
 
+@pytest.mark.tc("TC-52")
 def test_catalog_and_path_isolation(monkeypatch, tmp_path):
     """TC-52: catalogs/paths are domain-scoped, tables disjoint, no cross-domain imports."""
     monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)

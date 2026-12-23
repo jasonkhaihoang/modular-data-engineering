@@ -13,6 +13,7 @@ from finance.cdc import TOPICS as FINANCE_TOPICS
 from shipping.cdc import TOPICS as SHIPPING_TOPICS
 
 
+@pytest.mark.tc("TC-57")
 def test_topic_shape_defaults():
     """TC-57: one topic per source table, `<domain>.<entity>.cdc`, 3 partitions default."""
     for domain, topics in (("shipping", SHIPPING_TOPICS), ("finance", FINANCE_TOPICS)):
@@ -34,6 +35,7 @@ def test_topic_shape_defaults():
     assert topic_catalog("x", {"a": ("id",)})["a"].name == "x.a.cdc"
 
 
+@pytest.mark.tc("TC-57")
 def test_natural_key_is_deterministic_and_ordered():
     """TC-57: composite key preserves natural-key column order and is stable."""
     spec = TopicSpec(
@@ -46,6 +48,7 @@ def test_natural_key_is_deterministic_and_ordered():
         spec.key_bytes({"presentation_id": None})
 
 
+@pytest.mark.tc("TC-57")
 def test_connector_configs_match_topics_and_avro():
     """TC-57: Debezium connector configs route one topic per source table with Avro."""
     repo = Path(__file__).resolve().parents[2]

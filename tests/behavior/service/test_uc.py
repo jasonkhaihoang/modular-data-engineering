@@ -47,6 +47,7 @@ def uc_store(spark, tmp_path_factory):
             uc.delete_table(CATALOG_URL, uc.uc_name(table))
 
 
+@pytest.mark.tc("TC-27")
 def test_uc_tables_registered_with_managed_locations(uc_store):
     tables = uc.list_tables(CATALOG_URL)
     for table in PROBE_TABLES:
@@ -56,6 +57,7 @@ def test_uc_tables_registered_with_managed_locations(uc_store):
     assert info["storage_location"].startswith("file:///")
 
 
+@pytest.mark.tc("TC-28")
 def test_uc_spark_reads_three_part_name(uc_store):
     script = (
         "import os\n"
@@ -108,6 +110,7 @@ def uc_finance_store(spark, tmp_path_factory):
             uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
 
 
+@pytest.mark.tc("TC-50")
 def test_uc_finance_registered(uc_finance_store):
     """TC-50, AC-12: finance tables are listed under finance_dev.gold.*."""
     tables = uc.list_tables(CATALOG_URL, catalog="finance_dev")
@@ -119,6 +122,7 @@ def test_uc_finance_registered(uc_finance_store):
     assert "/finance/gold/uc_probe" in info["storage_location"]
 
 
+@pytest.mark.tc("TC-50")
 def test_uc_finance_three_part_read(uc_finance_store):
     """TC-50, AC-12: Spark reads finance_dev.gold.uc_probe by three-part name."""
     script = (

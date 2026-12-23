@@ -1,11 +1,13 @@
-"""AC-1, AC-2, TC-39..TC-42: finance dbt silver models, quarantine reasons, SCD2 history."""
+"""AC-1, AC-2, TC-39..TC-42, TC-81: finance dbt silver models, quarantine reasons, SCD2 history."""
 
 from __future__ import annotations
+import pytest
 
 from data_platform import batch
 from tests.behavior.dbt.helpers import read_table, reason_counts
 
 
+@pytest.mark.tc("TC-39")
 def test_clean_applicants_rejects_and_dedupes(spark, finance_dbt_lake):
     """TC-39: applicants dedupe and quarantine null_key/invalid_rating/duplicate."""
     lake = finance_dbt_lake["lake"]
@@ -16,6 +18,7 @@ def test_clean_applicants_rejects_and_dedupes(spark, finance_dbt_lake):
     assert q.filter("source_table = 'silver_applicants'").count() == q.count()
 
 
+@pytest.mark.tc("TC-40")
 def test_clean_lcs_rejects_all_faults(spark, finance_dbt_lake):
     """TC-40: letters of credit reject every dirty reason and keep valid rows."""
     lake = finance_dbt_lake["lake"]
@@ -33,6 +36,7 @@ def test_clean_lcs_rejects_all_faults(spark, finance_dbt_lake):
     assert q.filter("source_table = 'silver_letters_of_credit'").count() == q.count()
 
 
+@pytest.mark.tc("TC-41")
 def test_clean_presentations_rejects_all_faults(spark, finance_dbt_lake):
     """TC-41: presentations reject every dirty reason and keep valid rows."""
     lake = finance_dbt_lake["lake"]
@@ -50,6 +54,7 @@ def test_clean_presentations_rejects_all_faults(spark, finance_dbt_lake):
     assert q.filter("source_table = 'silver_presentations'").count() == q.count()
 
 
+@pytest.mark.tc("TC-42")
 def test_clean_stage_routes_via_store(spark, finance_dbt_lake):
     """TC-42: clean rows land in finance/silver Delta; rejects in quarantine Delta."""
     lake = finance_dbt_lake["lake"]
@@ -63,6 +68,7 @@ def test_clean_stage_routes_via_store(spark, finance_dbt_lake):
         assert not (lake / "shipping").exists()
 
 
+@pytest.mark.tc("TC-39", "TC-40", "TC-41")
 def test_finance_dbt_schema_tests_pass(finance_dbt_lake):
     """TC-39..TC-41: dbt schema/singular tests pass on the finance fixture."""
     proc = batch.run_dbt(
@@ -74,8 +80,9 @@ def test_finance_dbt_schema_tests_pass(finance_dbt_lake):
     assert proc.returncode == 0
 
 
+@pytest.mark.tc("TC-81")
 def test_scd2_applicants_history(finance_history_lake):
-    """SCD2 snapshot: changed attributes close the old version and add a new one."""
+    """TC-81: SCD2 snapshot: changed attributes close the old version and add a new one."""
     assert finance_history_lake["initial"] == [("A1", "A", True), ("A2", "B", True)]
     rows = finance_history_lake["after_change"]
     assert sorted((r[0], r[1], r[2]) for r in rows) == [

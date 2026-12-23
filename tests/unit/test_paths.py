@@ -6,6 +6,7 @@ from data_platform.io import paths, uc
 from data_platform.io.store import delta_path
 
 
+@pytest.mark.tc("TC-20")
 def test_delta_path_validation_and_override(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path / "prod")
     assert delta_path("gold_lc_exposure", domain="finance") == (
@@ -19,6 +20,7 @@ def test_delta_path_validation_and_override(monkeypatch, tmp_path):
             delta_path(bad)
 
 
+@pytest.mark.tc("TC-52")
 def test_catalog_names_per_domain_env():
     assert uc.catalog_name("shipping", "dev") == "shipping_dev"
     assert uc.catalog_name("finance", "prod") == "finance_prod"

@@ -76,6 +76,7 @@ def _up(url: str, path: str) -> bool:
         return False
 
 
+@pytest.mark.tc("TC-27", "TC-64")
 def test_catalog_managed_uniform_v3_gate():
     """TC-27, TC-64, AC-12, AC-26: catalog-managed UniForm V3 MERGE+CDF+UC REST+Trino."""
     if not _up(CATALOG_URL, "/api/2.1/unity-catalog/catalogs"):

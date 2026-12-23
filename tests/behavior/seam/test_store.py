@@ -17,12 +17,14 @@ def memory(spark):
     store.drop_namespace()
 
 
+@pytest.mark.tc("TC-20", "TC-31")
 def test_memory_roundtrip(spark, memory):
     df = spark.createDataFrame([(1, "SGSIN"), (2, "NLRTM")], ["id", "locode"])
     memory.write("silver_vessels", df)
     assert_df_equality(memory.read("silver_vessels"), df, ignore_row_order=True)
 
 
+@pytest.mark.tc("TC-31")
 def test_memory_namespace_isolation(spark, memory):
     df = spark.createDataFrame([(1,)], ["id"])
     memory.write("silver_vessels", df)
@@ -34,6 +36,7 @@ def test_memory_namespace_isolation(spark, memory):
         other.drop_namespace()
 
 
+@pytest.mark.tc("TC-20")
 def test_memory_overwrite_and_append(spark, memory):
     one = spark.createDataFrame([(1,)], ["id"])
     two = spark.createDataFrame([(2,)], ["id"])
@@ -45,6 +48,7 @@ def test_memory_overwrite_and_append(spark, memory):
     assert memory.read("silver_vessels").count() == 1
 
 
+@pytest.mark.tc("TC-20")
 def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
     store = DeltaStore(spark)
@@ -53,6 +57,7 @@ def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
     assert_df_equality(store.read("bronze_vessels"), df, ignore_row_order=True)
 
 
+@pytest.mark.tc("TC-20")
 def test_delta_store_lake_root_override_isolated(spark, tmp_path):
     store = DeltaStore(spark, lake_root=tmp_path)
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
@@ -62,6 +67,7 @@ def test_delta_store_lake_root_override_isolated(spark, tmp_path):
     assert store.path("silver_vessels") == tmp_path / "shipping" / "silver" / "vessels"
 
 
+@pytest.mark.tc("TC-20")
 def test_memory_merge_insert_update(spark, memory):
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
     memory.merge("silver_vessels", one, ["id"])
@@ -72,12 +78,14 @@ def test_memory_merge_insert_update(spark, memory):
     assert out == {1: "a", 2: "B", 3: "c"}
 
 
+@pytest.mark.tc("TC-20")
 def test_memory_merge_rejects_dup_keys(spark, memory):
     dup = spark.createDataFrame([(1, "a"), (1, "b")], ["id", "v"])
     with pytest.raises(ValueError, match="not unique"):
         memory.merge("silver_vessels", dup, ["id"])
 
 
+@pytest.mark.tc("TC-20")
 def test_delta_store_merge_upsert(spark, tmp_path):
     store = DeltaStore(spark, lake_root=tmp_path)
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
@@ -88,6 +96,7 @@ def test_delta_store_merge_upsert(spark, tmp_path):
     assert out == {1: "a", 2: "B", 3: "c"}
 
 
+@pytest.mark.tc("TC-20", "TC-27")
 def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
     """AC-12: MERGE into an existing Delta table still registers it in Unity Catalog."""
     from data_platform.io import uc

@@ -1,6 +1,7 @@
 """AC-18, AC-19, TC-43, TC-44: finance gold products on tiny silver seed and run_gold shell."""
 
 from __future__ import annotations
+import pytest
 
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ def _epoch(year, month, day=1):
     return int(datetime(year, month, day, tzinfo=UTC).timestamp())
 
 
+@pytest.mark.tc("TC-43")
 def test_run_lc_exposure(spark, finance_dbt_lake):
     """TC-43: gold_lc_exposure grain/metrics, non-negative amounts and bounded utilization."""
     out = read_table(spark, finance_dbt_lake["lake"], "finance", "gold", "lc_exposure")
@@ -32,6 +34,7 @@ def test_run_lc_exposure(spark, finance_dbt_lake):
     assert float(a2["utilization_pct"]) == 10.0
 
 
+@pytest.mark.tc("TC-43")
 def test_run_portfolio_summary(spark, finance_dbt_lake):
     """TC-43: gold_portfolio_summary month x currency totals and utilization."""
     out = read_table(spark, finance_dbt_lake["lake"], "finance", "gold", "portfolio_summary")
@@ -49,6 +52,7 @@ def test_run_portfolio_summary(spark, finance_dbt_lake):
     assert out.filter(f"currency = 'EUR' AND unix_timestamp(month) = {_epoch(2024, 2)}").count() == 1
 
 
+@pytest.mark.tc("TC-43")
 def test_run_document_discrepancies(spark, finance_dbt_lake):
     """TC-43: gold_document_discrepancies month x doc type counts and rate bounds."""
     out = read_table(
@@ -71,6 +75,7 @@ def test_run_document_discrepancies(spark, finance_dbt_lake):
     assert float(mar_invoice["discrepancy_rate_pct"]) == 100.0
 
 
+@pytest.mark.tc("TC-44")
 def test_run_product_with_args(spark, finance_dbt_lake):
     """TC-44: run_gold shell contract accepts lake_root/full_refresh args and writes gold."""
     lake = finance_dbt_lake["lake"]

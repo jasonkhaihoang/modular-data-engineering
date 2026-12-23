@@ -392,10 +392,12 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   AC-29, AC-30.
 - **Traceability and docs references:** `tests/unit/test_traceability.py`
   enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the
-  `## Test cases` section; `tests/unit/test_docs_references.py` checks documented
+  `## Test cases` section; TC→test coverage is derived from
+  `@pytest.mark.tc("TC-N", ...)` metadata on test functions across unit,
+  contract, behavior and pipeline suites (pending TCs are the remaining
+  uncovered set). `tests/unit/test_docs_references.py` checks documented
   test file/function references resolve. Canonical design docs = master
-  architecture + domain designs. dbt tests and streaming tests carry AC/TC
-  citations.
+  architecture + domain designs.
 
 ## 10. Deployment and storage
 

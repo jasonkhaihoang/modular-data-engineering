@@ -130,6 +130,7 @@ def _rows(df, cols):
     )
 
 
+@pytest.mark.tc("TC-60")
 def test_rt_examples(spark, tmp_path):
     """TC-60, AC-25: RT candidates produce sane frames from CDF fixtures."""
     shipping_out, finance_out = _run_world(spark, tmp_path / "world")
@@ -156,6 +157,7 @@ def test_rt_examples(spark, tmp_path):
     assert FINANCE_PRODUCT.sink_format == "iceberg"
 
 
+@pytest.mark.tc("TC-61")
 def test_streaming_pipeline_deterministic(spark, tmp_path):
     """TC-61, AC-25: two runs over the same fixed CDF fixtures produce equal frames."""
     root = paths.LAKE_ROOT
@@ -191,6 +193,7 @@ class _CollectingPublisher:
         self.records.append(value)
 
 
+@pytest.mark.tc("TC-58")
 def test_bronze_cdf_replay_idempotent(spark, tmp_path):
     """TC-58, AC-22, AC-25: CDC micro-batch into temp Delta bronze is CDF-enabled and replay-safe."""
     contract = load_contract("source_container_events")

@@ -138,7 +138,7 @@ normative test case:
 - a stable global ID (`TC-N`, never renumbered),
 - the `AC-N` it defends,
 - the edge case and expected outcome,
-- the test that cites it.
+- the test(s) carrying `@pytest.mark.tc("TC-N", ...)` metadata.
 
 Edge-case checklist — each spec's test cases cover the applicable classes:
 empty input, null/missing keys, duplicate keys, out-of-order/late data, boundary
@@ -148,16 +148,31 @@ codes, replay/rerun/idempotency, external service unavailable (skip or fail clos
 Rules:
 
 - `TC-N` IDs are unique across all specs; every `AC-N` has at least one `TC-N`.
-- Every `TC-N` is cited by at least one test.
-- `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test,
+- Every test function defending a test case carries `@pytest.mark.tc("TC-N")`
+  metadata (multiple IDs: `@pytest.mark.tc("TC-7", "TC-32")`). The marker is
+  registered in `pyproject.toml`; tests run with `--strict-markers`. Metadata
+  applies across unit, contract, behavior and pipeline tests:
+  ```python
+  @pytest.mark.tc("TC-3")
+  def test_silver_vessels_quarantine(...):
+      ...
+  ```
+- `tests/unit/test_traceability.py` reads that metadata to derive TC→test
+  coverage. Every non-pending `TC-N` must be tagged on at least one test;
+  pending `TC-N` IDs live in `_PENDING_TC` and must not be tagged. Thus tagged
+  IDs are covered and pending IDs are the remaining uncovered cases needing a
+  test.
+- `tests/unit/test_traceability.py` also enforces AC→design, AC→test, AC→TC,
   unique TC IDs, and the `## Test cases` section. Canonical design docs are
   `docs/design/master/*.md` and `docs/design/domains/*.md`.
 - `tests/unit/test_docs_references.py` checks test file/function references in
   functional specs, design docs, the explainer and top-level docs resolve to
   real test files and functions.
-- No AC/TC IDs are pending: serving-auth service-backed tests cover TC-65/AC-26;
-  MinIO credential vending and Entra ID token propagation remain M5/user-tenant
-  items (ADR 0008/0009).
+- Pending TC IDs are the M4 semantic-layer cases (TC-67..TC-75) and M4
+  finance/RT edge cases (TC-76..TC-80); remove each from `_PENDING_TC` as its
+  test gains `@pytest.mark.tc(...)` metadata. Serving-auth TC-65/AC-26 is
+  covered; MinIO credential vending and Entra ID token propagation remain
+  M5/user-tenant items (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures

@@ -1,21 +1,24 @@
 """AC/TC traceability invariant.
 
 Functional specs declare acceptance criteria (`AC-N`) and normative test cases
-(`TC-N`). This test enforces that:
+(`TC-N`). Each test function carries `@pytest.mark.tc("TC-N", ...)` metadata
+linking it to the test-case ID(s) it defends. This test enforces that:
 
 - every AC-N declared in a functional spec is mapped in a design doc and cited
   by at least one test;
 - every functional spec has a `## Test cases` section;
 - TC-N IDs are globally unique and each names the AC-N it defends;
 - every declared AC-N is covered by at least one TC-N;
-- every declared TC-N is cited by at least one test.
+- every non-pending declared TC-N is tagged on at least one test, and pending
+  TC-N IDs are not tagged on a test (so covered vs still-needed is derivable).
 
-Presence, not completeness: one citation per ID passes. Specs without AC-N or
-TC-N impose no ID constraint (lazy adoption).
+Presence, not completeness: one metadata tag per ID passes. Specs without AC-N
+or TC-N impose no ID constraint (lazy adoption).
 """
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -32,6 +35,7 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 _PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
 _PENDING_TC: set[str] = {
     "TC-67", "TC-68", "TC-69", "TC-70", "TC-71", "TC-72", "TC-73", "TC-74", "TC-75",
+    "TC-76", "TC-77", "TC-78", "TC-79", "TC-80",
 }
 
 DESIGN_DOCS = sorted(
@@ -59,12 +63,30 @@ def _design_text() -> str:
     return "\n".join(p.read_text() for p in DESIGN_DOCS if p.exists())
 
 
-def _test_text() -> str:
-    parts = []
-    for path in (REPO / "tests").rglob("test_*.py"):
-        parts.append(path.read_text())
-        parts.append(path.name)
-    return "\n".join(parts)
+def _tc_metadata() -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for path in sorted((REPO / "tests").rglob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not node.name.startswith("test_"):
+                continue
+            for decorator in node.decorator_list:
+                if not isinstance(decorator, ast.Call):
+                    continue
+                func = decorator.func
+                if not isinstance(func, ast.Attribute) or func.attr != "tc":
+                    continue
+                for arg in decorator.args:
+                    if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
+                        continue
+                    for n in TC_RE.findall(arg.value):
+                        tc = f"TC-{n}"
+                        found.setdefault(tc, []).append(
+                            f"{path.relative_to(REPO)}::{node.name}"
+                        )
+    return found
 
 
 def _cited(identifier: str, text: str) -> bool:
@@ -100,9 +122,16 @@ def test_every_ac_cited_by_a_test():
     acs = {ac for ids in _spec_acs().values() for ac in ids}
     assert acs, "no AC-N found in any functional spec"
     assert _PENDING_AC <= acs, f"stale pending AC ids: {sorted(_PENDING_AC - acs)}"
-    tests = _test_text()
-    missing = sorted(ac for ac in acs - _PENDING_AC if not _cited(ac, tests))
-    assert not missing, f"AC-N with no defending test: {missing}"
+    declarations, _ = _tc_declarations()
+    metadata = _tc_metadata()
+    covered = {
+        ac
+        for tc, (_, tc_acs) in declarations.items()
+        if tc in metadata
+        for ac in tc_acs
+    }
+    missing = sorted(ac for ac in acs - _PENDING_AC if ac not in covered)
+    assert not missing, f"AC-N with no test-covered TC-N: {missing}"
 
 
 def test_every_spec_has_test_cases_section():
@@ -136,11 +165,22 @@ def test_every_ac_has_a_test_case():
     assert not missing, f"AC-N with no TC-N: {missing}"
 
 
+def test_tc_metadata_ids_are_declared():
+    declarations, _ = _tc_declarations()
+    metadata = _tc_metadata()
+    unknown = sorted(set(metadata) - set(declarations))
+    assert not unknown, f"unknown TC ids in test metadata: {unknown}"
+
+
 def test_every_tc_cited_by_a_test():
     declarations, _ = _tc_declarations()
+    metadata = _tc_metadata()
     assert _PENDING_TC <= set(declarations), (
         f"stale pending TC ids: {sorted(_PENDING_TC - set(declarations))}"
     )
-    tests = _test_text()
-    missing = sorted(tc for tc in declarations if tc not in _PENDING_TC and not _cited(tc, tests))
-    assert not missing, f"TC-N with no defending test: {missing}"
+    missing = sorted(
+        tc for tc in declarations if tc not in _PENDING_TC and tc not in metadata
+    )
+    assert not missing, f"TC-N with no test metadata: {missing}"
+    unexpected = sorted(tc for tc in _PENDING_TC if tc in metadata)
+    assert not unexpected, f"pending TC-N tagged on a test: {unexpected}"

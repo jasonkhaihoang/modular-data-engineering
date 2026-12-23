@@ -14,6 +14,7 @@ CONTRACTS = [
 
 
 @pytest.mark.parametrize("name", CONTRACTS)
+@pytest.mark.tc("TC-45")
 def test_contract_parses_with_required_sections(name):
     """TC-45: every finance contract parses with the ODCS sections."""
     c = load_contract(name)
@@ -23,6 +24,7 @@ def test_contract_parses_with_required_sections(name):
         assert section in c, f"{name} missing {section}"
 
 
+@pytest.mark.tc("TC-45")
 def test_contract_ids_unique():
     """TC-45: finance contract IDs are unique."""
     ids = [load_contract(n)["id"] for n in CONTRACTS]
@@ -36,6 +38,7 @@ def _lcs(spark, rows):
     )
 
 
+@pytest.mark.tc("TC-45")
 def test_enforce_source_quarantines_bad_currency(spark):
     """TC-45: source gate quarantines invalid currency and missing columns."""
     df = _lcs(
@@ -54,6 +57,7 @@ def test_enforce_source_quarantines_bad_currency(spark):
         enforce_source(df, "source_nope")
 
 
+@pytest.mark.tc("TC-45")
 def test_assert_product_rejects_negative_amount(spark):
     """TC-45: product gate rejects negative amounts and out-of-bounds rates."""
     df = spark.createDataFrame(
@@ -88,6 +92,7 @@ def test_assert_product_rejects_negative_amount(spark):
         assert_product(df, "gold_nope")
 
 
+@pytest.mark.tc("TC-45")
 def test_yaml_drives_gate_without_code_change(spark, monkeypatch):
     """TC-45: YAML mutation drives the source/product gates without code change."""
     import finance.contracts.check as check_mod

@@ -1,4 +1,5 @@
 """AC-13, AC-26, TC-64, TC-66: Trino catalog config and UniForm freshness metadata logic."""
+import pytest
 
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def _props(name: str) -> dict[str, str]:
     return values
 
 
+@pytest.mark.tc("TC-64")
 def test_trino_config_uses_uc_iceberg_rest():
     """TC-64, AC-26: Trino reads gold via the UC Iceberg REST catalog, read-only."""
     for catalog in ("shipping_dev", "finance_dev"):
@@ -32,6 +34,7 @@ def test_trino_config_uses_uc_iceberg_rest():
         assert props["fs.local.enabled"] == "true"
 
 
+@pytest.mark.tc("TC-64")
 def test_trino_config_has_no_static_s3_keys():
     """TC-64, AC-26: no standing object-store credentials live in any Trino catalog."""
     forbidden = (
@@ -55,6 +58,7 @@ def test_trino_config_has_no_static_s3_keys():
         assert "secret" not in " ".join(props.values()).lower()
 
 
+@pytest.mark.tc("TC-66")
 def test_uniform_freshness_reports_sidecar_lag(tmp_path):
     """TC-66, AC-26: freshness compares the Iceberg sidecar delta-version with Delta commits."""
     table = tmp_path / "table"

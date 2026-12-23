@@ -1,12 +1,14 @@
 """AC-1, AC-24, TC-54, TC-63: shared dbt CDF-window, rerun, full-refresh and SCD2 materialization."""
 
 from __future__ import annotations
+import pytest
 
 from data_platform import batch
 from data_platform.io import writers
 from tests.behavior.dbt.helpers import CPPI_COLS, read_table
 
 
+@pytest.mark.tc("TC-54")
 def test_incremental_cdf_window(incremental_state):
     """TC-54: incremental model processes only the unprocessed Delta CDF window."""
     rows = incremental_state["window_rows"]
@@ -37,6 +39,7 @@ def test_incremental_cdf_window(incremental_state):
     )
 
 
+@pytest.mark.tc("TC-54")
 def test_rerun_idempotent(incremental_state):
     """TC-54: rerunning with no upstream change adds no rows and no commits."""
     assert incremental_state["after_rerun"] == incremental_state["after_change"]
@@ -54,6 +57,7 @@ def test_rerun_idempotent(incremental_state):
     )
 
 
+@pytest.mark.tc("TC-54")
 def test_full_refresh(incremental_state):
     """TC-54: full refresh rebuilds the destination from the full upstream snapshot."""
     assert incremental_state["after_full_refresh"]["silver"] == incremental_state["after_change"]["silver"]
@@ -67,6 +71,7 @@ def test_full_refresh(incremental_state):
     )
 
 
+@pytest.mark.tc("TC-63")
 def test_scd2_snapshot(spark, tmp_path):
     """TC-63, AC-24: SCD2 snapshot over the watermark-ingested reference source."""
     lake = tmp_path / "lake"

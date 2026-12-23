@@ -80,6 +80,7 @@ def _snapshot(spark, lake, entity):
     return spark.read.format("delta").load(str(lake / "silver" / entity))
 
 
+@pytest.mark.tc("TC-59")
 def test_cdf_micro_batch_transform(spark, shipping_lake, finance_lake, tmp_path):
     """TC-59, AC-23: CDF window → SQL in foreachBatch → natural-key MERGE is idempotent."""
     changes = cdf_window(
@@ -135,6 +136,7 @@ def test_cdf_micro_batch_transform(spark, shipping_lake, finance_lake, tmp_path)
     ).count() == 0
 
 
+@pytest.mark.tc("TC-59")
 def test_standard_silver_and_gold_untouched(shipping_lake, tmp_path):
     """TC-59, AC-23: streaming writes only *_rt sinks; standard silver/gold stay untouched."""
     standard = [

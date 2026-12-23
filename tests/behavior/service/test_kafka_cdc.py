@@ -33,6 +33,7 @@ SAMPLE_EVENT = {
 }
 
 
+@pytest.mark.tc("TC-57")
 def test_topic_partitions_and_avro_roundtrip():
     """TC-57, AC-21: live Kafka topic has 3 partitions and Avro values roundtrip by key."""
     pytest.importorskip("confluent_kafka")

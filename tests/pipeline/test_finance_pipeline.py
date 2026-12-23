@@ -1,6 +1,7 @@
 """AC-4, AC-15, AC-16, AC-18, AC-19, TC-46, TC-47, TC-48: finance pipeline behavior e2e, invariants, determinism."""
 
 from __future__ import annotations
+import pytest
 
 from datetime import datetime, timezone
 
@@ -17,6 +18,7 @@ def _lake_files():
     return {str(p) for p in root.rglob("*") if p.is_file()}
 
 
+@pytest.mark.tc("TC-46")
 def test_pipeline_end_to_end(finance_pipeline_out):
     """TC-46, AC-18: all three finance gold products are non-empty through dbt."""
     for name in (
@@ -27,6 +29,7 @@ def test_pipeline_end_to_end(finance_pipeline_out):
         assert finance_pipeline_out[name].count() > 0, name
 
 
+@pytest.mark.tc("TC-47")
 def test_pipeline_gold_invariants(finance_pipeline_out):
     """TC-47, AC-19: amounts >= 0, utilization/discrepancy rates in [0, 100]."""
     exposure = finance_pipeline_out["gold_lc_exposure"]
@@ -46,6 +49,7 @@ def _comparable(df):
     )
 
 
+@pytest.mark.tc("TC-48")
 def test_pipeline_deterministic(spark, tmp_path):
     """TC-48: two same-seed runs are equal and touch zero production lake files."""
     before = _lake_files()
@@ -67,6 +71,7 @@ def test_pipeline_deterministic(spark, tmp_path):
     assert _lake_files() == before
 
 
+@pytest.mark.tc("TC-48")
 def test_pipeline_wiring_schemas_line_up(finance_pipeline_out):
     """TC-48: bronze/silver/gold columns line up across stages."""
     bronze_cols = set(finance_pipeline_out["bronze_applicants"].columns)
