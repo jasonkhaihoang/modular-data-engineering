@@ -94,7 +94,7 @@ def separate_session(spark):
     return spark.newSession()
 
 
-@pytest.mark.tc("TC-59", "TC-60")
+@pytest.mark.tc("TC-59", "TC-60", "TC-80")
 def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
     """TC-59, TC-60: real stream_rt job resolves snapshots, merges keys, resumes checkpoint, replays."""
     lake = tmp_path / "lake"
