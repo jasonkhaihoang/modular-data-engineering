@@ -43,6 +43,6 @@ testpaths = ["tests"]
 addopts = "--strict-markers -m 'not live'"
 markers = [
   "tc(id): map a test to normative functional test case ID(s), e.g. @pytest.mark.tc('TC-3')",
-  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
+  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Cube, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
   "live: opt-in external live tests against real third-party/production services; run with pytest -m live",
 ]

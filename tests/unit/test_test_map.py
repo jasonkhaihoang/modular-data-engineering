@@ -183,6 +183,21 @@ def test_service_test_files_get_service_matrix_metadata():
     ]
 
 
+def test_semantic_service_test_files_get_semantic_matrix_metadata():
+    test_file = "tests/behavior/service/test_cube_semantic.py"
+    result = _select(test_file)
+    assert "behavior-service-semantic" in result["jobs"]
+    assert result["targets"]["behavior-service-semantic"] == [test_file]
+    assert result["behavior_matrix"] == [
+        {
+            "name": "behavior/service/test_cube_semantic.py",
+            "tests": [test_file],
+            "services": "semantic",
+            "extra_args": ["-m", "service"],
+        }
+    ]
+
+
 def test_split_behavior_test_files_select_their_own_jobs():
     result = _select("tests/behavior/shell/test_verify.py")
     assert result["jobs"] == ["behavior-pipeline-e2e-shipping"]

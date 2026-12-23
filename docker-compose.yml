@@ -51,6 +51,52 @@ services:
       - ./data:/opt/uc-data:ro
       - ./data:${PWD}/data:ro
 
+  cube:
+    # Shared Cube semantic layer (M4, AC-28): one deployment serves both domains'
+    # generated domain-prefixed models (build/cube/model is a build/start
+    # artifact generated from semantic/<domain>/ by `make semantic-models`).
+    # Pin: Cube 1.7+ per docs/design/master/architecture.md §8.1.
+    image: cubejs/cube:v1.7.0
+    hostname: cube
+    depends_on:
+      - trino
+    ports:
+      - "4000:4000"    # REST + GraphQL API (/cubejs-api/...)
+      - "15432:15432"  # SQL API (Postgres wire)
+    volumes:
+      - ./build/cube/model:/cube/conf/model:ro
+      - ./conf/cube.js:/cube/conf/cube.js:ro
+    environment:
+      # Local placeholder API secret for Cube's own JWT auth in production mode
+      # (no external IdP; Entra ID token propagation stays M5). Matches
+      # data_platform.semantic.cube.DEFAULT_CUBE_API_SECRET; override via env.
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:-local_cube_dev_secret}
+      CUBEJS_DB_TYPE: trino
+      CUBEJS_DB_HOST: trino
+      CUBEJS_DB_PORT: "8080"
+      CUBEJS_DB_USER: shipping-mart
+      # One read-only Trino connection for both domain catalogs: default
+      # catalog/schema is shipping_dev.gold while generated sql_table names are
+      # fully qualified (shipping_dev.gold.* and finance_dev.gold.*).
+      CUBEJS_DB_PRESTO_CATALOG: shipping_dev
+      CUBEJS_DB_NAME: gold
+      CUBEJS_PG_SQL_PORT: "15432"
+      CUBEJS_SQL_USER: cube
+      CUBEJS_SQL_PASSWORD: cube
+      # No caching / pre-aggregations / refresh workers: every query pushes down
+      # to Trino and reflects the current gold/RT row.
+      CUBEJS_CACHE_AND_QUEUE_DRIVER: memory
+      CUBEJS_EXTERNAL_DEFAULT: "false"
+      CUBEJS_REFRESH_WORKER: "false"
+      CUBEJS_SCHEDULED_REFRESH_DEFAULT: "false"
+      CUBEJS_TELEMETRY: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:4000/readyz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   spark-thriftserver:
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
     hostname: spark-thriftserver

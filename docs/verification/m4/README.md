@@ -124,3 +124,69 @@ thing being verified:
 - **Service-backed evidence:** not applicable to this slice (offline
   validation/generation only); Cube service query verification is completed by
   the #43 runtime slice.
+
+## Ticket #43 — Cube runtime in local stack + Trino pushdown and read-only verification
+
+- **Status:** implemented on `ticket-43`; merges into `m4-semantic-layer` on completion.
+- **Runtime wiring:** pinned `cubejs/cube:v1.7.0` service in `docker-compose.yml`
+  (REST/GraphQL `4000`, SQL/Postgres wire `15432`), generated models mounted
+  read-only from `build/cube/model` (`make semantic-models` / `make semantic-up` /
+  `scripts/start_cube.sh`; 9 domain-prefixed views + 9 cubes for `shipping_dev` +
+  `finance_dev` generated from `semantic/<domain>/`, build artifacts never
+  committed). One read-only Trino connection (`CUBEJS_DB_TYPE=trino`,
+  `shipping_dev` default catalog, fully qualified `sql_table` names for both
+  catalogs); `conf/cube.js` forces `cache: 'no-cache'` on every REST/GraphQL/SQL
+  query and disables background cache renewal; no pre-aggregations are generated
+  or loaded.
+- **Offline/contract checks (no services, no Spark):**
+  - `tests/unit/test_semantic_runtime.py` — Cube image pinned ≥ 1.7, REST/GraphQL
+    + SQL ports, read-only generated-model mount, `conf/cube.js` no-cache rewrite,
+    one read-only Trino connection, caching/pre-aggregation flags disabled, shared
+    model output carries shipping + finance domain-prefixed files.
+  - `tests/unit/test_test_map.py` — `tests/behavior/service/test_cube_semantic.py`
+    selects `behavior-service-semantic` with `services: semantic` and `-m service`.
+  - `tests/unit/test_traceability.py` — TC-70/TC-71/TC-72 de-pended now that tagged
+    service tests exist; TC-75 remains pending (dashboard services absent); TC-78
+    remains covered.
+  - `tests/unit/test_docs_references.py` — TC-70/71/72/78 documented test
+    references resolve.
+- **Observed offline:** `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **180 passed**
+  (final count after this slice; focused semantic + test-map + traceability + docs run included the new tests).
+  `docker compose config` → exit 0; cube service resolved with read-only
+  `build/cube/model` + `conf/cube.js` mounts.
+- **Service-backed checks (Compose UC/Trino/Cube up, seeded `make run-shipping`/`make run-finance`, models generated):**
+  - Command: `JAVA_HOME=... PATH=... PYTHONPATH="$PWD/src" TRINO_URL=http://localhost:18081 UNITY_CATALOG_URL=http://localhost:18082 CUBE_API_URL=http://localhost:4000 .venv/bin/python -m pytest tests/behavior/service/test_cube_semantic.py -m service -q`
+    (alternate host ports used for an isolated worktree stack against the same
+    pinned Compose services; CI uses the default `8081`/`8082`/`4000`/`15432`).
+  - Result: **8 passed**. Tests tagged TC-70/TC-71/TC-72/TC-78 cover:
+    - TC-70 model load (`/cubejs-api/v1/meta` lists all 9 domain-prefixed views +
+      9 cubes, zero pre-aggregations), and SQL/REST/GraphQL KPI parity vs Trino for
+      shipping gold (`port_performance` by locode; voyage/container totals), finance
+      gold (`finance_lc_exposure`, `finance_portfolio_summary`), and both `*_rt`
+      products (`shipping_port_performance_rt`, `finance_document_late_presentation_ops_rt`).
+    - TC-71 `/cubejs-api/v1/sql` preview compiles `FROM shipping_dev.gold.port_performance`
+      and `FROM finance_dev.gold.portfolio_summary` with `preAggregations: []` and
+      `external: false`; updating a native Iceberg RT row is visible on the next
+      Cube REST, SQL and GraphQL query (no stale cache; `conf/cube.js` no-cache rewrite).
+    - TC-72 Cube SQL API rejects `CREATE/INSERT/UPDATE/DELETE/DROP/CREATE VIEW`
+      with `Unsupported Error: Unsupported query type` / table error; Cube metadata
+      has no pre-aggregations; Delta log versions and UC table listings are unchanged.
+    - TC-78 finance discrepancy views match Trino per `doc_type` (REST + SQL), the
+      cause view shares the cohort denominator, cause slices exclude `NONE` and keep
+      only allowed `discrepancy_code`/`discrepancy_reason` pairs, reconcile to the
+      overall discrepancy count/rate, and an all-`NONE` cohort has rate 0 with no
+      cause rows.
+  - **Skip behavior:** stopping the Compose services and rerunning
+    `pytest tests/behavior/service/test_cube_semantic.py -m service -q` → **8 skipped**
+    (explicit Cube/Trino/UC unavailable skips; no Spark/Java startup, offline suite
+    stays fast).
+- **AC-28 evidence:** model load + pushdown/no-cache freshness + SQL/REST/GraphQL
+  KPI parity including `*_rt` + read-only boundary + finance semantic-view edge
+  queries above; Cube SQL preview compiled SQL targets Trino read-only catalogs;
+  `conf/cube.js` forces `cache: no-cache`; TC-70/71/72/78 test references recorded
+  in `docs/functional/platform/semantic-layer.md` and `docs/functional/domains/finance.md`.
+- **TC-75 backend portion:** complete for the Cube backend slice (pinned Compose
+  service, generation/mount wiring, service-backed semantic tests run when services
+  are up and skip cleanly when down, offline semantic tests service-free). TC-75
+  stays pending because Superset/Grafana dashboard services and provisioning
+  (#44–#46) are not present yet.

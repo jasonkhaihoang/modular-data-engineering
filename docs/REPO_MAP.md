@@ -27,9 +27,10 @@ src/data_platform/      shared platform
                         iceberg.py (native Iceberg via UC Iceberg REST, no Delta/UniForm),
                         cli.py (bronze / rt jobs with --available-now)
   watermark.py          updated_at watermark ingestion for non-CDC reference sources (bronze append-only)
-  semantic/             platform semantic layer (M4, AC-27): validation.py (pure canonical Ossie contract + domain
-                        coverage validation), inputs.py (strict YAML load of semantic/<domain>/), generation.py
-                        (resolve <domain>_<env> → pinned apache-ossie-cube → verify → atomic Cube build artifact)
+  semantic/             platform semantic layer (M4, AC-27/AC-28): validation.py (pure canonical Ossie contract +
+                        domain coverage validation), inputs.py (strict YAML load of semantic/<domain>/), generation.py
+                        (resolve <domain>_<env> → pinned apache-ossie-cube → verify → atomic Cube build artifact),
+                        cube.py (Cube REST/GraphQL + SQL Postgres-wire client, local JWT placeholder token, health)
 domains:
   semantic/shipping/    domain-owned Ossie models (<view>.ossie.yaml, env-agnostic) + contract.yaml coverage contract
   semantic/finance/     finance domain-owned Ossie models (<view>.ossie.yaml, env-agnostic) + contract.yaml coverage contract
@@ -64,7 +65,9 @@ dbt/finance/            finance dbt project (dbt-spark)
   models/gold/          lc_exposure, portfolio_summary, document_discrepancies SQL + schema.yml tests
   tests/                generic (positive) + singular gold bounds/unique-key tests
 conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, local[2], single session)
+conf/cube.js                   Cube serving config: forces cache=no-cache query rewrite (no caching/pre-aggregations)
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
+scripts/start_cube.sh          generates both domains' Cube models and starts UC + read-only Trino + shared Cube
 scripts/select_tests.py        resolves changed paths via test-map.json to targeted CI jobs/pytest targets
 scripts/run_selected_tests.py  runs one CI job's selected test targets from TEST_TARGETS JSON
 test-map.json                  changed-path -> targeted job/test map (first-match rules; trivial docs select none)
@@ -82,6 +85,8 @@ tests/
                         test_streaming_rt.py (trigger/native Iceberg/single-writer config),
                         test_rt_sql.py (RT product SQL via Spark temp views),
                         test_semantic_generation.py (Ossie→Cube determinism/env/metric mapping/no preagg),
+                        test_semantic_runtime.py (Cube Compose wiring: pinned 1.7 image, ports, read-only model
+                        mount, one read-only Trino connection, no-cache/preagg config, combined domain output),
                         test_traceability.py, test_docs_references.py
   contract/             ODCS YAML validity (shipping + finance) + ODCS↔Avro alignment/evolution (test_avro_contracts.py)
                         + canonical Ossie models/coverage/converter pin (test_semantic_models.py)
@@ -104,7 +109,9 @@ tests/
     service/            service-backed behavior tests (marker `service`): UC registration/three-part
                         read, Trino reads/bounds/freshness/read-only, UniForm V3 gate writing
                         data/lake/_gate, Kafka/Apicurio roundtrip, Schema Registry alignment,
-                        Entra/Docker auth; included in default pytest and skip when services are down
+                        Entra/Docker auth, Cube semantic-layer model load/SQL-REST-GraphQL KPI
+                        parity/pushdown-no-cache freshness/read-only boundary/finance view edge
+                        queries; included in default pytest and skip when services are down
   live/                 reserved for future external SaaS/production live tests (marker `live`, excluded by default)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 build/cube/             generated Cube model (build/start artifact from semantic/<domain>/; gitignored, never committed)
@@ -163,6 +170,9 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make dbt-build` / `make dbt-silver` / `make dbt-gold` / `make dbt-test` — run dbt (`build`/`run`/`test`) against the Thrift Server for `data/lake` (`DOMAIN=finance` selects the finance project; `lake-root` override: `LAKE_ROOT=...`)
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
+- `make semantic-models` — generate both domains' Cube models from `semantic/<domain>/` Ossie inputs into gitignored `build/cube/model` (build/start artifacts; never committed)
+- `make semantic-up` / `make semantic-down` — generate models then start UC + read-only Trino + shared pinned Cube (`cubejs/cube:v1.7.0`; REST/GraphQL `http://localhost:4000`, SQL Postgres wire `localhost:15432`); stop Cube
+- `make semantic-test` — offline Ossie/Cube generation/runtime config tests; `make semantic-service-test` — Cube service-backed semantic tests (`tests/behavior/service/test_cube_semantic.py` with `-m service`; also included in `make test-service`)
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_late_presentation_ops_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
 - `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming behavior; service-backed Kafka tests live under `tests/behavior/service`)
@@ -193,6 +203,11 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
   read by Trino through the same `shipping_dev`/`finance_dev` catalog — no Delta/UniForm step for `*_rt`.
   Debezium/Apicurio use the native Apicurio API and Apicurio's Confluent-compatible `ccompat/v7` API serves
   schema registration/alignment; checkpoints live under `data/lake/<domain>/_streaming/checkpoints` (or `--checkpoint`).
+- Semantic layer (M4): `make semantic-models` / `make semantic-up` generates and mounts both domains' Cube
+  models; Cube REST/GraphQL at `http://localhost:4000/cubejs-api/...` (local placeholder Bearer JWT signed
+  with `CUBEJS_API_SECRET`, default `local_cube_dev_secret`) and SQL API (Postgres wire) at `localhost:15432`
+  (user/password `cube`/`cube`). Queries push down to read-only Trino with `cache=no-cache` (`conf/cube.js`)
+  and no pre-aggregations; Cube writes nothing to Trino, UC or the lake.
 
 ## Environment
 

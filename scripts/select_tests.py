@@ -156,10 +156,13 @@ def _expand_test_files(targets: list[str]) -> set[str]:
 def _service_kind(test_file: str, jobs: dict[str, dict]) -> str:
     serving = _expand_test_files(jobs.get("behavior-service-serving", {}).get("tests", []))
     streaming = _expand_test_files(jobs.get("behavior-service-streaming", {}).get("tests", []))
+    semantic = _expand_test_files(jobs.get("behavior-service-semantic", {}).get("tests", []))
     if test_file in serving:
         return "serving"
     if test_file in streaming:
         return "streaming"
+    if test_file in semantic:
+        return "semantic"
     if test_file.startswith("tests/behavior/service/"):
         return "all"
     return "none"

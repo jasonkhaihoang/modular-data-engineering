@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-test
+.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test
 
 PY ?= .venv/bin/python
 DOMAIN ?= shipping
@@ -94,11 +94,29 @@ test-streaming:
 		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_pipeline.py -q
 
 # --- Semantic layer (M4) -------------------------------------------------------
+# Domain inputs live in semantic/<domain>/; generated Cube models are build/start
+# artifacts under build/cube/model/ (gitignored, never committed).
+SEMANTIC_DOMAINS ?= shipping finance
+
 semantic-generate:
-	$(PY) -m data_platform.semantic generate --domain $(DOMAIN) --env $(ENV)
+	PYTHONPATH=src $(PY) -m data_platform.semantic generate --domain $(DOMAIN) --env $(ENV)
+
+semantic-models:
+	for domain in $(SEMANTIC_DOMAINS); do \
+		PYTHONPATH=src $(PY) -m data_platform.semantic generate --domain $$domain --env $(ENV) || exit 1; \
+	done
+
+semantic-up: semantic-models
+	docker compose up -d unitycatalog trino cube
+
+semantic-down:
+	docker compose stop cube
 
 semantic-test:
-	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py -q
+	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py tests/unit/test_semantic_runtime.py -q
+
+semantic-service-test:
+	$(PY) -m pytest tests/behavior/service/test_cube_semantic.py -m service -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

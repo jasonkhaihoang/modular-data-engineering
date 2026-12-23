@@ -107,6 +107,15 @@
         "-m",
         "service"
       ]
+    },
+    "behavior-service-semantic": {
+      "tests": [
+        "tests/behavior/service/test_cube_semantic.py"
+      ],
+      "extra_args": [
+        "-m",
+        "service"
+      ]
     }
   },
   "rules": [
@@ -169,6 +178,7 @@
         "Makefile",
         "Dockerfile*",
         "docker-compose.yml",
+        "scripts/start_cube.sh",
         "requirements-airflow.txt"
       ],
       "targets": "all"
@@ -222,7 +232,8 @@
         "behavior-pipeline-e2e-finance": "default",
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-serving": "default",
-        "behavior-service-streaming": "default"
+        "behavior-service-streaming": "default",
+        "behavior-service-semantic": "default"
       }
     },
     {
@@ -474,6 +485,17 @@
       }
     },
     {
+      "id": "behavior-service-semantic-tests",
+      "match": [
+        "tests/behavior/service/test_cube_semantic.py"
+      ],
+      "targets": {
+        "behavior-service-semantic": [
+          "$file"
+        ]
+      }
+    },
+    {
       "id": "behavior-service-dynamic-tests",
       "match": [
         "tests/behavior/service/test_*.py"
@@ -487,7 +509,8 @@
       ],
       "targets": {
         "behavior-service-serving": "default",
-        "behavior-service-streaming": "default"
+        "behavior-service-streaming": "default",
+        "behavior-service-semantic": "default"
       }
     },
     {
@@ -857,12 +880,17 @@
       "id": "platform-semantic",
       "match": [
         "src/data_platform/semantic/**",
-        "semantic/**"
+        "semantic/**",
+        "conf/cube.js"
       ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_semantic_generation.py",
+          "tests/unit/test_semantic_runtime.py",
           "tests/contract/test_semantic_models.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_cube_semantic.py"
         ]
       }
     },
@@ -1009,6 +1037,9 @@
           "tests/behavior/service/test_trino.py",
           "tests/behavior/service/test_uniform_gate.py",
           "tests/behavior/service/test_serving_auth.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_cube_semantic.py"
         ]
       }
     },
