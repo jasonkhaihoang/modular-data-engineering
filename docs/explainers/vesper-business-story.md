@@ -1,5 +1,9 @@
 # Business story — Vesper Maritime & Trade Group
 
+> **Ephemeral explainer.** This is orientation material, not a source of truth.
+> It may go stale; use `docs/functional/`, `docs/design/`, and `docs/adr/` for
+> authoritative requirements and decisions.
+
 **Audience:** builders, reviewers, analysts, and anyone new to the two domains.
 **Purpose:** explain the business picture behind the shipping and trade-finance
 domains: what happens operationally, which events and facts we record, how we

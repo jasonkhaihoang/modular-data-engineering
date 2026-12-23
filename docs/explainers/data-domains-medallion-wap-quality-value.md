@@ -1,5 +1,9 @@
 # Two domains, one platform — medallion, WAP, quality and mart value
 
+> **Ephemeral explainer.** This is orientation material, not a source of truth.
+> It may go stale; use `docs/functional/`, `docs/design/`, and `docs/adr/` for
+> authoritative requirements and decisions.
+
 This guide explains how the **shipping** and **trade-finance** marts work: domain boundaries, the bronze → silver → gold flow, Write-Audit-Publish (WAP) gates, quality controls, and the decisions each mart supports.
 
 Engineering rules: [master architecture](../design/master/architecture.md). Business semantics: [shipping design](../design/domains/shipping.md), [finance design](../design/domains/finance.md). Acceptance criteria: [shipping spec](../functional/domains/shipping.md), [finance spec](../functional/domains/finance.md).

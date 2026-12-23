@@ -43,6 +43,13 @@ internals beyond what an ADR or `TC-N` requires. Full rules:
 Functional specs carry normative `TC-N` test cases covering edge cases — see
 `docs/design/standard/testing.md`.
 
+## Documentation authority
+
+Canonical sources of truth are `CONTEXT.md`, `docs/functional/`, `docs/design/`,
+and `docs/adr/`. Files under `docs/explainers/` are ephemeral orientation
+material: they may go stale and are not authoritative. Use them for context,
+not for requirements, architecture, or implementation facts.
+
 ## Module vocabulary
 
 See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
