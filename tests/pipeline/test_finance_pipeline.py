@@ -24,9 +24,23 @@ def test_pipeline_end_to_end(finance_pipeline_out):
     for name in (
         "gold_lc_exposure",
         "gold_portfolio_summary",
-        "gold_document_discrepancies",
+        "gold_document_discrepancies_and_causes",
     ):
         assert finance_pipeline_out[name].count() > 0, name
+
+
+def _fact_cohorts(df):
+    rows = df.selectExpr(
+        "doc_type", "discrepancy_code", "unix_timestamp(presented_date) AS epoch"
+    ).collect()
+    cohorts = {}
+    for r in rows:
+        month = datetime.fromtimestamp(int(r["epoch"]), timezone.utc).strftime("%Y-%m")
+        stats = cohorts.setdefault((month, r["doc_type"]), [0, 0])
+        stats[0] += 1
+        if r["discrepancy_code"] != "NONE":
+            stats[1] += 1
+    return cohorts
 
 
 @pytest.mark.tc("TC-47")
@@ -38,8 +52,18 @@ def test_pipeline_gold_invariants(finance_pipeline_out):
     summary = finance_pipeline_out["gold_portfolio_summary"]
     assert summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0
     assert summary.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0
-    discrepancies = finance_pipeline_out["gold_document_discrepancies"]
-    assert discrepancies.filter("discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100").count() == 0
+    discrepancies = finance_pipeline_out["gold_document_discrepancies_and_causes"]
+    assert discrepancies.select("presentation_id").distinct().count() == discrepancies.count()
+    assert discrepancies.filter(
+        "(discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
+        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)"
+    ).count() == 0
+    cohorts = _fact_cohorts(discrepancies)
+    assert cohorts
+    for presentations, discrepancy_count in cohorts.values():
+        assert 0 <= discrepancy_count <= presentations
+        rate = 100.0 * discrepancy_count / presentations
+        assert 0.0 <= rate <= 100.0
 
 
 def _comparable(df):
@@ -91,11 +115,11 @@ def test_pipeline_wiring_schemas_line_up(finance_pipeline_out):
     } <= exposure_cols
     summary_cols = set(finance_pipeline_out["gold_portfolio_summary"].columns)
     assert {"month", "currency", "lc_count", "issued_amount", "drawn_amount", "utilization_pct"} <= summary_cols
-    disc_cols = set(finance_pipeline_out["gold_document_discrepancies"].columns)
+    disc_cols = set(finance_pipeline_out["gold_document_discrepancies_and_causes"].columns)
     assert {
-        "month",
+        "presentation_id",
+        "presented_date",
         "doc_type",
-        "presentation_count",
-        "discrepancy_count",
-        "discrepancy_rate_pct",
+        "discrepancy_code",
+        "discrepancy_reason",
     } <= disc_cols

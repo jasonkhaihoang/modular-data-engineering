@@ -60,7 +60,7 @@ dbt/finance/            finance dbt project (dbt-spark)
   profiles.yml          dbt-spark thrift profile
   macros/               finance value lists (currencies, ratings, doc types, discrepancy codes)
   models/silver/        applicants, letters_of_credit, presentations + *_quarantine + applicants_history SCD2 SQL
-  models/gold/          lc_exposure, portfolio_summary, document_discrepancies SQL + schema.yml tests
+  models/gold/          lc_exposure, portfolio_summary, document_discrepancies_and_causes SQL + schema.yml tests
   tests/                generic (positive) + singular gold bounds/unique-key tests
 conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, local[2], single session)
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
@@ -182,7 +182,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
   `jdbc:trino://localhost:8081/shipping_dev/gold` (or `/finance_dev/gold`), user `shipping-mart`, password empty.
   Three-part names: `shipping_dev.gold.port_performance`, `shipping_dev.gold.voyage_economics`,
   `shipping_dev.gold.container_journeys`; `finance_dev.gold.lc_exposure`,
-  `finance_dev.gold.portfolio_summary`, `finance_dev.gold.document_discrepancies`.
+  `finance_dev.gold.portfolio_summary`, `finance_dev.gold.document_discrepancies_and_causes`.
 - Serving scope (ADR 0007/0008/0009): local dev Trino reads the mounted `file://` lake with no standing keys.
   Vended MinIO/S3 credentials and Entra ID OIDC (U2M/M2M) require the M5 MinIO target and a real Entra tenant
   supplied via environment (`.env.example`; never committed) — no vending/auth is faked locally.

@@ -37,16 +37,25 @@ models:
       - name: utilization_pct
         data_tests: [not_null]
 
-  - name: gold_document_discrepancies
-    description: Month x document type discrepancy rates (Delta UniForm).
+  - name: gold_document_discrepancies_and_causes
+    description: Presentation-grain discrepancy fact including all presentations (NONE rows with null reason) (Delta UniForm).
     columns:
-      - name: month
+      - name: presentation_id
+        data_tests: [unique, not_null]
+      - name: presented_date
         data_tests: [not_null]
       - name: doc_type
-        data_tests: [not_null]
-      - name: presentation_count
-        data_tests: [not_null]
-      - name: discrepancy_count
-        data_tests: [not_null]
-      - name: discrepancy_rate_pct
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["INVOICE", "BILL_OF_LADING", "INSURANCE", "PACKING_LIST"]
+      - name: discrepancy_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["NONE", "LATE_PRESENTATION", "AMOUNT_MISMATCH", "MISSING_DOCUMENT"]
+      - name: discrepancy_reason
+        description: Null for NONE; required and restricted by discrepancy_code otherwise.
+        data_tests:
+          - accepted_values:
+              values: ["SELLER_PROCESS", "CARRIER_DELAY", "PORT_DELAY", "UNKNOWN"]
