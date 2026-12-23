@@ -34,7 +34,7 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 # propagation remain M5/user-tenant items (ADR 0008/0009).
 _PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
 _PENDING_TC: set[str] = {
-    "TC-67", "TC-68", "TC-69", "TC-70", "TC-71", "TC-72", "TC-73", "TC-74", "TC-75",
+    "TC-70", "TC-71", "TC-72", "TC-73", "TC-74", "TC-75",
     "TC-77", "TC-78",
 }
 
