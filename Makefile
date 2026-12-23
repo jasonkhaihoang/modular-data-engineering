@@ -89,7 +89,8 @@ streaming-rt:
 test-streaming:
 	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
 		tests/behavior/shell/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
-		tests/behavior/streaming/test_streaming_rt.py tests/behavior/streaming/test_streaming_rt_job.py \
+		tests/unit/test_rt_sql.py tests/behavior/streaming/test_streaming_rt.py \
+		tests/behavior/streaming/test_streaming_rt_job.py \
 		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_pipeline.py -q
 
 # --- Semantic layer (M4) -------------------------------------------------------

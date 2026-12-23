@@ -169,9 +169,10 @@ Rules:
   functional specs, design docs, the explainer and top-level docs resolve to
   real test files and functions.
 - Pending TC IDs are the M4 semantic-layer cases (TC-67..TC-75) and M4
-  finance/RT edge cases (TC-77..TC-80); remove each from `_PENDING_TC` as its
-  test gains `@pytest.mark.tc(...)` metadata. TC-76 is covered by the finance
-  silver/source reason tests. Serving-auth TC-65/AC-26 is
+  finance edge cases (TC-77, TC-78); remove each from `_PENDING_TC` as its
+  test gains `@pytest.mark.tc(...)` metadata. TC-76 (finance silver reason),
+  TC-79 (finance RT late-presentation ops queue) and TC-80 (shipping RT edge
+  cases) are covered. Serving-auth TC-65/AC-26 is
   covered; MinIO credential vending and Entra ID token propagation remain
   M5/user-tenant items (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
