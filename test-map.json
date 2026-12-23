@@ -112,7 +112,8 @@
       "tests": [
         "tests/behavior/service/test_cube_semantic.py",
         "tests/behavior/service/test_superset_governed_dashboards.py",
-        "tests/behavior/service/test_grafana_rt_dashboards.py"
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
+        "tests/behavior/service/test_semantic_stack.py"
       ],
       "extra_args": [
         "-m",
@@ -491,7 +492,8 @@
       "match": [
         "tests/behavior/service/test_cube_semantic.py",
         "tests/behavior/service/test_superset_governed_dashboards.py",
-        "tests/behavior/service/test_grafana_rt_dashboards.py"
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
+        "tests/behavior/service/test_semantic_stack.py"
       ],
       "targets": {
         "behavior-service-semantic": [
@@ -912,10 +914,12 @@
         "unit-contract": [
           "tests/unit/test_semantic_generation.py",
           "tests/unit/test_semantic_runtime.py",
+          "tests/unit/test_semantic_stack.py",
           "tests/contract/test_semantic_models.py"
         ],
         "behavior-service-semantic": [
-          "tests/behavior/service/test_cube_semantic.py"
+          "tests/behavior/service/test_cube_semantic.py",
+          "tests/behavior/service/test_semantic_stack.py"
         ]
       }
     },

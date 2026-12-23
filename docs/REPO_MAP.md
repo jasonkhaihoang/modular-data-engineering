@@ -126,6 +126,7 @@ docs/design/
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
 docs/adr/                architecture decision records (0001 catalog = domain × env … 0009 Entra ID OIDC fixture)
 docs/verification/      durable per-milestone verification evidence logs (commands, service state, observed results)
+docs/runbooks/          durable runbooks: m4-semantic-stack.md (local semantic stack + dashboards)
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 
@@ -154,6 +155,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0009 Entra ID OIDC fixture) |
 | What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
 | How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, TC rules, fixtures, targeted selection) |
+| How do I run/verify the M4 semantic stack and dashboards? | `docs/runbooks/m4-semantic-stack.md` |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | How do we ship / CI? | `docs/design/standard/cicd.md` |
 | What are the review standards? | `CODING_STANDARDS.md` |
@@ -171,8 +173,8 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make semantic-models` — generate both domains' Cube models from `semantic/<domain>/` Ossie inputs into gitignored `build/cube/model` (build/start artifacts; never committed)
-- `make semantic-up` / `make semantic-down` — generate models then start UC + read-only Trino + shared pinned Cube (`cubejs/cube:v1.7.0`; REST/GraphQL `http://localhost:4000`, SQL Postgres wire `localhost:15432`); stop Cube
-- `make semantic-test` — offline Ossie/Cube generation/runtime config tests; `make semantic-service-test` — Cube service-backed semantic tests (`tests/behavior/service/test_cube_semantic.py` with `-m service`; also included in `make test-service`)
+- `make semantic-up` / `make semantic-down` — generate Cube models + Grafana dashboard JSON then start UC + read-only Trino + shared pinned Cube (`cubejs/cube:v1.7.0`; REST/GraphQL `http://localhost:4000`, SQL Postgres wire `localhost:15432`) + Superset (`http://localhost:18088`) + one-shot governed provisioning + Grafana (`http://localhost:3000`); stop Cube/Superset/Grafana
+- `make semantic-test` — offline Ossie/Cube generation/runtime/dashboard config tests; `make semantic-service-test` — Cube service-backed semantic tests (`tests/behavior/service/test_cube_semantic.py` with `-m service`; also included in `make test-service`). Governed Superset/Grafana/stack checks live alongside in `tests/behavior/service/`; `make bi-governed-provision` re-runs Superset dashboard provisioning; full local flow in `docs/runbooks/m4-semantic-stack.md`
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_late_presentation_ops_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
 - `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming behavior; service-backed Kafka tests live under `tests/behavior/service`)
@@ -204,7 +206,8 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
   Debezium/Apicurio use the native Apicurio API and Apicurio's Confluent-compatible `ccompat/v7` API serves
   schema registration/alignment; checkpoints live under `data/lake/<domain>/_streaming/checkpoints` (or `--checkpoint`).
 - Semantic layer (M4): `make semantic-models` / `make semantic-up` generates and mounts both domains' Cube
-  models; Cube REST/GraphQL at `http://localhost:4000/cubejs-api/...` (local placeholder Bearer JWT signed
+  models and starts Cube + Superset + Grafana (governed KPI and RT operations dashboards); full local flow and
+  M5 limits live in `docs/runbooks/m4-semantic-stack.md`. Cube REST/GraphQL at `http://localhost:4000/cubejs-api/...` (local placeholder Bearer JWT signed
   with `CUBEJS_API_SECRET`, default `local_cube_dev_secret`) and SQL API (Postgres wire) at `localhost:15432`
   (user/password `cube`/`cube`). Queries push down to read-only Trino with `cache=no-cache` (`conf/cube.js`)
   and no pre-aggregations; Cube writes nothing to Trino, UC or the lake.

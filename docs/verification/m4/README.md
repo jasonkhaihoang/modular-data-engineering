@@ -371,3 +371,45 @@ thing being verified:
 - **Cleanup:** standalone verification Grafana container removed; baseline
   Cube/Trino/UC left on default ports; no production `data/lake/` mutation from
   dashboard tests (the service fixture seeds and drops only absent RT tables).
+
+## Ticket #47 — M4 semantic stack runbook + end-to-end verification
+
+- **Status:** implemented on `ticket-47`; merges into `m4-semantic-layer` on completion.
+- **Runbook:** `docs/runbooks/m4-semantic-stack.md` covers prerequisites, local
+  Cube/Grafana generation (`make semantic-models`, `make bi-grafana-dashboards`,
+  `render --kind governed|rt`, `render-grafana`), `make semantic-up` services
+  and ports (UC `8082`, Trino `8081`, Cube REST `4000`/SQL `15432`, Superset
+  `18088`, Grafana `3000`), Superset startup provisioning and Grafana file
+  provisioning, governed/RT dashboard inventory, offline/service/skip
+  verification commands, visual-gate reproduction/cleanup
+  (`bi-prototype-up/provision/status/cleanup`), stop commands, and known M5
+  limits (Entra ID OIDC/token propagation and MinIO credential vending are not
+  faked locally). `docs/REPO_MAP.md` and the architecture link the runbook.
+- **Traceability close-out:** `tests/unit/test_traceability.py` now has empty
+  `_PENDING_AC`, `_PENDING_TC` and `_PARTIAL_PENDING_TC`; AC-27..AC-30 are cited
+  by the design docs and test-covered TC-67..TC-80 carry `@pytest.mark.tc(...)`
+  metadata. Added `tests/unit/test_semantic_stack.py` and
+  `tests/behavior/service/test_semantic_stack.py` (`@pytest.mark.tc("TC-75")`).
+  `docs/functional/platform/semantic-layer.md` TC-75 references the new tests;
+  M4 is marked `done` in `docs/roadmap/roadmap.md` (#37–#47).
+- **Clean local stack run:**
+  - `make semantic-up` regenerated both domains' Cube models and Grafana JSON
+    and started `unitycatalog`, `trino`, `cube`, `superset`,
+    `superset-provision` and `grafana`; Compose reported all long-running
+    services healthy and `superset-provision` exited **0** after provisioning
+    7 governed dashboards / 39 charts. Endpoints observed: Cube `/readyz` →
+    `{"health":"HEALTH"}`, Superset `/health` → `OK`, Grafana `/api/health` →
+    `{"database":"ok","version":"11.6.0"}`, Grafana search listed
+    `shipping-rt-operations` and `finance-rt-operations`.
+- **Offline/contract verification (all 220 passed):**
+  - `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **220 passed** (14.35s), including Ossie validation/generation, BI governed/RT/Grafana payloads and wiring, TC-75 static checks, traceability, docs references and test-map routing.
+  - Focused TC-75/traceability selection (`tests/unit/test_semantic_stack.py`,
+    `tests/unit/test_traceability.py`, `tests/unit/test_docs_references.py`,
+    `tests/unit/test_test_map.py`, `tests/unit/test_bi_grafana.py`,
+    `tests/unit/test_bi_governed.py`) → **38 passed**.
+- **Service-backed semantic verification (13 passed):**
+  - `JAVA_HOME=... PATH=... CUBE_API_URL=http://localhost:4000 TRINO_URL=http://localhost:8081 UNITY_CATALOG_URL=http://localhost:8082 SUPERSET_URL=http://localhost:18088 GRAFANA_URL=http://localhost:3000 PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/behavior/service/test_cube_semantic.py tests/behavior/service/test_superset_governed_dashboards.py tests/behavior/service/test_grafana_rt_dashboards.py tests/behavior/service/test_semantic_stack.py -m service -q -rs` → **13 passed** (148.98s). This covered Cube model load/pushdown/no-cache parity/read-only boundary/finance edge cohorts, governed Superset provisioning + KPI parity, Grafana RT provisioning + Cube/Trino parity + derived flags, and TC-75 health/dashboard checks.
+  - Explicit skip check: same command with all endpoints set to `http://localhost:9` → **13 skipped** in **0.05s** (every test reported the unreachable service).
+  - No batch lake mutation: SHA-256 snapshot over `data/lake/shipping` + `data/lake/finance` files was identical before and after service verification (`b4020f3c402e05cf8fb1a356528e0a6567cc1251`); no `*_rt` directories remained after the transient service fixtures. Production batch tables were read-only.
+- **AC-27..AC-30 / TC-67..TC-80 evidence:** all M4 ACs are mapped in design and covered by tagged TCs; TC-75 and AC-30 evidence is this clean stack run, the offline/runbook checks and the full service-backed semantic suite; M4 roadmap entry is `done`.
+- **M5 boundary:** local auth remains placeholder Cube JWT / Superset/Grafana admin, Entra ID OIDC/token propagation and MinIO credential vending stay env-driven/M5 as documented in the runbook.

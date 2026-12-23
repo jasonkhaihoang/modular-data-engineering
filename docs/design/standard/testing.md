@@ -172,13 +172,12 @@ Rules:
 - `tests/unit/test_docs_references.py` checks test file/function references in
   functional specs, design docs, the explainer and top-level docs resolve to
   real test files and functions.
-- Pending TC IDs are the remaining M4 semantic-layer case TC-75 (final
-  runbook/stack close-out under #47); remove it from `_PENDING_TC` when its
-  final tests gain `@pytest.mark.tc(...)` metadata. TC-67..TC-74 and
-  TC-76..TC-80 are covered (TC-74 is fully covered by #44's visual-gate
-  review/fallback tests and #46's Grafana RT operations tests). Serving-auth
-  TC-65/AC-26 is covered; MinIO credential vending and Entra ID token
-  propagation remain M5/user-tenant items (ADR 0008/0009).
+- No M4 semantic-layer TC IDs remain pending: TC-67..TC-80 are covered with
+  `@pytest.mark.tc(...)` metadata (TC-74 spans #44's visual-gate review/fallback
+  tests and #46's Grafana RT operations tests; TC-75 is covered by #47's
+  stack/runbook tests). Serving-auth TC-65/AC-26 is covered; MinIO credential
+  vending and Entra ID token propagation remain M5/user-tenant items
+  (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures

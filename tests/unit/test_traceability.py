@@ -31,13 +31,12 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 
 # Approved but not yet implemented IDs. M4 semantic-layer & visualization spec
 # draft (docs/functional/platform/semantic-layer.md) is pending design/tests.
-# Serving-auth service-backed tests (TC-65, AC-26) live under
-# tests/behavior/service; MinIO credential vending and Entra OIDC token
-# propagation remain M5/user-tenant items (ADR 0008/0009).
-_PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
-_PENDING_TC: set[str] = {"TC-75"}
-# No partial-pending IDs remain: #44 covers the visual-gate review/fallback
-# decision and #46 covers Grafana RT operations dashboards for TC-74.
+# All M4 semantic-layer AC/TC IDs are implemented and covered. Serving-auth
+# service-backed tests (TC-65, AC-26) live under tests/behavior/service; MinIO
+# credential vending and Entra ID OIDC token propagation remain M5/user-tenant
+# items (ADR 0008/0009).
+_PENDING_AC: set[str] = set()
+_PENDING_TC: set[str] = set()
 _PARTIAL_PENDING_TC: set[str] = set()
 
 DESIGN_DOCS = sorted(
