@@ -102,6 +102,18 @@
   {%- endif -%}
 {%- endmacro -%}
 
+{%- macro describe_columns(relation) -%}
+  {%- set res = run_query("DESCRIBE TABLE " ~ relation) -%}
+  {%- set cols = [] -%}
+  {%- for row in res.rows -%}
+    {%- set col_name = row[0] | string -%}
+    {%- if col_name and not col_name.startswith('#') and row[1] -%}
+      {%- do cols.append(col_name) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ return(cols) }}
+{%- endmacro -%}
+
 {%- macro properties_clause(props) -%}
   {%- if props and (props | length) > 0 -%}
     {%- set pairs = [] -%}

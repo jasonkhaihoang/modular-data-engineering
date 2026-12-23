@@ -1,11 +1,12 @@
 """AC-1, AC-24, TC-54, TC-63: shared dbt CDF-window, rerun, full-refresh and SCD2 materialization."""
 
 from __future__ import annotations
+from datetime import datetime
 import pytest
 
 from data_platform import batch
 from data_platform.io import writers
-from tests.behavior.dbt.helpers import CPPI_COLS, read_table
+from tests.behavior.dbt.helpers import CPPI_COLS, VESSEL_COLS, read_table
 
 
 @pytest.mark.tc("TC-54")
@@ -69,6 +70,39 @@ def test_full_refresh(incremental_state):
         incremental_state["control_after_full_refresh"]
         == incremental_state["control_after_change"]
     )
+
+
+@pytest.mark.tc("TC-54")
+def test_schema_change_rebuilds_destination(spark, tmp_path):
+    """TC-54: additive model-schema changes rebuild from the full upstream snapshot."""
+    lake = tmp_path / "lake"
+    writers.write_delta(
+        spark.createDataFrame([("V1", "9111111", 5000)], VESSEL_COLS),
+        lake / "shipping" / "bronze" / "vessels",
+        mode="overwrite",
+        change_data_feed=True,
+    )
+    writers.write_delta(
+        spark.createDataFrame([("V0", "9000000")], ["vessel_id", "imo"]),
+        lake / "shipping" / "silver" / "vessels",
+        mode="overwrite",
+    )
+    writers.write_delta(
+        spark.createDataFrame(
+            [("silver_vessels", "bronze.vessels", 0, datetime(2024, 1, 1))],
+            ["model", "upstream", "last_version", "updated_at"],
+        ),
+        lake / "shipping" / "control" / "dbt_model_versions",
+        mode="overwrite",
+    )
+
+    batch.run_dbt("run", select="silver_vessels", lake_root=lake)
+
+    df = read_table(spark, lake, "shipping", "silver", "vessels")
+    assert set(VESSEL_COLS) <= set(df.columns)
+    assert sorted((r["vessel_id"], r["capacity_teu"]) for r in df.collect()) == [
+        ("V1", 5000)
+    ]
 
 
 @pytest.mark.tc("TC-63")

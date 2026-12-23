@@ -86,7 +86,9 @@
       {%- set source_sql = "SELECT * FROM table_changes('" ~ upstream ~ "', " ~ (last + 1) ~ ", " ~ latest ~ ")" -%}
       {%- set steps.any_changes = true -%}
     {%- else -%}
-      {%- set source_sql = "SELECT * FROM " ~ upstream ~ " WHERE false" -%}
+      {#- Keep CDF metadata columns available so the model can compile to its
+          schema and schema-change detection can run on a no-change window. -#}
+      {%- set source_sql = "SELECT *, cast(-1 as bigint) AS _commit_version, current_timestamp() AS _commit_timestamp FROM " ~ upstream ~ " WHERE false" -%}
     {%- endif -%}
     {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ view_name ~ " AS " ~ source_sql) -%}
     {%- if latest >= 0 -%}
@@ -94,35 +96,87 @@
     {%- endif -%}
   {%- endfor -%}
 
+  {%- set dest = schema_name ~ "." ~ identifier -%}
+  {%- set result_view = model_name ~ '__result' -%}
+  {%- set schema_flags = namespace(changed=false) -%}
+  {%- if not rebuild -%}
+    {#- Additive model-schema changes require a rebuild from the full upstream;
+        this keeps positional quarantine inserts and MERGE column mapping safe. -#}
+    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- if is_quarantine -%}
+      {%- do run_query(
+          "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+          ~ "SELECT q.*, current_timestamp() AS rejected_at, '" ~ quarantine_source ~ "' AS source_table "
+          ~ "FROM (" ~ compiled_code ~ ") q"
+      ) -%}
+    {%- else -%}
+      {%- do run_query(
+          "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+          ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
+      ) -%}
+    {%- endif -%}
+    {%- set dest_cols = describe_columns(dest) -%}
+    {%- set result_cols = describe_columns(result_view) -%}
+    {%- set missing_cols = [] -%}
+    {%- for col in result_cols -%}
+      {%- if col not in dest_cols -%}
+        {%- do missing_cols.append(col) -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {%- if (missing_cols | length) > 0 -%}
+      {%- set schema_flags.changed = true -%}
+      {%- set rebuild = true -%}
+      {%- set steps.any_changes = true -%}
+      {%- for entry in history -%}
+        {%- set upstream = entry[0] -%}
+        {%- set parts = upstream.split('.') -%}
+        {%- do refresh_external_delta(parts[0], parts[1], lake_path(parts[0], parts[1])) -%}
+        {%- set source_sql = "SELECT *, cast(-1 as bigint) AS _commit_version, current_timestamp() AS _commit_timestamp FROM " ~ upstream -%}
+        {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ cdf_changes(upstream) ~ " AS " ~ source_sql) -%}
+      {%- endfor -%}
+      {%- if is_quarantine -%}
+        {%- do run_query(
+            "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+            ~ "SELECT q.*, current_timestamp() AS rejected_at, '" ~ quarantine_source ~ "' AS source_table "
+            ~ "FROM (" ~ compiled_code ~ ") q"
+        ) -%}
+      {%- else -%}
+        {%- do run_query(
+            "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+            ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
+        ) -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endif -%}
+
   {%- if not steps.any_changes -%}
     {#- The lake catalog is branded per invocation; ensure the destination
         relation still resolves for dbt tests even when there are no changes. -#}
     {%- do run_query(
-        "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
-        ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
+        "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
     ) -%}
     {#- dbt requires the `main` statement to be called even on a no-op run. -#}
     {%- call statement('main') -%}SELECT 1{%- endcall -%}
     {{ return({'relations': [this]}) }}
   {%- endif -%}
 
-  {#- Run the model SQL on the change window into a result temp view. -#}
-  {%- set result_view = model_name ~ '__result' -%}
-  {%- if is_quarantine -%}
-    {%- do run_query(
-        "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
-        ~ "SELECT q.*, current_timestamp() AS rejected_at, '" ~ quarantine_source ~ "' AS source_table "
-        ~ "FROM (" ~ compiled_code ~ ") q"
-    ) -%}
-  {%- else -%}
-    {#- DISTINCT guards natural-key MERGE against duplicate CDF-window rows. -#}
-    {%- do run_query(
-        "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
-        ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
-    ) -%}
+  {%- if rebuild and not schema_flags.changed -%}
+    {#- Full refresh / first load (or a full rebuild after schema change). -#}
+    {%- if is_quarantine -%}
+      {%- do run_query(
+          "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+          ~ "SELECT q.*, current_timestamp() AS rejected_at, '" ~ quarantine_source ~ "' AS source_table "
+          ~ "FROM (" ~ compiled_code ~ ") q"
+      ) -%}
+    {%- else -%}
+      {%- do run_query(
+          "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
+          ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
+      ) -%}
+    {%- endif -%}
   {%- endif -%}
 
-  {%- set dest = schema_name ~ "." ~ identifier -%}
   {%- set main_sql = "" -%}
   {%- set alter_sql = "" -%}
   {%- if rebuild -%}
