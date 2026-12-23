@@ -504,9 +504,11 @@ def test_prototype_provisioning_and_cleanup_are_repeatable():
     assert selected["targets"]["unit-contract"] == [
         "tests/unit/test_bi_prototype.py",
         "tests/unit/test_bi_governed.py",
+        "tests/unit/test_bi_grafana.py",
     ]
     assert selected["targets"]["behavior-service-semantic"] == [
-        "tests/behavior/service/test_superset_governed_dashboards.py"
+        "tests/behavior/service/test_superset_governed_dashboards.py",
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
     ]
 
 

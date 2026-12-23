@@ -35,14 +35,10 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 # tests/behavior/service; MinIO credential vending and Entra OIDC token
 # propagation remain M5/user-tenant items (ADR 0008/0009).
 _PENDING_AC: set[str] = {"AC-27", "AC-28", "AC-29", "AC-30"}
-_PENDING_TC: set[str] = {
-    "TC-74", "TC-75",
-}
-# Pending IDs whose covered portion already has tagged tests while the rest of
-# the test case remains open: TC-74's visual-quality review/Metabase fallback
-# decision is covered by #44, while the Grafana RT operations dashboard stays
-# pending full dashboard ticket #46.
-_PARTIAL_PENDING_TC: set[str] = {"TC-74"}
+_PENDING_TC: set[str] = {"TC-75"}
+# No partial-pending IDs remain: #44 covers the visual-gate review/fallback
+# decision and #46 covers Grafana RT operations dashboards for TC-74.
+_PARTIAL_PENDING_TC: set[str] = set()
 
 DESIGN_DOCS = sorted(
     [

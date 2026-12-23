@@ -77,7 +77,7 @@ datasets:
           the RT queue.
       - name: requires_buyer_waiver
         expression:
-          sql: "true"
+          sql: "1 = 1"
         datatype: Boolean
         dimension:
           is_time: false

@@ -175,6 +175,37 @@ services:
       - ./dashboards:/app/dashboards:ro
       - ./semantic:/app/semantic:ro
 
+  grafana:
+    # RT operations surface (M4 #46): queries Cube's SQL API (Postgres wire)
+    # through a versioned datasource; dashboard JSON is rendered from
+    # dashboards/<domain>/operations_rt.yaml and loaded by file provisioning at
+    # startup.
+    image: grafana/grafana:11.6.0
+    hostname: grafana
+    depends_on:
+      cube:
+        condition: service_healthy
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./conf/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./conf/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./build/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
   spark-thriftserver:
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
     hostname: spark-thriftserver
@@ -402,3 +433,4 @@ volumes:
   oltpshippingdata:
   oltpfinancedata:
   supersethome:
+  grafanadata:

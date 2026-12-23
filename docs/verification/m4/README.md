@@ -312,3 +312,62 @@ thing being verified:
 - **Cleanup:** temporary Superset container/volume and provisioning image were
   used for isolated verification; baseline UC/Trino/Cube left running on their
   default ports; no production `data/lake/` mutation from dashboard tests.
+
+## Ticket #46 — Grafana RT operations dashboards and provisioning
+
+- **Status:** implemented on `ticket-46`; merges into `m4-semantic-layer` on completion.
+- **Deliverables:**
+  - Versioned RT specs `dashboards/shipping/operations_rt.yaml` and
+    `dashboards/finance/operations_rt.yaml` for
+    `shipping_port_performance_rt` and
+    `finance_document_late_presentation_ops_rt` (shipping port operations;
+    finance late-presentation queue with derived `shipping_line_responsible`
+    and `requires_buyer_waiver`). Every chart is semantic `MEASURE(...)` only.
+  - `src/data_platform/bi/grafana.py`: deterministic Grafana dashboard JSON
+    renderer (stat/table/barchart panels, all targets Cube SQL API datasource
+    `cube-sql` type postgres) and `write_grafana_dashboards` atomic writer.
+    CLI `render-grafana` and `render --kind rt`; `spec.py` adds
+    `operations_rt.yaml` loading (`source_kind="rt"`).
+  - Versioned Grafana provisioning files:
+    `conf/grafana/provisioning/datasources/cube.yml` (Postgres-wire
+    `cube:15432`, `uid: cube-sql`, editable false) and
+    `conf/grafana/provisioning/dashboards/dashboards.yml` (file provider over
+    `/var/lib/grafana/dashboards`). Permanent `grafana` service pinned to
+    `grafana/grafana:11.6.0` in `docker-compose.yml`; `make semantic-up` runs
+    `bi-grafana-dashboards` before starting Grafana so dashboard JSON is loaded
+    at startup.
+  - Semantic bug fixed while exercising the live dashboard: the finance RT
+    model's `requires_buyer_waiver` expression `true` compiled to a column
+    reference (`table.true`) in Cube SQL; changed to `1 = 1`, regenerated the
+    Cube model, and verified grouped Cube SQL works and derives true for every
+    row.
+  - Tests: `tests/unit/test_bi_grafana.py` (RT specs, deterministic rendering,
+    semantic-only SQL, negative validation, CLI, Compose/provisioning wiring)
+    and `tests/behavior/service/test_grafana_rt_dashboards.py`
+    (`@pytest.mark.tc("TC-74")`: versioned Grafana provisioning/datasource
+    assertions, RT parity vs Cube/Trino + derived flags, idempotent file
+    re-render; skips cleanly when Grafana is down). TC-74 removed from pending
+    sets; TC-75 remains pending for #47 close-out.
+- **Offline/contract checks:**
+  - `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/unit tests/contract -q` → **217 passed**.
+  - Focused: `tests/unit/test_bi_grafana.py tests/unit/test_bi_governed.py tests/unit/test_bi_prototype.py tests/unit/test_traceability.py tests/unit/test_docs_references.py tests/unit/test_test_map.py -q` → **59 passed**.
+  - `docker compose config -q` → exit 0; `python -m data_platform.bi render --kind rt --json` and `render-grafana` emit both domain dashboards.
+- **Service-backed evidence (TC-74):**
+  - Grafana 11.6.0 with versioned provisioning mounts against the baseline
+    Cube/Trino/UC stack:
+    `JAVA_HOME=... PATH=... GRAFANA_URL=http://localhost:3000 CUBE_API_URL=http://localhost:4000 TRINO_URL=http://localhost:8081 UNITY_CATALOG_URL=http://localhost:8082 PYTHONPATH="$PWD/src" .venv/bin/python -m pytest tests/behavior/service/test_grafana_rt_dashboards.py -m service -q`
+    → **2 passed** (15.65s): both RT dashboards provisioned with one entry each;
+    every panel target uses `cube-sql` Postgres datasource and semantic SQL;
+    Grafana datasource is Cube `cube:15432` (no Trino); shipping RT vessel calls
+    and finance late-presentation counts/amounts + derived responsibility/waiver
+    flags matched Cube/Trino native Iceberg seed tables.
+  - Skip behavior: same command with `GRAFANA_URL=http://localhost:9` →
+    **2 skipped** (`Grafana not reachable at http://localhost:9`) in 0.04s.
+- **AC-29 / TC-74 evidence:** Grafana RT operations dashboards are versioned,
+  provisioned at startup from deterministic rendered JSON, query Cube SQL API
+  only, and match Cube/Trino RT data including semantic-derived flags; visual-
+  gate/fallback decision remains covered by #44. AC-29 stays pending in
+  traceability until #47 closes out M4.
+- **Cleanup:** standalone verification Grafana container removed; baseline
+  Cube/Trino/UC left on default ports; no production `data/lake/` mutation from
+  dashboard tests (the service fixture seeds and drops only absent RT tables).

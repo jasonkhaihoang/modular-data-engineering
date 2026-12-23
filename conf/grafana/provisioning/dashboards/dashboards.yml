@@ -1,0 +1,15 @@
+apiVersion: 1
+# File-based startup provisioning of the versioned RT operation dashboard JSON
+# rendered from dashboards/<domain>/operations_rt.yaml by
+# `python -m data_platform.bi render-grafana`.
+providers:
+  - name: m4-rt-operations
+    orgId: 1
+    folder: M4 RT Operations
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

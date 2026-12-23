@@ -128,7 +128,7 @@ flowchart LR
 | TC-71 | FR-19, AC-28 | pushdown/no-cache freshness: Cube query targets Trino and reflects an updated gold/RT row on the next query | SQL pushdown reaches Trino; no cache or pre-aggregation serves stale results | `tests/behavior/service/test_cube_semantic.py::test_cube_sql_preview_pushes_down_to_both_domain_catalogs`, `tests/behavior/service/test_cube_semantic.py::test_updated_rt_row_is_visible_on_next_cube_query` |
 | TC-72 | FR-19, AC-28 | Cube/Trino read-only boundary: Cube cannot create/update/drop tables or write the lake/catalog | writes are rejected; cube metadata stays read-only | `tests/behavior/service/test_cube_semantic.py::test_cube_read_only_boundary_rejects_writes_and_leaves_state_unchanged` |
 | TC-73 | FR-20, AC-29 | Superset dashboard provisioning and KPI values via Cube SQL API; no duplicated metric formulas | dashboards are provisioned from versioned config; displayed values match semantic KPIs | `tests/behavior/service/test_superset_governed_dashboards.py::test_governed_dashboards_provision_idempotently_from_versioned_specs`, `tests/behavior/service/test_superset_governed_dashboards.py::test_governed_kpi_values_match_cube_and_trino_gold`, `tests/unit/test_bi_governed.py::test_governed_specs_cover_every_domain_semantic_view_and_are_semantic_only` |
-| TC-74 | FR-20, AC-29 | Grafana RT operations dashboard reflects `*_rt` data; visual-quality review and Metabase fallback decision | RT metrics render from Cube/Trino; review/fallback decision recorded | Partial visual-gate portion (#44): `tests/unit/test_bi_prototype.py::test_visual_gate_decision_artifact_records_review_and_fallback`, `tests/unit/test_bi_prototype.py::test_prototype_provisioning_and_cleanup_are_repeatable`; Grafana RT dashboard portion remains TBD (#46) |
+| TC-74 | FR-20, AC-29 | Grafana RT operations dashboard reflects `*_rt` data; visual-quality review and Metabase fallback decision | RT metrics render from Cube/Trino; review/fallback decision recorded | `tests/unit/test_bi_prototype.py::test_visual_gate_decision_artifact_records_review_and_fallback`, `tests/unit/test_bi_prototype.py::test_prototype_provisioning_and_cleanup_are_repeatable`, `tests/behavior/service/test_grafana_rt_dashboards.py::test_grafana_rt_dashboards_provisioned_from_versioned_specs`, `tests/behavior/service/test_grafana_rt_dashboards.py::test_grafana_rt_queries_match_cube_and_trino`, `tests/unit/test_bi_grafana.py::test_rt_dashboard_specs_cover_rt_semantic_views_with_semantic_sql_only` |
 | TC-75 | FR-21, AC-30 | local Compose stack starts Cube/Superset/Grafana; service-backed tests run when up and skip cleanly when down; offline Ossie tests need no services | stack health, model load, dashboard queries pass; skips are explicit; offline tests stay fast | TBD (M4 implementation; Cube backend portion covered by `tests/behavior/service/test_cube_semantic.py`; Superset/Grafana dashboards pending) |
 
 ## 5. Resolved design decisions
@@ -164,7 +164,6 @@ flowchart LR
   approval is claimed. The short runbook note is:
   `make semantic-up && make bi-prototype-up && make bi-prototype-provision`
   (status `make bi-prototype-status`; cleanup `make bi-prototype-cleanup`).
-  Full Superset/Grafana dashboards remain #45/#46.
 - **Governed Superset surface (M4 #45):** each domain has
   `dashboards/<domain>/governed.yaml` declaring full governed KPI dashboards
   over every semantic view in its contract (including the finance
@@ -175,6 +174,16 @@ flowchart LR
   superset`. Charts reference Cube SQL API semantic `MEASURE(...)` queries only;
   the service-backed checks verify provisioning idempotence and KPI parity
   with Cube/Trino gold.
+- **Grafana RT operations surface (M4 #46):** each domain has
+  `dashboards/<domain>/operations_rt.yaml` for its near-real-time semantic view
+  (`shipping_port_performance_rt`, `finance_document_late_presentation_ops_rt`).
+  `python -m data_platform.bi render-grafana` renders deterministic dashboard
+  JSON into build output; Grafana loads it at startup through the versioned
+  file provider in `conf/grafana/provisioning/`, and its only datasource is the
+  Postgres-wire Cube SQL API (`cube:15432`) — never direct Trino. The finance
+  dashboard surfaces the derived `shipping_line_responsible` and
+  `requires_buyer_waiver` flags; `make semantic-up` renders dashboards and
+  starts the pinned Grafana service.
 - **Scope:** both shipping and finance, all gold and RT products. Finance domain
   M4 changes (see finance spec/design and business context) include the
   presentation-grain batch table `gold_document_discrepancies_and_causes`,

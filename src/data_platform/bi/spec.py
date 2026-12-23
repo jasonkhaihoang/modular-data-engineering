@@ -37,10 +37,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DASHBOARDS_ROOT = REPO_ROOT / "dashboards"
 PROTOTYPE_FILENAME = "prototype.yaml"
 GOVERNED_FILENAME = "governed.yaml"
+RT_DASHBOARD_FILENAME = "operations_rt.yaml"
 DOMAINS = ("shipping", "finance")
 CHART_KINDS = frozenset({"kpi", "table", "bar"})
 FILTER_OPERATORS = frozenset({"is_not_null"})
-SOURCE_KINDS = frozenset({"prototype", "governed"})
+SOURCE_KINDS = frozenset({"prototype", "governed", "rt"})
 IDENTIFIER = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 FORBIDDEN_SQL_TOKENS = (
     "SUM(",
@@ -60,6 +61,7 @@ class PrototypeSpecError(ValueError):
 # Governed specs raise the same validation error type; the alias keeps call
 # sites readable without changing prototype error semantics.
 GovernedSpecError = PrototypeSpecError
+DashboardSpecError = PrototypeSpecError
 
 
 @dataclass(frozen=True)
@@ -315,9 +317,17 @@ def _parse_dashboard_block(
 
 
 def parse_dashboard_spec(
-    document: Any, *, source_path: Path, semantic_root: Path | str = SEMANTIC_ROOT
+    document: Any,
+    *,
+    source_path: Path,
+    semantic_root: Path | str = SEMANTIC_ROOT,
+    source_kind: str = "prototype",
 ) -> DashboardSpec:
-    """Validate one prototype screenshot-free dashboard spec and its semantic model."""
+    """Validate one dashboard spec and its semantic model."""
+    if source_kind not in SOURCE_KINDS:
+        raise PrototypeSpecError(
+            f"{source_path}: unsupported source kind {source_kind!r}"
+        )
     root = _require_mapping(document, str(source_path))
     _require_keys(root, {"version", "domain", "dashboard", "labels"}, str(source_path))
     version = root.get("version")
@@ -334,7 +344,7 @@ def parse_dashboard_spec(
         source_path=source_path,
         domain=domain,
         labels=labels,
-        source_kind="prototype",
+        source_kind=source_kind,
         what=f"{source_path}.dashboard",
     )
     validate_against_semantic(spec, semantic_root=semantic_root)
@@ -500,14 +510,54 @@ def validate_against_semantic(
 
 
 def load_dashboard_spec(
-    domain: str, *, root: Path | str = DASHBOARDS_ROOT, semantic_root: Path | str = SEMANTIC_ROOT
+    domain: str,
+    *,
+    root: Path | str = DASHBOARDS_ROOT,
+    semantic_root: Path | str = SEMANTIC_ROOT,
+    filename: str = PROTOTYPE_FILENAME,
+    source_kind: str = "prototype",
 ) -> DashboardSpec:
-    """Read and validate ``dashboards/<domain>/prototype.yaml``."""
-    path = Path(root) / domain / PROTOTYPE_FILENAME
+    """Read and validate one domain dashboard spec (``dashboards/<domain>/<filename>``)."""
+    path = Path(root) / domain / filename
     if not path.is_file():
-        raise PrototypeSpecError(f"prototype dashboard spec missing: {path}")
+        raise PrototypeSpecError(f"dashboard spec missing: {path}")
     document = load_yaml_document(path.read_text(), str(path))
-    return parse_dashboard_spec(document, source_path=path, semantic_root=semantic_root)
+    return parse_dashboard_spec(
+        document,
+        source_path=path,
+        semantic_root=semantic_root,
+        source_kind=source_kind,
+    )
+
+
+def load_rt_dashboard_spec(
+    domain: str,
+    *,
+    root: Path | str = DASHBOARDS_ROOT,
+    semantic_root: Path | str = SEMANTIC_ROOT,
+) -> DashboardSpec:
+    """Read and validate ``dashboards/<domain>/operations_rt.yaml`` (#46)."""
+    if domain not in DOMAINS:
+        raise PrototypeSpecError(
+            f"domain must be one of {list(DOMAINS)}, got {domain!r}"
+        )
+    return load_dashboard_spec(
+        domain,
+        root=root,
+        semantic_root=semantic_root,
+        filename=RT_DASHBOARD_FILENAME,
+        source_kind="rt",
+    )
+
+
+def load_rt_dashboard_specs(
+    *, root: Path | str = DASHBOARDS_ROOT, semantic_root: Path | str = SEMANTIC_ROOT
+) -> tuple[DashboardSpec, ...]:
+    """Load both domain RT operations specs in stable domain order."""
+    return tuple(
+        load_rt_dashboard_spec(domain, root=root, semantic_root=semantic_root)
+        for domain in DOMAINS
+    )
 
 
 def load_prototype_specs(

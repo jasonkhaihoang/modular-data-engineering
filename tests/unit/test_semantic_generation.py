@@ -576,7 +576,7 @@ def test_finance_generated_model_keeps_derived_rt_product_rules():
     assert "discrepancy_reason" in responsible["sql"]
     waiver = dimensions["requires_buyer_waiver"]
     assert waiver["type"] == "boolean"
-    assert waiver["sql"].strip().lower() in {"true", "1"}
+    assert waiver["sql"].strip().lower() in {"true", "1", "1 = 1"}
     for measure in cube["measures"]:
         assert "requires_buyer_waiver" not in measure.get("sql", "")
 
