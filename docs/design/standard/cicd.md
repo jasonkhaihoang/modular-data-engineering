@@ -7,6 +7,11 @@ CI/CD is delivery process, not a functional capability: it has no spec under
 
 - Direct pushes to `main` are blocked (`.git/hooks/pre-push` → `scripts/pre-push.sh`).
   Changes land via branch + PR + merge.
+- Multi-ticket delivery uses an integration branch: each completed slice is
+  pushed and opened as a PR **into the integration branch** so CI runs per slice;
+  the integration branch keeps a draft PR into `main` and is marked ready only
+  after every slice's checks and verification evidence are complete. See
+  `docs/design/standard/plans.md`.
 - Pre-commit hygiene: `scripts/pre-commit.sh` runs `git diff --cached --check`
   (whitespace/conflict markers); install with `make install-hooks`.
 - `pytest tests/` is the pre-merge gate with `service` and `live` markers

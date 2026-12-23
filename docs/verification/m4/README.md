@@ -6,6 +6,27 @@ services, the service platform state, commands, URLs and observable results.
 Service-backed semantic checks must run when the Compose stack is up and skip
 cleanly when it is down.
 
+## Evidence formats
+
+Prefer reproducible, text-first evidence over video unless motion itself is the
+thing being verified:
+
+- **Command + observed output:** exact test/CLI command and pass/fail output,
+  including failing-before/passing-after output for bug fixes.
+- **Data/state snapshots:** table row counts, bound/invariant query results,
+  UC/Trino metadata, control/checkpoint versions, and JSON/CSV outputs from
+  Cube SQL/REST/GraphQL and Trino HTTP queries.
+- **Service endpoints and health:** Compose service list/health, URLs, and
+  response status for the running platform.
+- **Static visual snapshots:** Superset/Grafana dashboard screenshots or PNGs
+  saved under `docs/verification/m4/` (or attached to the PR), with the semantic
+  query values shown in the record so a reviewer can compare what was rendered
+  against the underlying data.
+- **Deterministic rerun / replay:** identical output hashes or row snapshots
+  across reruns, plus checkpoint/replay outcomes.
+- **Artifact links:** PR/issue comments, verification log entries, and any
+  published artifact report; keep each slice's record tied to its ticket ID.
+
 ## Ticket #40 — shipping RT edge-case hardening
 
 - **Status:** merged into `m4-semantic-layer` (ticket branch `ticket-40`).

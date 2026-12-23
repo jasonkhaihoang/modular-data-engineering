@@ -8,9 +8,20 @@ body or design doc, not the plan.
 
 - Keep ephemeral implementation plans in a dedicated plans folder, separate
   from canonical docs under `docs/design`.
-- One branch per fix slice; each slice: `pytest tests/` green + `make run-shipping`
-  smoke before merge.
-- Direct push to `main` is blocked — open a PR and merge it.
+- For multi-ticket work, use one integration branch and one branch per
+  ticket/slice. Each slice branches from the integration branch and merges the
+  current integration tip before reporting done.
+- Push each finished slice branch and open a PR **into the integration branch**
+  so CI validates the slice in isolation; merge only after its checks pass.
+- Keep a draft PR from the integration branch to `main` with closing references
+  for the parent and slice tickets. Mark it ready only when all slices are
+  verified; direct pushes to `main` remain blocked.
+- Record verification evidence per slice in the milestone verification log
+  (`docs/verification/<milestone>/README.md`) and comment the evidence on the
+  ticket issue. For service-backed slices, start the Compose service platform
+  and record commands, URLs, observable counts/responses, and screenshots where
+  useful; service-down checks must skip cleanly. Update the integrated PR
+  Evidence section from these records before marking ready.
 
 ## Tooling
 
