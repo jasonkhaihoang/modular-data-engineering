@@ -57,6 +57,14 @@ architecture, or implementation facts.
 See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
 minimum). One shared shell per layer, never per entity.
 
+## Platform vs domain
+
+Keep platform/infrastructure changes separate from domain business logic.
+Platform owns shared mechanics and wiring (`src/data_platform/`, `dbt/shared/`,
+`docs/functional/platform/`); domains own business rules, products and KPIs
+(`src/<domain>/`, `dbt/<domain>/`, `docs/functional/domains/`). Full boundary:
+`docs/design/master/architecture.md` § Platform vs domain boundary.
+
 ## Mental model: ETL
 
 Functional core + imperative shell, stated as plain ETL:

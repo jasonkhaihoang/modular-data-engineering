@@ -12,13 +12,23 @@ Related: [business context](../../business/vesper-business-context.md) ·
 [serving spec](serving.md) · [shipping design](../../design/domains/shipping.md) ·
 [finance design](../../design/domains/finance.md) · [ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)
 
+## Platform vs domain boundary
+
+This is a **platform** functional spec. The platform owns the shared semantic
+capability and wiring: Ossie validation/transpilation, Cube runtime and
+pushdown to Trino, Superset/Grafana service integration, local stack and test
+harness. Domain specs and designs own the domain inputs and content: shipping
+and finance Ossie model contents, KPI definitions, business rules and dashboard
+content. Business context is upstream in
+[`docs/business/vesper-business-context.md`](../../business/vesper-business-context.md).
+
 ## 1. Scope
 
 **In:**
 
-- Canonical Ossie semantic models for shipping and finance, covering every gold
-  product and gold `*_rt` product, their dimensions, measures, relationships and
-  metric definitions.
+- Platform validation and transpilation of domain-owned Ossie semantic models
+  (first domain inputs: shipping and finance) covering gold and `*_rt` products,
+  dimensions, measures, relationships and metric definitions.
 - Deterministic validation and transpilation of Ossie models into Cube models.
 - Cube execution with pushdown to Trino read-only catalogs, no caching and no
   pre-aggregations.
@@ -49,18 +59,19 @@ flowchart LR
 
 ## 2. Requirements
 
-- **FR-17 Canonical Ossie models:** each domain owns an Apache Ossie semantic
+- **FR-17 Canonical Ossie models:** each domain owns its Apache Ossie semantic
   model covering all of its gold products (`gold_*` and `gold_*_rt`), including
-  datasets, fields, dimensions, relationships, metrics and AI context. Metric
-  names, grains and formulas match the domain designs and gold product
-  contracts. Ossie is the single source of truth; Cube models and dashboard
-  definitions do not hand-author duplicate metric formulas.
-- **FR-18 Ossie validation and Cube generation:** validation rejects malformed
-  Ossie, unknown dataset/field references, missing relationships and missing
-  required domain metrics before generation. A deterministic generator produces
-  Cube model configuration from Ossie for each domain's Trino catalog
-  (`<domain>_<env>`; local `shipping_dev` / `finance_dev`); generated models
-  contain no pre-aggregations or caching.
+  datasets, fields, dimensions, relationships, metrics and AI context; the
+  platform defines and validates that model contract. Metric names, grains and
+  formulas come from the domain designs and gold product contracts. Ossie is
+  the single source of truth; Cube models and dashboard definitions do not
+  hand-author duplicate metric formulas.
+- **FR-18 Ossie validation and Cube generation:** platform validation rejects
+  malformed Ossie, unknown dataset/field references, missing relationships and
+  missing required domain metrics before generation. A deterministic generator
+  produces Cube model configuration from each domain's Ossie input for its Trino
+  catalog (`<domain>_<env>`; local `shipping_dev` / `finance_dev`); generated
+  models contain no pre-aggregations or caching.
 - **FR-19 Cube execution and Trino pushdown:** Cube exposes SQL (Postgres wire),
   REST and GraphQL APIs backed by the generated domain models. Every query
   pushes down SQL to Trino read-only catalogs; Cube keeps no cache and writes

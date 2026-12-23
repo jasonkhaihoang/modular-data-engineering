@@ -4,6 +4,23 @@
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
+## Platform vs domain boundary
+
+The repository separates shared platform/infrastructure functionality from
+domain business logic so a change can be classified before it is made.
+
+| Layer | Owns | Lives in | Must not |
+|---|---|---|---|
+| **Platform / infrastructure** | Lakehouse seams, shared ingestion/transformation/streaming shells, dbt batch engine, orchestration, catalog/serving, semantic-layer runtime (Ossie validation/transpilation, Cube), contract/Avro mechanics, behavior-test harness, CI and local service wiring | `src/data_platform/`, `dbt/shared/`, `scripts/`, `.github/`, Compose and runtime config, `docs/functional/platform/`, `docs/design/master/` | Contain domain business rules or import `shipping` / `finance` |
+| **Domain functionality** | Domain language and business rules, contracts/specs, generators, dbt models, streaming products, domain pipelines/DAG bindings, semantic models, KPIs and dashboard content | `src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/` (M4), `docs/functional/domains/<domain>.md`, `docs/design/domains/<domain>.md` | Import another domain or duplicate platform mechanics |
+
+**Change classification:** if a change alters a shared mechanism every domain
+uses, it is platform/infrastructure; if it changes what one domain means,
+calculates or exposes, it is domain functionality. A change that does both is
+split into a platform change plus domain wiring. `test_domain_isolation.py`
+enforces that platform imports neither domain and domains never import each
+other.
+
 ## 1. Principles
 
 1. Cores are pure; only shells touch storage. Batch silver/gold transformations are **dbt SQL models**; ingestion and streaming shells are pure PySpark micro-batch functions.

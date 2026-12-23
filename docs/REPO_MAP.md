@@ -112,6 +112,19 @@ docs/adr/                architecture decision records (0001 catalog = domain ×
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 
+## Platform vs domain
+
+- **Platform / infrastructure** — shared lakehouse mechanics, service wiring,
+  semantic-layer runtime, contracts/Avro mechanics, test harness, CI and local
+  Compose: `src/data_platform/`, `dbt/shared/`, `scripts/`, `.github/`,
+  `docs/functional/platform/`, `docs/design/master/`.
+- **Domain functionality** — business rules, contracts specs, models, products,
+  KPIs and dashboard content: `src/<domain>/`, `dbt/<domain>/`,
+  `semantic/<domain>/` (M4), `docs/functional/domains/`,
+  `docs/design/domains/`.
+- Business context/strategy (`docs/business/`) is upstream of both. Platform
+  holds no domain logic; domains do not import each other.
+
 ## Which doc first
 
 | Question | Read |

@@ -58,11 +58,11 @@ An opt-in test against real external services we do not control (third-party Saa
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
 
 **Domain**:
-A business mart with its own sources, data products, requirements and acceptance criteria (shipping; trade finance). Domain specs live under `docs/functional/domains/`; domain business vocabulary and semantics live in its design doc under `docs/design/domains/`.
+Domain functionality: a business mart with its own sources, business rules, data products, requirements and acceptance criteria (shipping; trade finance), plus its semantic models, KPIs and dashboard content. Domain code lives under `src/<domain>/` and `dbt/<domain>/`; domain specs live under `docs/functional/domains/`; domain business semantics live under `docs/design/domains/`. Domains do not import or reuse each other's models.
 _Avoid_: vertical, business unit
 
 **Platform**:
-The capabilities shared across domains: ingestion, transformation, orchestration, serving, and the behavior-test harness. Platform specs live under `docs/functional/platform/`.
+Platform/infrastructure functionality: the shared capabilities and wiring across domains — ingestion, transformation, orchestration, serving, semantic-layer runtime, contracts/Avro mechanics, behavior-test harness, CI and local service wiring. Platform code lives under `src/data_platform/`, shared dbt macros under `dbt/shared/`, and specs under `docs/functional/platform/`. Platform holds no domain business logic and must not import domain packages.
 _Avoid_: core, framework
 
 **Test case**:
