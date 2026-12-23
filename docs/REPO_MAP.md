@@ -100,6 +100,8 @@ tests/
   live/                 reserved for future external SaaS/production live tests (marker `live`, excluded by default)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 data/reference/         vendored CPPI csv
+docs/business/
+  vesper-business-context.md  business strategy/context and ontology (upstream input to functional specs)
 docs/functional/
   domains/              shipping.md, finance.md (domain FR/AC/TC)
   platform/             ingestion.md, transformation.md, orchestration.md, serving.md, streaming.md, semantic-layer.md, behavior-harness.md
@@ -115,6 +117,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | Question | Read |
 |---|---|
 | What are the rules? | `AGENTS.md` (pointers, 30 lines) |
+| Why does Vesper exist / what is the business context? | `docs/business/vesper-business-context.md` |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
 | How does the system fit together? | `docs/design/master/architecture.md` (platform practice, living architecture) + `docs/design/domains/` (shipping, finance) |
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |

@@ -7,7 +7,8 @@ surface: each domain authors its semantic model once in Apache Ossie, Cube
 executes it with pushdown to Trino, Superset serves governed KPI dashboards and
 Grafana serves near-real-time operations dashboards.
 
-Related: [master architecture](../../design/master/architecture.md) ·
+Related: [business context](../../business/vesper-business-context.md) ·
+[master architecture](../../design/master/architecture.md) ·
 [serving spec](serving.md) · [shipping design](../../design/domains/shipping.md) ·
 [finance design](../../design/domains/finance.md) · [ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)
 

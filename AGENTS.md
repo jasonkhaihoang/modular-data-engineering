@@ -45,10 +45,12 @@ Functional specs carry normative `TC-N` test cases covering edge cases — see
 
 ## Documentation authority
 
-Canonical sources of truth are `CONTEXT.md`, `docs/functional/`, `docs/design/`,
-and `docs/adr/`. Files under `docs/explainers/` are ephemeral orientation
-material: they may go stale and are not authoritative. Use them for context,
-not for requirements, architecture, or implementation facts.
+Canonical sources of truth are `CONTEXT.md`, `docs/business/` (business
+strategy, context and ontology, upstream of functional specs),
+`docs/functional/`, `docs/design/`, and `docs/adr/`. Files under
+`docs/explainers/` are ephemeral orientation material: they may go stale and
+are not authoritative. Use them for context, not for requirements,
+architecture, or implementation facts.
 
 ## Module vocabulary
 

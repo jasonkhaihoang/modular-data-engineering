@@ -1,13 +1,12 @@
-# Business story — Vesper Maritime & Trade Group
+# Vesper Maritime & Trade Group — business context
 
-> **Ephemeral explainer.** This is orientation material, not a source of truth.
-> It may go stale; use `docs/functional/`, `docs/design/`, and `docs/adr/` for
-> authoritative requirements and decisions.
-
+**Status:** canonical business context · upstream input to functional specs
 **Audience:** builders, reviewers, analysts, and anyone new to the two domains.
-**Purpose:** explain the business picture behind the shipping and trade-finance
-domains: what happens operationally, which events and facts we record, how we
-slice them, and why the metrics matter.
+**Purpose:** explain the company strategy and business picture behind the
+shipping and trade-finance domains: what happens operationally, which events
+and facts we record, how we slice them, and why the metrics matter. Functional
+requirements live in `docs/functional/`; implementation design lives in
+`docs/design/`; decisions live in `docs/adr/`.
 
 Vesper Maritime & Trade Group is a fictional company. The data platform starts
 with two of its domains — **shipping** and **finance** — because they form the

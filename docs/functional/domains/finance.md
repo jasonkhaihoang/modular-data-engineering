@@ -2,6 +2,7 @@
 
 **Status:** draft · **Audience:** builder + reviewer
 
+Business context: [Vesper Maritime & Trade Group](../../business/vesper-business-context.md).
 Domain requirements for the trade-finance mart on the shared data mesh. Shared mechanics (ingestion, transformation, orchestration, serving, testing harness) live under [`../platform/`](../platform/) and are identical in practice to the shipping domain.
 
 ## 1. Goal

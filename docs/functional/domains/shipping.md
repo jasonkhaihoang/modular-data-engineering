@@ -2,6 +2,7 @@
 
 **Status:** draft · **Audience:** builder + reviewer
 
+Business context: [Vesper Maritime & Trade Group](../../business/vesper-business-context.md).
 Domain requirements for the shipping mart. Shared mechanics (ingestion, transformation, orchestration, serving, testing harness) live under [`../platform/`](../platform/).
 
 ## 1. Goal
