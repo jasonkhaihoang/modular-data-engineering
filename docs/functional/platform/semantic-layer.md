@@ -121,9 +121,9 @@ flowchart LR
 
 | ID | Covers | Edge case / scenario | Expected | Test |
 |----|--------|----------------------|----------|------|
-| TC-67 | FR-17, AC-27 | shipping/finance Ossie models cover every gold and RT dataset, required dimensions and KPI metrics; malformed or missing references | valid models pass; missing dataset/field/metric/relationship fails validation | TBD (M4 implementation) |
-| TC-68 | FR-18, AC-27 | deterministic Ossie → Cube generation; single source of metric definitions; no pre-aggregations or caching | regenerated Cube output is byte-stable; every metric maps to its Ossie definition; no pre-aggregation entries | TBD (M4 implementation) |
-| TC-69 | FR-18, AC-27 | malformed or unsupported Ossie input (unknown field, duplicate metric, broken relationship) | generation fails before writing Cube models with a clear error | TBD (M4 implementation) |
+| TC-67 | FR-17, AC-27 | shipping/finance Ossie models cover every gold and RT dataset, required dimensions and KPI metrics; malformed or missing references | valid models pass; missing dataset/field/metric/relationship fails validation | `tests/contract/test_semantic_models.py::test_shipping_models_satisfy_domain_contract` |
+| TC-68 | FR-18, AC-27 | deterministic Ossie → Cube generation; single source of metric definitions; no pre-aggregations or caching | regenerated Cube output is byte-stable; every metric maps to its Ossie definition; no pre-aggregation entries | `tests/unit/test_semantic_generation.py::test_generation_is_byte_stable_across_processes` |
+| TC-69 | FR-18, AC-27 | malformed or unsupported Ossie input (unknown field, duplicate metric, broken relationship) | generation fails before writing Cube models with a clear error | `tests/unit/test_semantic_generation.py::test_invalid_ossie_fails_generation_before_writing_cube_models` |
 | TC-70 | FR-19, AC-28 | Cube SQL/REST/GraphQL KPI queries for shipping and finance gold products and `*_rt` products | values match Trino/gold tables for the declared grain and dimensions | TBD (M4 implementation) |
 | TC-71 | FR-19, AC-28 | pushdown/no-cache freshness: Cube query targets Trino and reflects an updated gold/RT row on the next query | SQL pushdown reaches Trino; no cache or pre-aggregation serves stale results | TBD (M4 implementation) |
 | TC-72 | FR-19, AC-28 | Cube/Trino read-only boundary: Cube cannot create/update/drop tables or write the lake/catalog | writes are rejected; cube metadata stays read-only | TBD (M4 implementation) |

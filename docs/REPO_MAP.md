@@ -26,7 +26,11 @@ src/data_platform/      shared platform
                         iceberg.py (native Iceberg via UC Iceberg REST, no Delta/UniForm),
                         cli.py (bronze / rt jobs with --available-now)
   watermark.py          updated_at watermark ingestion for non-CDC reference sources (bronze append-only)
+  semantic/             platform semantic layer (M4, AC-27): validation.py (pure canonical Ossie contract + domain
+                        coverage validation), inputs.py (strict YAML load of semantic/<domain>/), generation.py
+                        (resolve <domain>_<env> → pinned apache-ossie-cube → verify → atomic Cube build artifact)
 domains:
+  semantic/shipping/    domain-owned Ossie models (<view>.ossie.yaml, env-agnostic) + contract.yaml coverage contract
   src/shipping/         shipping domain
     generate/           synthetic sources + dirty-data injector (seeded); CPPI reference carries updated_at
     bronze/ingest.py    shared shell: read raw → enforce_source → append bronze + quarantine
@@ -75,8 +79,10 @@ tests/
                         UniForm freshness metadata), test_uc.py (naming/ensure idempotency),
                         test_streaming_rt.py (trigger/native Iceberg/single-writer config),
                         test_rt_sql.py (RT product SQL via Spark temp views),
+                        test_semantic_generation.py (Ossie→Cube determinism/env/metric mapping/no preagg),
                         test_traceability.py, test_docs_references.py
   contract/             ODCS YAML validity (shipping + finance) + ODCS↔Avro alignment/evolution (test_avro_contracts.py)
+                        + canonical Ossie models/coverage/converter pin (test_semantic_models.py)
   behavior/
     seam/               test_store.py (TableStore adapters; MemoryStore only here for TC-20/TC-31),
                         test_io.py (Delta roundtrip, parameterized SQL)
@@ -99,6 +105,7 @@ tests/
                         Entra/Docker auth; included in default pytest and skip when services are down
   live/                 reserved for future external SaaS/production live tests (marker `live`, excluded by default)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
+build/cube/             generated Cube model (build/start artifact from semantic/<domain>/; gitignored, never committed)
 data/reference/         vendored CPPI csv
 docs/business/
   vesper-business-context.md  business strategy/context and ontology (upstream input to functional specs)

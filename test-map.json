@@ -854,6 +854,19 @@
       }
     },
     {
+      "id": "platform-semantic",
+      "match": [
+        "src/data_platform/semantic/**",
+        "semantic/**"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_semantic_generation.py",
+          "tests/contract/test_semantic_models.py"
+        ]
+      }
+    },
+    {
       "id": "domain-cdc",
       "match": [
         "src/shipping/cdc.py",

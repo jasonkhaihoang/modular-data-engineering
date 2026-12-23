@@ -1,0 +1,57 @@
+version: 0.3.0.dev0
+name: shipping_voyage_economics
+description: Shipping voyage economics by voyage from gold_voyage_economics.
+ai_context:
+  instructions: >-
+    Use for voyage-level lane, delay and utilization questions. Grain is one row
+    per voyage_id; slice by vessel_id and lane.
+  synonyms:
+    - voyage stats
+    - voyage economics
+datasets:
+  - name: shipping_gold_voyage_economics
+    source: "{catalog}.gold.voyage_economics"
+    primary_key: [voyage_id]
+    description: Gold voyage economics, one row per voyage.
+    fields:
+      - name: voyage_id
+        expression:
+          sql: voyage_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the voyage.
+      - name: vessel_id
+        expression:
+          sql: vessel_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Vessel operating the voyage.
+      - name: lane
+        expression:
+          sql: lane
+        datatype: String
+        dimension:
+          is_time: false
+        description: Origin to destination port pair, written ORIGIN->DEST.
+    metrics:
+      - name: utilization_pct
+        expression:
+          sql: AVG(source.utilization_pct)
+        datatype: Float
+        description: >-
+          Loaded TEU on the voyage as a percentage of vessel TEU capacity,
+          averaged over the selected voyages.
+      - name: delay_hrs
+        expression:
+          sql: AVG(source.delay_hrs)
+        datatype: Float
+        description: >-
+          Hours by which actual arrival exceeds planned arrival, averaged over
+          the selected voyages; negative when early.
+      - name: teu_proxy
+        expression:
+          sql: SUM(source.teu_proxy)
+        datatype: Integer
+        description: TEU on LOAD events for the voyage.

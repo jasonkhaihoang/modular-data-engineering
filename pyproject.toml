@@ -8,6 +8,12 @@ dependencies = [
   "delta-spark==4.4.1",
   "PyYAML==6.0.2",
   "fastavro==1.9.7",
+  "sqlglot==30.41.0",
+  # Pinned Apache Ossie Cube converter (apache/ossie-converters, cube/ subdirectory).
+  # Provenance commit recorded in src/data_platform/semantic/__init__.py and
+  # verified by tests/contract/test_semantic_models.py; generated Cube files are
+  # build artifacts and are never committed.
+  "apache-ossie-cube @ git+https://github.com/apache/ossie-converters.git@fb84844e4a24c2db009b94573c3584e628661fc1#subdirectory=cube",
 ]
 
 [project.optional-dependencies]
