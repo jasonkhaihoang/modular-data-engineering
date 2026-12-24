@@ -140,6 +140,28 @@ def _static_checks() -> list[tuple[str, bool, str]]:
 
     checks.append(("skill file", SKILL_MD.is_file(), str(SKILL_MD.relative_to(REPO_ROOT))))
 
+    skill_text = SKILL_MD.read_text(encoding="utf-8") if SKILL_MD.is_file() else ""
+    frontmatter = (re.match(r"^---\s*(.*?)\s*---", skill_text, re.S) or [None, ""])[1]
+    step_count = len(re.findall(r"^\d+\. \*\*", skill_text, flags=re.M))
+    done_when_count = len(re.findall(r"Done when", skill_text))
+    body_len = len(skill_text.split("---", 2)[-1].strip())
+    structure_ok = (
+        "name: grill-chunks" in frontmatter
+        and "description:" in frontmatter
+        and "## Process" in skill_text
+        and "grill-with-docs" in skill_text
+        and step_count >= 4
+        and done_when_count >= step_count
+        and body_len < 2400
+    )
+    checks.append(
+        (
+            "writing-for-agents structure",
+            structure_ok,
+            f"steps={step_count} done_when={done_when_count} body_chars={body_len}",
+        )
+    )
+
     meta_text = OPENAI_META.read_text(encoding="utf-8") if OPENAI_META.is_file() else ""
     meta_ok = (
         OPENAI_META.is_file()
@@ -196,6 +218,18 @@ def _static_checks() -> list[tuple[str, bool, str]]:
             vars_ok,
             f"tests={test_count} vars_blocks={len(blocks)} bad_keys={bad_keys or 'none'} "
             f"leaked_values={leaked_values or 'none'} missing_mode={missing_mode}",
+        )
+    )
+    suite_counts = {
+        suite: len(re.findall(rf"suite:\s*{suite}\b", live_yaml))
+        for suite in ("routing", "conformance", "turn")
+    }
+    suite_ok = test_count >= 6 and all(count > 0 for count in suite_counts.values())
+    checks.append(
+        (
+            "live eval config covers routing/conformance/turn suites",
+            suite_ok,
+            f"cases={test_count} suites={suite_counts}",
         )
     )
 

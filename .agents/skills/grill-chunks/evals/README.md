@@ -93,3 +93,14 @@ The contract suite and mutation harness were verified with promptfoo 0.121.17
   by their defending contract checks.
 - Live suite: prompt rendering validated for all three modes with no answer-key
   leakage; execution requires `LLM_API_KEY`, `LLM_API_URL`, and `LLM_MODEL`.
+
+## Issue #54 test-case evidence
+
+| Test case | Evidence |
+|---|---|
+| TC-1 delegation | `contract.yaml` C2/C6 pass; `duplicate_grilling` mutant fails C2/C6 |
+| TC-2 bounded chunks, carry-forward, pause | `contract.yaml` C3/C4/C5/C7 pass; `no_pause`, `no_carry_forward`, `no_terms`, `no_chunk_bounds`, `no_final_complete` mutants fail |
+| TC-3 writing-for-agents quality | `verify_harness.py` static writing-for-agents structure check + C1/C6 |
+| TC-4 promptfoo eval coverage | `verify_harness.py` live config suite-coverage and trigger-label checks + `contract.yaml` 7/7 pass |
+| TC-5 blind eval prompts | `verify_harness.py` prompt.txt and vars-block leak checks; `provider.py` sends only `argv[1]` |
+| TC-6 regression sensitivity | `verify_harness.py` catches all 7 regression mutants with their defending contract checks |
