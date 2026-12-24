@@ -287,7 +287,7 @@ semantic/<domain>/*.ossie.yaml (domain-owned, environment-agnostic)
   - **Visual-gate outcome (M4 #44, recorded in [`docs/verification/m4/visual-gate.md`](../../verification/m4/visual-gate.md)):** thin shipping (`shipping_port_performance`) and finance (`finance_document_discrepancies` / `finance_discrepancy_causes`) prototypes ran in both Superset and Metabase over Cube's SQL API with no duplicated metric formulas. After reviewing the captured surfaces for balanced clarity and readability, **Superset remains the governed KPI tool** and **Metabase stays prototype-only as the fallback** (not a permanent stack dependency). The report records the evaluation evidence, KPI parity, runbook and cleanup; this is the implementer decision from the visual review, and no separate user approval is claimed.
   - **Governed Superset implementation (M4 #45):** `dashboards/<domain>/governed.yaml` is the versioned source for full KPI dashboards covering every semantic view in each domain contract; the permanent `superset` service plus one-shot `superset-provision` service (lightweight pinned provisioning image) import them idempotently at startup over Cube's SQL API.
   - **Grafana RT operations implementation (M4 #46):** `dashboards/<domain>/operations_rt.yaml` is the versioned source for the near-real-time operational dashboards; `render-grafana` emits deterministic JSON into `build/grafana/dashboards`, loaded by Grafana file provisioning at startup through the versioned `conf/grafana/provisioning/` datasource (`cube:15432`, Postgres wire) and provider. No Grafana dashboard connects directly to Trino.
-- **Testing/CI strategy:** offline unit/contract tests validate Ossie model contracts, env resolution, domain-prefixed generation, deterministic output, rejection of malformed inputs and absence of pre-aggregations/caching. Service-backed behavior tests (marker `service`, Compose UC/Trino/Cube/Superset/Grafana; new `semantic` service kind in the targeted-test selector, skipping cleanly when services are down) verify model load, Cube SQL/REST/GraphQL queries, pushdown/no-cache freshness, parity with gold/Trino, read-only boundary and provisioned dashboard queries.
+- **Testing/CI strategy:** offline unit/contract tests validate Ossie model contracts, env resolution, domain-prefixed generation, deterministic output, rejection of malformed inputs and absence of pre-aggregations/caching. Service-backed behavior tests (marker `service`, Compose UC/Trino/Cube/Superset/Grafana; new `semantic` service kind in the targeted-test selector, skipping cleanly when services or seeded tables are down) verify model load, Cube SQL/REST/GraphQL queries, pushdown/no-cache freshness, parity with gold/Trino, read-only snapshots and provisioned dashboards; they never create synthetic tables.
 - **AC mapping:** AC-27 → domain Ossie model contract + platform validation/generation with domain-prefixed deterministic output; AC-28 → Cube/Trino pushdown, no cache and KPI parity; AC-29 → Superset/Grafana governed dashboards, versioned provisioning and visual-gate decision; AC-30 → offline + service-backed semantic test harness and [M4 semantic stack runbook](../../runbooks/m4-semantic-stack.md).
 
 ## 9. Testing strategy
@@ -332,23 +332,26 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 - **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
   Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
   DAG runs (`make run-shipping`, `make run-finance`). Defends AC-4, AC-10, AC-11.
-- **Live (opt-in, `live` marker, default excluded):** `tests/behavior/service/test_uc.py`
+- **Service-backed (marker `service`, default-included, skip when services are down):** `tests/behavior/service/test_uc.py`
   covers UC registration + three-part Spark reads; `tests/behavior/service/test_trino.py`
-  covers Trino-via-UC-Iceberg-REST count parity, bounds and freshness;
-  `tests/behavior/service/test_uniform_gate.py` covers the no-HMS catalog-managed UniForm
-  V3 gate (writes under `data/lake/_gate`, drops/recreates its probe);
+  covers Trino-via-UC-Iceberg-REST count parity and bounds;
   `tests/behavior/service/test_kafka_cdc.py` covers topic partitions/Avro roundtrip;
   `tests/behavior/service/test_avro_registry.py` covers registered-schema alignment;
-  `tests/behavior/service/test_serving_auth.py` covers UC token denial and read-only Trino
-  DDL/DML rejection. Pure catalog-config assertions stay in unit/behavior.
-  Defends AC-12, AC-13, AC-21, AC-26.
+  `tests/behavior/service/test_cube_semantic.py`, `test_superset_governed_dashboards.py`,
+  `test_grafana_rt_dashboards.py` and `test_semantic_stack.py` cover the local
+  semantic stack (startup provisioning, KPI parity, pushdown/no-cache, read-only
+  snapshots). Service tests assert only our observable integration contracts and
+  require seeded pipeline/RT tables (never creating synthetic tables); pure
+  catalog/auth config assertions stay in unit tests. Defends AC-12, AC-13, AC-21,
+  AC-26, AC-28, AC-29, AC-30.
 - **Serving governance:** `tests/unit/test_trino.py`,
-  `tests/unit/test_uniform_gate.py` and `tests/unit/test_serving_auth.py`
-  cover UC Iceberg REST metadata/read-only/no static S3 keys and UniForm
-  freshness metadata; live Trino/UC/UniForm-gate tests cover observable
-  outcomes. TC-65/AC-26 are covered; MinIO credential vending and Entra OIDC
-  token propagation remain M5/user-tenant items (ADR 0008/0009). Defends
-  AC-26.
+  `tests/unit/test_uniform_gate.py`, `tests/unit/test_serving_auth.py` and
+  `tests/unit/test_auth.py` cover UC Iceberg REST catalog config/read-only/no
+  static S3 keys, UniForm freshness metadata logic and secret-free auth env
+  config; `tests/behavior/service/test_trino.py` covers the UC Iceberg REST
+  listing and Trino read. TC-64/TC-65/TC-66/AC-26 are covered; MinIO credential
+  vending, UC token denial/token propagation and live Trino conversion freshness
+  remain M5/user-tenant limitations (ADR 0007/0008/0009). Defends AC-26.
 - **Domain isolation:** `tests/unit/test_domain_isolation.py` asserts each
   domain's catalog/path names and that domains do not share or collide
   namespaces. Defends AC-20.
@@ -501,4 +504,4 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 ## 12. Roadmap
 
-See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving-auth service-backed tests cover TC-65/AC-26; MinIO credential vending and Entra OIDC token propagation remain M5/user-tenant items.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving catalog/auth config unit tests and the UC Iceberg REST read cover TC-64/TC-65/TC-66/AC-26; MinIO credential vending, UC token denial and Entra OIDC token propagation remain M5/user-tenant items.

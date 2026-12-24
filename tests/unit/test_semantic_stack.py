@@ -77,6 +77,13 @@ def test_ci_and_makefile_exercise_all_semantic_service_tests():
 
     assert "make semantic-models ENV=dev" in runs
     assert "make bi-grafana-dashboards" in runs
+    assert (
+        "make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt" in runs
+    )
+    assert (
+        "make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt"
+        in runs
+    )
     semantic_starts = [
         str(step.get("run", ""))
         for step in steps

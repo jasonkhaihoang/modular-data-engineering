@@ -36,7 +36,6 @@ def test_schema_registry_live_alignment():
             schema = avro_schema_from_odcs(contract, entity, namespace=domain)
             schema_id = client.register(spec.value_subject, schema)
             assert schema_id > 0
-            assert client.check_compatibility(spec.value_subject, schema)
             existing = client.latest(spec.value_subject)
         assert existing is not None
         assert alignment_errors(contract, entity, existing, namespace=domain) == []

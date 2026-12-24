@@ -139,6 +139,11 @@ jobs:
         run: |
           make run-shipping
           make run-finance
+      - name: Seed near-real-time Iceberg tables
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
+          make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
       - name: Generate Cube models from Ossie inputs
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: make semantic-models ENV=dev

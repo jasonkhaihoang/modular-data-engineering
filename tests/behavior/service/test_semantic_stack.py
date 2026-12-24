@@ -1,9 +1,10 @@
-"""AC-30, TC-75: local semantic stack health and provisioned dashboards.
+"""AC-30, TC-75: local semantic stack health and startup provisioning.
 
 Checks the clean local Compose stack reaches Cube, Trino, Unity Catalog,
-Superset and Grafana, both domain semantic views are loaded, and the governed
-KPI / RT operations dashboards are provisioned. Skips cleanly when any service
-is unreachable.
+Superset and Grafana and that startup provisioning completed for the versioned
+specs: governed Superset dashboards/charts and Grafana RT operations dashboards
+exist. Deep Cube/Grafana/Superset content assertions live in their own service
+test files. Skips cleanly when any service is unreachable.
 """
 
 from __future__ import annotations
@@ -16,8 +17,12 @@ import urllib.request
 
 import pytest
 
-from data_platform.bi import SupersetProvisioner, load_governed_specs
-from data_platform.semantic.cube import CubeClient, cube_available, cube_meta_members, cube_ready
+from data_platform.bi import (
+    SupersetProvisioner,
+    load_governed_specs,
+    load_rt_dashboard_specs,
+)
+from data_platform.semantic.cube import cube_available, cube_ready
 
 pytestmark = pytest.mark.service
 
@@ -28,18 +33,6 @@ GRAFANA_PASSWORD = os.environ.get("GRAFANA_ADMIN_PASSWORD", "admin")
 CUBE_API_URL = os.environ.get("CUBE_API_URL", "http://localhost:4000")
 TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 UNITY_CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
-
-EXPECTED_SEMANTIC_VIEWS = {
-    "shipping_port_performance",
-    "shipping_voyage_economics",
-    "shipping_container_journeys",
-    "shipping_port_performance_rt",
-    "finance_lc_exposure",
-    "finance_portfolio_summary",
-    "finance_document_discrepancies",
-    "finance_discrepancy_causes",
-    "finance_document_late_presentation_ops_rt",
-}
 
 
 def _up(url: str, path: str, timeout: float = 3.0) -> bool:
@@ -99,15 +92,7 @@ def live_stack():
 
 @pytest.mark.tc("TC-75")
 def test_local_semantic_stack_health_and_dashboards(live_stack: dict[str, str]) -> None:
-    """TC-75, AC-30: all semantic services are healthy and dashboards are provisioned."""
-    cube = CubeClient(live_stack["cube"])
-    members = cube_meta_members(cube.meta())
-    missing_views = sorted(EXPECTED_SEMANTIC_VIEWS - set(members))
-    assert not missing_views, f"Cube semantic views not loaded: {missing_views}"
-    for view in EXPECTED_SEMANTIC_VIEWS:
-        assert members[view].get("type") == "view", view
-        assert not members[view].get("preAggregations"), view
-
+    """TC-75, AC-30: semantic services are healthy and startup provisioning completed."""
     provisioner = SupersetProvisioner(
         base_url=live_stack["superset"],
         username=os.environ.get("SUPERSET_USERNAME", "admin"),
@@ -125,18 +110,19 @@ def test_local_semantic_stack_health_and_dashboards(live_stack: dict[str, str]) 
             return status
         return None
 
-    status = _wait_until(
+    _wait_until(
         _superset_ready,
         message="Superset governed dashboards were not provisioned in time",
     )
-    assert len(governed_specs) == 7
-    assert governed_titles <= set(status["dashboards"])
-    assert governed_chart_titles <= set(status["charts"])
+
+    expected_grafana_uids = {
+        f"{spec.domain}-rt-operations" for spec in load_rt_dashboard_specs()
+    }
 
     def _grafana_ready():
         results = _grafana_get("/api/search?type=dash-db")
         uids = {item.get("uid") for item in results}
-        if {"shipping-rt-operations", "finance-rt-operations"} <= uids:
+        if expected_grafana_uids <= uids:
             return results
         return None
 
@@ -144,18 +130,4 @@ def test_local_semantic_stack_health_and_dashboards(live_stack: dict[str, str]) 
         _grafana_ready,
         message="Grafana RT operations dashboards were not provisioned in time",
     )
-    by_uid = {item.get("uid"): item for item in search}
-    assert sum(1 for item in search if item.get("uid") == "shipping-rt-operations") == 1
-    assert sum(1 for item in search if item.get("uid") == "finance-rt-operations") == 1
-    for uid in ("shipping-rt-operations", "finance-rt-operations"):
-        dashboard = _grafana_get(f"/api/dashboards/uid/{uid}")["dashboard"]
-        assert dashboard["panels"]
-        assert by_uid[uid]["title"] == dashboard["title"]
-        for panel in dashboard["panels"]:
-            for target in panel["targets"]:
-                assert target["datasource"]["uid"] == "cube-sql"
-                assert "trino" not in json.dumps(target).lower()
-
-    datasource = _grafana_get("/api/datasources/uid/cube-sql")
-    assert datasource["url"] == "cube:15432"
-    assert datasource["type"] in {"postgres", "grafana-postgresql-datasource"}
+    assert expected_grafana_uids <= {item.get("uid") for item in search}

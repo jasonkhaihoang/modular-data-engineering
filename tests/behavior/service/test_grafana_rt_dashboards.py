@@ -2,10 +2,10 @@
 
 Runs against the local Compose semantic stack (Unity Catalog + read-only Trino +
 Cube + Grafana). Skips cleanly when Grafana, Cube, Trino or Unity Catalog is
-unreachable or when native Iceberg RT tables are absent and cannot be seeded.
-Grafana dashboards are rendered from ``dashboards/<domain>/operations_rt.yaml``
-and query Cube's SQL API (PostgreSQL wire) through the versioned ``cube-sql``
-datasource only.
+unreachable or when seeded native Iceberg RT tables are absent (fixtures never
+create or drop tables). Grafana dashboards are rendered from
+``dashboards/<domain>/operations_rt.yaml`` and query Cube's SQL API (PostgreSQL
+wire) through the versioned ``cube-sql`` datasource only.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import os
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 
@@ -25,7 +24,6 @@ from data_platform.bi import (
     GRAFANA_DATASOURCE_UID,
     build_grafana_dashboard,
     load_rt_dashboard_specs,
-    write_grafana_dashboards,
 )
 from data_platform.bi.spec import FORBIDDEN_SQL_TOKENS
 from data_platform.io import trino
@@ -111,83 +109,26 @@ def live_stack():
 
 @pytest.fixture(scope="module")
 def rt_tables(live_stack):
-    """Ensure native Iceberg RT tables exist with deterministic seed rows."""
-    if "port_performance_rt" in _trino_tables("shipping_dev") and (
-        "document_late_presentation_ops_rt" in _trino_tables("finance_dev")
-    ):
-        yield
-        return
-    from data_platform.io.spark import get_spark
-    from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
-
-    conf: dict[str, str] = {}
-    conf.update(
-        catalog_conf(
-            alias="uc_iceberg_ship",
-            warehouse="shipping_dev",
-            catalog_url=UNITY_CATALOG_URL,
+    """Require seeded native Iceberg RT tables (fixtures never create tables)."""
+    missing = [
+        f"{catalog}.gold.{table}"
+        for catalog, table in (
+            ("shipping_dev", "port_performance_rt"),
+            ("finance_dev", "document_late_presentation_ops_rt"),
         )
-    )
-    conf.update(
-        catalog_conf(
-            alias="uc_iceberg_fin",
-            warehouse="finance_dev",
-            catalog_url=UNITY_CATALOG_URL,
+        if table not in _trino_tables(catalog)
+    ]
+    if missing:
+        pytest.skip(
+            f"missing seeded native Iceberg RT tables {missing}; run the streaming "
+            "RT pipeline and `make run-shipping` / `make run-finance` first"
         )
-    )
-    spark = get_spark(
-        "grafana-rt-operations",
-        extra_packages=[ICEBERG_SPARK_PACKAGE],
-        extra_conf=conf,
-    )
-    created: list[str] = []
-    shipping = "uc_iceberg_ship.gold.port_performance_rt"
-    finance = "uc_iceberg_fin.gold.document_late_presentation_ops_rt"
-    try:
-        spark.sql("CREATE NAMESPACE IF NOT EXISTS uc_iceberg_ship.gold")
-        spark.sql("CREATE NAMESPACE IF NOT EXISTS uc_iceberg_fin.gold")
-        if "port_performance_rt" not in _trino_tables("shipping_dev"):
-            spark.sql(
-                f"CREATE TABLE IF NOT EXISTS {shipping} ("
-                "locode STRING, month TIMESTAMP, vessel_calls BIGINT, total_teu BIGINT, "
-                "avg_dwell_hrs DOUBLE, on_time_pct DOUBLE) USING iceberg"
-            )
-            if spark.table(shipping).count() == 0:
-                spark.sql(
-                    f"INSERT INTO {shipping} VALUES "
-                    "('SGSIN', TIMESTAMP '2024-01-01 00:00:00', 3, 10, 24.0, 100.0), "
-                    "('NLRTM', TIMESTAMP '2024-02-01 00:00:00', 2, 7, 36.5, 50.0)"
-                )
-            created.append(shipping)
-        if "document_late_presentation_ops_rt" not in _trino_tables("finance_dev"):
-            spark.sql(
-                f"CREATE TABLE IF NOT EXISTS {finance} ("
-                "presentation_id STRING, lc_id STRING, doc_type STRING, amount DOUBLE, "
-                "presented_date TIMESTAMP, discrepancy_code STRING, discrepancy_reason STRING) "
-                "USING iceberg"
-            )
-            if spark.table(finance).count() == 0:
-                spark.sql(
-                    f"INSERT INTO {finance} VALUES "
-                    "('P-RT-1', 'L-1', 'BILL_OF_LADING', 1000.0, "
-                    "TIMESTAMP '2024-01-05 00:00:00', 'LATE_PRESENTATION', 'CARRIER_DELAY'), "
-                    "('P-RT-2', 'L-2', 'BILL_OF_LADING', 2500.0, "
-                    "TIMESTAMP '2024-01-06 00:00:00', 'LATE_PRESENTATION', 'SELLER_PROCESS')"
-                )
-            created.append(finance)
-        yield
-    finally:
-        for table in created:
-            try:
-                spark.sql(f"DROP TABLE IF EXISTS {table}")
-            except Exception:
-                pass
-        spark.stop()
+    yield
 
 
 @pytest.mark.tc("TC-74")
 def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
-    live_stack: dict[str, str], tmp_path: Path
+    live_stack: dict[str, str]
 ) -> None:
     """TC-74, AC-29: Grafana provisions RT dashboards over Cube SQL API only."""
     search = _grafana_get("/api/search?type=dash-db")
@@ -237,13 +178,6 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
     assert datasource["type"] in {"postgres", "grafana-postgresql-datasource"}
     assert datasource["url"] == "cube:15432"
     assert "trino" not in json.dumps(datasource).lower()
-
-    # File provisioning is deterministic/idempotent on re-render.
-    first = write_grafana_dashboards(tmp_path)
-    first_bytes = {path.name: path.read_bytes() for path in first}
-    second = write_grafana_dashboards(tmp_path)
-    assert second == first
-    assert {path.name: path.read_bytes() for path in second} == first_bytes
 
 
 @pytest.mark.tc("TC-74")

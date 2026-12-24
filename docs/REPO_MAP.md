@@ -108,11 +108,11 @@ tests/
                         (shipping + finance, zero production data/lake changes) + streaming behavior
                         (Delta CDF fixtures, temp Delta sinks, no Kafka: test_streaming_pipeline.py)
     service/            service-backed behavior tests (marker `service`): UC registration/three-part
-                        read, Trino reads/bounds/freshness/read-only, UniForm V3 gate writing
-                        data/lake/_gate, Kafka/Apicurio roundtrip, Schema Registry alignment,
-                        Entra/Docker auth, Cube semantic-layer model load/SQL-REST-GraphQL KPI
-                        parity/pushdown-no-cache freshness/read-only boundary/finance view edge
-                        queries; included in default pytest and skip when services are down
+                        read, Trino reads/bounds, Kafka/Apicurio roundtrip, Schema Registry
+                        alignment, Cube semantic-layer model load/SQL-REST-GraphQL KPI parity/
+                        pushdown-no-cache freshness/read-only snapshots/finance view edge
+                        queries, Superset/Grafana provisioning and local stack startup; included
+                        in default pytest and skip cleanly when services or seeded tables are down
   live/                 reserved for future external SaaS/production live tests (marker `live`, excluded by default)
 data/lake/              Delta lake (raw/bronze/silver/gold + control) — written by make run-shipping / make run-finance only
 build/cube/             generated Cube model (build/start artifact from semantic/<domain>/; gitignored, never committed)
