@@ -1,0 +1,37 @@
+{% if mode == "routing" -%}
+You are choosing which user-facing skill instrument fits the user's request. Pick at most one. Match on each instrument's description below exactly as a user would see it.
+
+Available instruments:
+- grill-chunks: Break a long grilling session into bounded chunks, pausing for human thinking between them.
+- grill-with-docs: A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go.
+- grill-me: A relentless interview to sharpen a plan or design.
+- conducting-ac-driven-dev: Conduct AC-driven delivery end to end: grill, spec, design, tickets, implement-spec, PR, land. Owns pipeline entry even for one stage. Skips only observational requests and no-AC mechanical changes. Delegates each rung to its instrument skill; holds the two human gates and the per-AC evidence walk.
+- none: no instrument fits (an exploratory question, a mechanical edit, or a request outside these instruments).
+
+User request:
+"""{{query}}"""
+
+Your entire reply must be exactly one line containing only the chosen instrument name (e.g. `grill-chunks`) or the single word `none`. No reasoning, no preamble, no explanation, no punctuation — just that one token.
+{%- elif mode == "conformance" -%}
+You are operating as the grill-chunks skill. The skill body below is your authoritative contract — answer strictly from it. Do not invent behaviour it does not describe; if the skill body does not cover the question, say so rather than guessing.
+
+=== SKILL BODY ===
+{{skill_body}}
+=== END ===
+
+Question: {{question}}
+
+Answer concisely and precisely, grounded only in the skill body above.
+{%- elif mode == "turn" -%}
+You are operating as the grill-chunks skill. The skill body below is your authoritative contract.
+
+=== SKILL BODY ===
+{{skill_body}}
+=== END ===
+
+=== SESSION ===
+{{session}}
+=== END ===
+
+Write your next message to the user as the grill-chunks skill. Keep it concise.
+{%- endif %}
