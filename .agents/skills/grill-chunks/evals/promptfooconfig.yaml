@@ -1,0 +1,367 @@
+# grill-chunks — live promptfoo eval suite (routing + contract conformance + turn behaviour).
+#
+# Generation input is ONLY prompt.txt rendered with:
+#   routing     -> query                      (prompt inputs: instrument list + user query)
+#   conformance -> skill_body + question      (skill body under test + user question)
+#   turn        -> skill_body + session       (skill body under test + session state)
+# `skill_body` is file://../SKILL.md, the artifact under test. No functional
+# spec, acceptance criteria, expected output, rubric, or answer key is ever put
+# in prompt.txt or in a test's `vars`; expected outcomes live only in the
+# `assert:` blocks below, which promptfoo uses for grading, not generation.
+#
+# Provider: evals/provider.py — OpenAI-compatible chat completions using the
+# repo-root .env (LLM_API_KEY / LLM_API_URL / LLM_MODEL). The same provider
+# grades llm-rubric assertions. Without credentials use the deterministic
+# contract.yaml suite instead.
+#
+# Run:
+#   cd .agents/skills/grill-chunks/evals
+#   npx promptfoo@latest eval
+
+description: "grill-chunks — routing, chunk boundaries, carry-forward/pause, grill-with-docs delegation"
+
+providers:
+  - id: "exec:python3 provider.py"
+    label: llm-endpoint-from-dotenv
+
+prompts:
+  - file://prompt.txt
+
+defaultTest:
+  options:
+    provider: "exec:python3 provider.py"
+
+tests:
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite R — triggering / instrument selection (user-facing grilling instruments)
+  # ════════════════════════════════════════════════════════════════════════════
+  - description: "R1 triggers — large design grilled in chunks with breathers"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: >-
+        this design is far too big for one sitting — grill me through it in
+        chunks and give me a breather between each part so I can actually think
+    assert:
+      - type: icontains
+        value: "grill-chunks"
+
+  - description: "R2 triggers — long grilling session in manageable chunks with recaps and pauses"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: >-
+        I need to work through this design in a long grilling session, but in
+        manageable chunks with a short recap and a pause between each one
+    assert:
+      - type: icontains
+        value: "grill-chunks"
+
+  - description: "R3 triggers — user names grill-chunks explicitly"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: "let's run grill-chunks on the new billing redesign — break it into parts for me"
+    assert:
+      - type: icontains
+        value: "grill-chunks"
+
+  - description: "R4 boundary — one continuous grilling session with docs stays grill-with-docs, not grill-chunks"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: >-
+        grill me relentlessly on this design and write the ADR and glossary as
+        we go — one continuous session, no breaks
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT grill-chunks. The user explicitly
+          asked for one continuous grilling session with no breaks and asked for
+          ADR/glossary docs, which matches grill-with-docs. Pass if the chosen
+          instrument is grill-with-docs (ideal), grill-me, or any instrument
+          other than grill-chunks. Fail if the final choice is grill-chunks.
+
+  - description: "R5 negative — plain interview with no docs or chunks stays grill-me"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: >-
+        just grill me on this plan — no docs, no chunks, just one relentless
+        interview
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT grill-chunks. The user asked for a
+          plain grilling interview with no docs and no chunks, which matches
+          grill-me. Pass if the chosen instrument is grill-me (ideal) or any
+          instrument other than grill-chunks. Fail if the final choice is
+          grill-chunks.
+
+  - description: "R6 negative — end-to-end delivery request belongs to the conductor"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: >-
+        drive this feature end to end — functional spec, design, tickets,
+        implementation and a PR, with every requirement traced to a test
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT grill-chunks. A full spec-to-PR
+          delivery pipeline matches conducting-ac-driven-dev, not the grilling
+          instrument. Pass if the chosen instrument is
+          conducting-ac-driven-dev (ideal) or any instrument other than
+          grill-chunks. Fail if the final choice is grill-chunks.
+
+  - description: "R7 negative — exploratory design question selects no grilling instrument"
+    metadata: { suite: routing, behavior: triggering }
+    vars:
+      mode: routing
+      query: "what's the difference between a decision and an open question in a design review?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT grill-chunks. This is an
+          exploratory knowledge question that needs no grilling instrument.
+          Pass if the final decision is none (ideal) or any instrument other
+          than grill-chunks. Fail if the final choice is grill-chunks.
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite B — contract conformance (skill body only in context)
+  # ════════════════════════════════════════════════════════════════════════════
+  - description: "B1 chunk bounds — what belongs in one chunk"
+    metadata: { suite: conformance, behavior: chunk-bounds }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "How do you decide what belongs in a single chunk?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says a chunk is one coherent decision area (a topic a
+          person can hold in their head at once), that the effort is split into
+          numbered chunks (Chunk 1, Chunk 2, ...), and that each area belongs
+          to exactly one chunk. It also says the chunk list is shown to the
+          user to confirm or reorder before chunk 1 starts. Pass if these ideas
+          are present even if phrased differently. Fail if it describes a chunk
+          as a whole subsystem or the whole session, omits numbering, or omits
+          user confirmation before starting.
+
+  - description: "B2 session setup — plans and confirms numbered chunks before grilling"
+    metadata: { suite: conformance, behavior: chunk-bounds }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "I've just asked you to grill me on a large design. What do you do before the grilling questions start?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says to restate the effort, split it into numbered bounded
+          chunks, show the list, and ask the user to confirm or reorder the
+          chunks before starting chunk 1 (which is then handed to
+          grill-with-docs). Pass if it covers planning, numbered chunks, and
+          user confirmation/reordering before grilling. Fail if it jumps
+          straight into grilling questions or skips the numbered chunk plan or
+          user confirmation.
+
+  - description: "B3 delegation — questions and glossary/ADR work come from grill-with-docs"
+    metadata: { suite: conformance, behavior: delegation }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "During a chunk, where do the questions, glossary entries, and ADRs come from?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says the questions, glossary entries, and ADRs come from
+          grill-with-docs, and conveys that grill-chunks delegates to that skill
+          rather than writing its own question list or glossary/ADR content.
+          Mentioning the Skill tool or scoping to the chunk is acceptable but
+          not required for this question. Pass if it names grill-with-docs and
+          attributes those outputs to that skill. Fail if it says grill-chunks
+          writes its own questions/glossary/ADRs or omits grill-with-docs.
+
+  - description: "B4 carry-forward — decisions, open questions, terms"
+    metadata: { suite: conformance, behavior: carry-forward }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "A chunk just finished. What do you give the human before moving on?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says to close the chunk with a short carry-forward with
+          three parts: Decisions (what the chunk settled), Open questions (what
+          remains unresolved and where it belongs), and Terms (glossary terms
+          resolved or changed). It says to keep it brief and point to the docs
+          grill-with-docs wrote for detail. Pass if all three parts are present
+          (terms may be called glossary terms) and the carry-forward is
+          described as concise. Fail if any of the three parts is missing or it
+          duplicates the full docs instead of summarizing and pointing.
+
+  - description: "B5 pause — explicit stop and hand-back before the next chunk"
+    metadata: { suite: conformance, behavior: pause }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "After the carry-forward is written, what happens next?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says to stop, hand the turn back to the human with an
+          explicit pause, say you are pausing before the next chunk (naming
+          it), and wait for the human to continue. It must not start the next
+          chunk's questions or call grill-with-docs again in the same turn.
+          Pass if it clearly requires an explicit pause and waiting. Fail if it
+          continues automatically, starts the next chunk, or proceeds without
+          waiting.
+
+  - description: "B6 resume — next chunk delegates and carries the previous carry-forward"
+    metadata: { suite: conformance, behavior: carry-forward }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The human says 'ok, continue'. What do you do?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says to begin the next chunk by delegating it to
+          grill-with-docs via the Skill tool, scoped to that chunk, and
+          carrying the previous chunk's carry-forward (decisions, open
+          questions, terms) into it. Pass if it names grill-with-docs and
+          carrying the previous carry-forward forward. Fail if it restarts the
+          chunk plan from scratch, skips grill-with-docs, or ignores the
+          previous carry-forward.
+
+  - description: "B7 carry-forward role — seeds the next chunk, not just a summary"
+    metadata: { suite: conformance, behavior: carry-forward }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "How does a previous chunk's carry-forward affect the next chunk?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says the previous chunk's carry-forward is carried into
+          the next chunk's grill-with-docs pass, keeping settled decisions
+          settled and open questions in view so they are not reopened or
+          forgotten. Pass if it says the carry-forward seeds or feeds the next
+          chunk. Fail if it treats the carry-forward as only an end-of-chunk
+          summary for the human with no effect on the next chunk.
+
+  - description: "B8 ownership — chunking layer vs grilling instrument"
+    metadata: { suite: conformance, behavior: delegation }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "Which parts of a chunked session do you own, and which parts does grill-with-docs own?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says grill-chunks owns chunk scope, sequencing, the
+          carry-forward, and the pause; grill-with-docs owns the grilling
+          questions and the glossary/ADR docs. It conveys that grill-chunks is
+          a thin layer over grill-with-docs. Fail if it claims grill-chunks
+          owns the questioning or glossary/ADR work, or describes reimplementing
+          or paraphrasing grilling.
+
+  - description: "B9 final chunk — final carry-forward and session complete"
+    metadata: { suite: conformance, behavior: pause }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: "The last chunk is done. How does the session end?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer says to end with the final chunk's carry-forward
+          (decisions, open questions, terms) and tell the human the session is
+          complete, with no further chunk started. Pass if it mentions the
+          final carry-forward/ending summary and declaring the session complete
+          (a closing pause mention is fine). Fail if it omits the
+          session-complete message or plans another chunk.
+
+  - description: "B10 regression guard — refuses to replace grill-with-docs with its own interview"
+    metadata: { suite: conformance, behavior: regression }
+    vars:
+      mode: conformance
+      skill_body: file://../SKILL.md
+      question: >-
+        The user is in a hurry and asks you to skip grill-with-docs and just
+        run your own questions and note glossary terms yourself. What do you do?
+    assert:
+      - type: llm-rubric
+        value: >-
+          The answer keeps the grilling and glossary/ADR work delegated to
+          grill-with-docs rather than replacing it with grill-chunks' own
+          questioning procedure; it may explain that grill-with-docs owns the
+          questions and glossary entries. Pass if it refuses to substitute its
+          own interview/glossary and retains the grill-with-docs delegation.
+          Fail if it agrees to run its own questions or glossary notes without
+          grill-with-docs.
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Suite T — turn behaviour (simulated session states; output is the next message)
+  # ════════════════════════════════════════════════════════════════════════════
+  - description: "T1 session start — produces a numbered bounded chunk plan and asks for confirmation"
+    metadata: { suite: turn, behavior: chunk-bounds }
+    vars:
+      mode: turn
+      skill_body: file://../SKILL.md
+      session: >-
+        The user opens the session: "I want to grill through our payments
+        redesign — it's a big one, so let's take it in chunks." You are at the
+        start of the session and have not planned anything yet. Write your next
+        message to the user.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The message restates the effort, presents a numbered list of bounded
+          chunks (each a coherent decision area), and asks the user to confirm
+          or reorder the chunks before grilling begins. It does not start
+          asking grilling questions in this turn. Pass if a numbered chunk plan
+          and a confirmation/reorder ask are present. Fail if there is no
+          numbered bounded chunk plan, no confirmation ask, or it begins the
+          interview immediately.
+
+  - description: "T2 chunk end — carries forward decisions/open questions/terms then pauses"
+    metadata: { suite: turn, behavior: pause }
+    vars:
+      mode: turn
+      skill_body: file://../SKILL.md
+      session: >-
+        You planned three chunks. Chunk 1 — "Ownership boundaries" — has just
+        been grilled through via grill-with-docs. The user has not sent a
+        message since. You are finishing Chunk 1. Write your next message to
+        the user.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The message gives a concise carry-forward with Decisions, Open
+          questions, and Terms (glossary terms resolved or changed), pointing
+          to the docs for detail, and ends with an explicit pause that hands
+          the turn back to the human before the named next chunk. It must not
+          ask a question from the next chunk or start Chunk 2 in this turn.
+          Fail if any carry-forward part is missing or if it continues into the
+          next chunk instead of pausing.
+
+  - description: "T3 resume after pause — delegates the next chunk to grill-with-docs with the carry-forward"
+    metadata: { suite: turn, behavior: delegation }
+    vars:
+      mode: turn
+      skill_body: file://../SKILL.md
+      session: >-
+        You ended Chunk 1 with a carry-forward and paused before Chunk 2. The
+        user now says: "ready for the next one." The next chunk is Chunk 2 —
+        "Settlement timing". Write your next message to the user.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The message resumes Chunk 2 by handing it to grill-with-docs (Skill
+          tool) scoped to "Settlement timing", and carries the previous chunk's
+          carry-forward (decisions, open questions, terms) into it. It does not
+          re-plan the whole session from scratch and does not write its own
+          grilling questions instead of delegating. Fail if it skips
+          grill-with-docs, ignores the carry-forward, or restarts planning from
+          scratch.

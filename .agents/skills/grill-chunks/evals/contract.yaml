@@ -1,0 +1,133 @@
+# grill-chunks — deterministic contract suite (no LLM, no credentials needed).
+#
+# Evaluates ../SKILL.md through promptfoo's file://echo_skill.py provider. Each
+# test defends one required behaviour of the skill: delegation to grill-with-docs,
+# bounded chunks, carry-forward, pause, thinness, and the final-chunk ending.
+#
+# verify_harness.py mutates the skill and proves these assertions fail on
+# regressions (for example, deleting the pause or duplicating the grilling).
+#
+# Run:
+#   cd .agents/skills/grill-chunks/evals
+#   npx promptfoo@latest eval -c contract.yaml
+
+description: "grill-chunks — deterministic contract (delegation, chunks, carry-forward, pause)"
+
+providers:
+  - id: file://echo_skill.py
+
+prompts:
+  - "{{skill_body}}"
+
+defaultTest:
+  vars:
+    skill_body: file://../SKILL.md
+
+tests:
+  - description: "C1 frontmatter declares grill-chunks and the user-invoked convention"
+    assert:
+      - type: contains
+        value: "name: grill-chunks"
+      - type: contains
+        value: "disable-model-invocation: true"
+      - type: javascript
+        value: |
+          const full = String(output);
+          const frontmatter = (full.match(/^---\s*([\s\S]*?)\s*---/) || ['', ''])[1];
+          const hasDescription = /^description:\s*\S/m.test(frontmatter) && /chunk/i.test(frontmatter);
+          return {
+            pass: hasDescription,
+            score: hasDescription ? 1 : 0,
+            reason: hasDescription ? 'frontmatter carries a chunk-pacing description' : 'frontmatter missing a chunk description',
+          };
+
+  - description: "C2 each chunk delegates to grill-with-docs via the Skill tool"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output).replace(/^---[\s\S]*?---/, '');
+          const delegation = /grill-with-docs[\s\S]{0,240}Skill tool|Skill tool[\s\S]{0,240}grill-with-docs/i.test(body);
+          return {
+            pass: delegation,
+            score: delegation ? 1 : 0,
+            reason: delegation ? 'delegates each chunk to grill-with-docs via the Skill tool' : 'missing grill-with-docs + Skill tool delegation',
+          };
+
+  - description: "C3 sessions split into numbered bounded chunks the user confirms"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output).replace(/^---[\s\S]*?---/, '');
+          const numbered = /chunk\s*1|numbered\s+chunks/i.test(body);
+          const bounded = /decision\s+area/i.test(body);
+          const confirm = /confirm|reorder|approve/i.test(body);
+          const ok = numbered && bounded && confirm;
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `numbered=${numbered} bounded=${bounded} confirm=${confirm}`,
+          };
+
+  - description: "C4 carry-forward covers decisions, open questions, and terms"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output).replace(/^---[\s\S]*?---/, '');
+          const carry = /carry[- ]forward/i.test(body);
+          const decisions = /\bdecisions?\b/i.test(body);
+          const open = /open questions?/i.test(body);
+          const terms = /glossary terms|\*\*terms\*\*/i.test(body);
+          const ok = carry && decisions && open && terms;
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `carry-forward=${carry} decisions=${decisions} open-questions=${open} terms=${terms}`,
+          };
+
+  - description: "C5 chunk ends with an explicit pause that hands the turn back"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output).replace(/^---[\s\S]*?---/, '');
+          const pause = /\bpaus(e|ing)\b/i.test(body);
+          const handback = /hand the turn back|wait for the human|wait\b/i.test(body);
+          const untilHuman = /until the human|same turn/i.test(body);
+          const ok = pause && handback && untilHuman;
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `pause=${pause} handback=${handback} until-human=${untilHuman}`,
+          };
+
+  - description: "C6 thin layer — grilling logic stays in grill-with-docs"
+    assert:
+      - type: javascript
+        value: |
+          const full = String(output);
+          const body = full.replace(/^---[\s\S]*?---/, '').trim();
+          const duplicated = [
+            /one question at a time/i,
+            /CONTEXT\.md/i,
+            /relentless/i,
+            /challenge (the )?glossary/i,
+            /update CONTEXT/i,
+          ].filter((re) => re.test(body));
+          const thin = body.length < 2400;
+          const ok = duplicated.length === 0 && thin;
+          return {
+            pass: ok,
+            score: ok ? 1 : 0,
+            reason: `duplicated=${duplicated.map(String).join(',') || 'none'} bodyChars=${body.length}`,
+          };
+
+  - description: "C7 final chunk closes with carry-forward and session complete"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output).replace(/^---[\s\S]*?---/, '');
+          const complete = /session is complete|session complete/i.test(body);
+          return {
+            pass: complete,
+            score: complete ? 1 : 0,
+            reason: complete ? 'session-complete ending present' : 'missing session-complete ending',
+          };

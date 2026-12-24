@@ -1,0 +1,14 @@
+[
+  {"query": "this design is far too big for one sitting — grill me through it in chunks and give me a breather between each part so I can actually think", "should_trigger": true},
+  {"query": "I need to work through this design in a long grilling session, but in manageable chunks with a short recap and a pause between each one", "should_trigger": true},
+  {"query": "let's run grill-chunks on the new billing redesign — break it into parts for me", "should_trigger": true},
+  {"query": "grill me on this platform architecture in three sittings, with a quick summary of what we settled and what's still open before each break", "should_trigger": true},
+  {"query": "this spec is huge — interview me section by section and stop for a pause after each section so I can digest it", "should_trigger": true},
+  {"query": "break up the grilling for the new ingestion design into manageable chunks; I want time to think between them", "should_trigger": true},
+  {"query": "grill me relentlessly on this design and write the ADR and glossary as we go — one continuous session, no breaks", "should_trigger": false},
+  {"query": "just grill me on this plan — no docs, no chunks, just one relentless interview", "should_trigger": false},
+  {"query": "drive this feature end to end — functional spec, design, tickets, implementation and a PR, with every requirement traced to a test", "should_trigger": false},
+  {"query": "what's the difference between a decision and an open question in a design review?", "should_trigger": false},
+  {"query": "fix the typo in the README heading", "should_trigger": false},
+  {"query": "write the glossary entry for 'settlement window' in CONTEXT.md", "should_trigger": false}
+]

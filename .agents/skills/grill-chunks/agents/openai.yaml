@@ -1,0 +1,5 @@
+interface:
+  display_name: "Grill in Chunks"
+  short_description: "Grill a design in bounded chunks with pauses"
+policy:
+  allow_implicit_invocation: false
