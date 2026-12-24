@@ -2,6 +2,13 @@ services:
   unitycatalog:
     image: unitycatalog/unitycatalog:v0.8.0
     hostname: unitycatalog
+    # The server creates managed-table dirs under the shared host lake path, so
+    # it must share write access with host Spark on Linux bind mounts (the image's
+    # default uid cannot write a runner-owned data/lake). umask 000 keeps the
+    # dirs/files it creates writable by both sides.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["umask 000 && exec ./bin/start-uc-server"]
     ports:
       - "8082:8080"
     volumes:
