@@ -158,6 +158,19 @@ gate. Design and implementation consume `TC-N` and the verification items; they
 write/run tests and evidence against them rather than inventing expectations
 later. If a gap is found, return to the functional spec/coverage first.
 
+**Verification timing and PRs:** every `AC-N` must have its explicit test case
+and verification items before implementation. Run the cheapest checks locally
+before raising a PR. Behavior, service-backed, or other resource-heavy checks
+may run in PR CI (or the required service environment) when those resources are
+unavailable locally; the PR must list each `AC-N` item as locally verified or
+pending CI, and must not merge until every required item has an observed passing
+result. A skipped or unrun check is never evidence.
+
+**Blind skill/prompt evals:** generation inputs carry only the skill
+body/inputs and user query. Functional specs, `AC-N` text, expected outputs,
+rubrics, and answer keys live only in eval assertions/grading so a passing run
+proves the skill delivers.
+
 Edge-case checklist — each spec's test cases cover the applicable classes:
 empty input, null/missing keys, duplicate keys, out-of-order/late data, boundary
 values, schema drift (missing/extra columns), contract breach/quarantine reason
