@@ -76,6 +76,7 @@ def test_ci_and_makefile_exercise_all_semantic_service_tests():
     runs = "\n".join(str(step.get("run", "")) for step in steps)
 
     assert "make semantic-models ENV=dev" in runs
+    assert "make run-finance SCALE=small" in runs
     assert "make bi-grafana-dashboards" in runs
     assert (
         "make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt" in runs
