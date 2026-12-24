@@ -28,6 +28,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
+   - runs `scripts/worktree-setup.sh` in the worktree before executing commands, uses `make` or `scripts/worktree-compose.sh` for any Compose/service work (never the base Compose project), and respects the single-shared-stack resource limit in `docs/design/standard/plans.md` (serialize service/Spark-heavy implementers);
    - reads the spec `README.md` and sibling `coverage/README.md` for the ticket's AC-N;
    - calls the Skill tool with `tdd` to write tests from the agreed `TC-N` and runs any non-test verification items in coverage;
    - reports the command + observation + verdict for each AC-N; if it finds a coverage gap, it stops and escalates back to the spec/coverage gate instead of inventing a test;

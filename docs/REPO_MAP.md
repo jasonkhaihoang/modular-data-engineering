@@ -68,6 +68,9 @@ conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, loc
 conf/cube.js                   Cube serving config: forces cache=no-cache query rewrite (no caching/pre-aggregations)
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
 scripts/start_cube.sh          generates both domains' Cube models and starts UC + read-only Trino + shared Cube
+scripts/worktree-setup.sh      links a linked worktree to the main .venv and documents PYTHONPATH
+scripts/worktree-compose.sh    canonical Compose wrapper: isolated project/ports in worktrees + single-stack guard
+docker-compose.worktree.yml    isolated host-port override for ticket worktrees
 scripts/static_check.py        mechanical CODING_STANDARDS checks (import boundaries, AGENTS pointer, secret hygiene)
 scripts/select_tests.py        resolves changed paths via test-map.json to targeted CI jobs/pytest targets
 scripts/run_selected_tests.py  runs one CI job's selected test targets from TEST_TARGETS JSON
@@ -185,6 +188,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make test` / `make test-service` / `make test-live` / `make clean` — default suite / service-backed suite / reserved external live suite / cleanup
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
+- `make worktree-setup` / `scripts/worktree-setup.sh` — link a fresh ticket worktree to the main checkout's `.venv` (see `docs/design/standard/plans.md` for `PYTHONPATH` and the single-stack resource policy); `scripts/worktree-compose.sh` is the canonical Compose entrypoint in worktrees (unique project + `docker-compose.worktree.yml` alternate ports)
 - `.venv/bin/python scripts/select_tests.py --files <path>...` — inspect which jobs/tests a change selects (use `--all` for everything, `--base/--head` for a git diff)
 - `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs; `test-behavior` and `test-pipeline` are dynamic matrices (one runner per selected test file; new test files auto-added; service-backed behavior entries start UC/Trino or Kafka/Apicurio as needed); `unit-contract` is explicit; `static-check` always runs `scripts/static_check.py` + `ruff`; `cancel-in-progress` cancels superseded PR runs
 

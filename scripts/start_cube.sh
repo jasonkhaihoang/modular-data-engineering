@@ -16,4 +16,4 @@ for domain in $DOMAINS; do
   "$PYTHON_BIN" -m data_platform.semantic generate --domain "$domain" --env "$ENV"
 done
 
-docker compose up -d unitycatalog trino cube
+"$REPO_ROOT/scripts/worktree-compose.sh" up -d unitycatalog trino cube
