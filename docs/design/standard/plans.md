@@ -13,6 +13,9 @@ body or design doc, not the plan.
   current integration tip before reporting done.
 - Push each finished slice branch and open a PR **into the integration branch**
   so CI validates the slice in isolation; merge only after its checks pass.
+  Cheap/local checks run before opening the PR; heavier behavior/service checks
+  that need CI resources may be verified by PR CI and must be green before
+  merge.
 - Keep a draft PR from the integration branch to `main` with closing references
   for the parent and slice tickets. Mark it ready only when all slices are
   verified; direct pushes to `main` remain blocked.

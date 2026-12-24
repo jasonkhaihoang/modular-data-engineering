@@ -4,55 +4,42 @@ Start here: `docs/REPO_MAP.md` (layout, which doc first, commands).
 
 ## Testing doctrine
 
-Test our Python logic, shells, dbt SQL/macros/materializations, contracts,
-configuration, and table/control/checkpoint semantics. Do not test dbt Core CLI
-stdout/log formatting, dbt-spark adapter internals, or Spark/Delta/UC/Trino/Kafka
-internals beyond what an ADR or `TC-N` requires. Full rules:
-`docs/design/standard/testing.md`.
+Full rules: `docs/design/standard/testing.md`. Test our Python logic, shells,
+dbt SQL/macros/materializations, contracts, configuration, and table/control/
+checkpoint semantics. Stop at our integration boundary: do not test dbt Core
+CLI output, dbt-spark adapter internals, or Spark/Delta/UC/Trino/Kafka internals
+beyond an ADR or `TC-N`.
 
-- **Unit + contract (`tests/unit`, `tests/contract`):** pure Python logic,
-  static config/path/traceability/docs-reference checks, SQL/model logic via
-  Spark temp views, ODCS/Avro contracts and YAML-driven gate mutation proofs.
-  Fast, no Delta I/O, no services.
-- **Behavior (`tests/behavior/{seam,shell,streaming,dbt}`):** one job at a time
-  against real temporary Delta tables (`tmp_path`/`tmp_path_factory`, Parquet +
-  `_delta_log`) through `DeltaStore`/Spark. Seam = `TableStore` adapters
-  (`MemoryStore` only as the explicit seam adapter for TC-20/TC-31); shell =
-  bronze/watermark/verify/streaming ingest/generator CLI; streaming = RT SQL
-  and the real `stream_rt` job on temp Delta CDF fixtures with checkpoint
-  restart/replay; dbt = shipping/finance silver/gold on temp Delta through the
-  Thrift Server with shared session fixtures. No `MemoryStore` in behavior paths; `data/lake/` untouched.
-- **Pipeline (`tests/pipeline`):** composed pipeline behavior e2e per domain on an
-  explicit temp `lake_root` (`run_synthetic`), stage wiring/schema alignment, gold
-  invariants, determinism with zero production `data/lake/` changes, `run_verify`
-  over the temp lake via `DeltaStore`, and streaming CDF fixtures/temp sinks.
-- **Service-backed behavior (`tests/behavior/service`, marker `service`):**
-  real pinned internal service containers (UC registration/three-part read,
-  Trino reads/bounds/freshness/read-only/no static keys, UniForm V3 gate,
-  Kafka/Apicurio roundtrip, Schema Registry alignment, Entra/Docker auth
-  denial). Default `pytest` excludes only `live` (`-m "not live"`), so
-  service-backed tests are included by default and skip when services are down;
-  run them explicitly with `pytest tests/behavior/service -m service` when
-  services are up. Pure config halves stay in unit/behavior.
-- **Live external (reserved marker `live`):** opt-in checks against real
-  third-party/production services we do not control; run with `pytest -m live`.
-- **Invariants:** gold sanity bounds (dwell ≥ 0, on-time % ∈ [0,100], TEU > 0),
-  determinism under fixed seed, AC/TC traceability, and docs test-reference
-  checks.
-
-Functional specs live at `docs/functional/<area>/<spec>/README.md` with
-normative verification coverage (test cases `TC-N` + other verification
-mechanisms) in the sibling `coverage/` folder — see
-`docs/design/standard/testing.md`.
+- **Cheapest altitude first:** unit + contract (`tests/unit`, `tests/contract`) →
+  behavior (`tests/behavior`) → composed pipeline (`tests/pipeline`) →
+  service-backed (`tests/behavior/service`, marker `service`) → reserved
+  external (`live`). If unit/contract proves it, do not add a shell/behavior test.
+- **Real temporary Delta:** behavior and pipeline tests use temp Delta lakes;
+  `MemoryStore` only as the explicit `TableStore` seam adapter (TC-20/TC-31),
+  never in behavior/pipeline paths; never modify `data/lake/`.
+- **Service-backed vs live:** `service` tests run our code against real pinned
+  internal services (UC, Trino, UniForm gate, Kafka/Apicurio, Schema Registry,
+  Entra/Docker auth) and skip cleanly when services are down; `live` is reserved
+  for external third-party/production services.
+- **Verification coverage:** functional specs live at
+  `docs/functional/<area>/<spec>/README.md` (`<area>` = `domains`, `platform`,
+  or `skill`) with `AC-N` and sibling `coverage/` (`TC-N` + non-test checks).
+  Every `AC-N` has explicit coverage; cheap/local checks run before a PR,
+  heavier behavior/service checks may run in PR CI, and merge waits for every
+  required item to pass. Skipped or unrun checks do not count.
+- **Blind skill/prompt evals:** generation inputs contain only the skill
+  body/inputs and user query; specs, ACs, expected outputs, rubrics, and answer
+  keys live only in assertions/grading.
+- **Invariants:** gold sanity bounds, deterministic seeds, AC/TC traceability,
+  and docs test-reference checks.
 
 ## Documentation authority
 
-Canonical sources of truth are `CONTEXT.md`, `docs/business/` (business
-strategy, context and ontology, upstream of functional specs),
-`docs/functional/`, `docs/design/`, and `docs/adr/`. Files under
-`docs/explainers/` are ephemeral orientation material: they may go stale and
-are not authoritative. Use them for context, not for requirements,
-architecture, or implementation facts.
+Canonical sources of truth: `CONTEXT.md`, `docs/business/` (business strategy,
+context and ontology, upstream of functional specs), `docs/functional/`,
+`docs/design/`, and `docs/adr/`. `docs/explainers/` is ephemeral orientation,
+not authoritative. Plans are ephemeral dated files under `docs/plans/`;
+verification evidence lives under `docs/verification/`.
 
 ## Module vocabulary
 
@@ -61,10 +48,11 @@ minimum). One shared shell per layer, never per entity.
 
 ## Platform vs domain
 
-Keep platform/infrastructure changes separate from domain business logic.
-Platform owns shared mechanics and wiring (`src/data_platform/`, `dbt/shared/`,
+Keep platform/infrastructure separate from domain business logic. Platform owns
+shared mechanics and wiring (`src/data_platform/`, `dbt/shared/`,
 `docs/functional/platform/`); domains own business rules, products and KPIs
-(`src/<domain>/`, `dbt/<domain>/`, `docs/functional/domains/`). Full boundary:
+(`src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/`,
+`docs/functional/domains/`, `docs/design/domains/`). Full boundary:
 `docs/design/master/architecture.md` § Platform vs domain boundary.
 
 ## Mental model: ETL
@@ -77,10 +65,12 @@ Functional core + imperative shell, stated as plain ETL:
 
 ## Layer write rules
 
-Bronze append, silver merge-after-audit, gold merge-on-keys. See
-`docs/design/master/architecture.md` §11 for the full rules.
+Bronze immutable append-only batch history, silver merge-after-audit, gold
+merge-on-keys; RT gold natural-key MERGE. See
+`docs/design/master/architecture.md` §6.1 for the full rules.
 
 ## Plans and workflow
 
 See `docs/design/standard/plans.md` — integration branch, per-slice PRs into it
-for CI, and verification evidence under `docs/verification/`.
+for CI, merge only after required evidence passes, and verification evidence
+under `docs/verification/`.

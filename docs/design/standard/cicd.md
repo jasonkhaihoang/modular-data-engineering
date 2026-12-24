@@ -12,6 +12,11 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   the integration branch keeps a draft PR into `main` and is marked ready only
   after every slice's checks and verification evidence are complete. See
   `docs/design/standard/plans.md`.
+- Raising a PR is allowed while heavier behavior/service-backed `AC-N` checks
+  are pending PR CI when the required services or resources are unavailable
+  locally; cheap checks still run locally before the PR. Merge requires every
+  required `AC-N` evidence item to pass in CI or the required environment; a
+  skipped or unrun check does not count as verification.
 - Pre-commit hygiene: `scripts/pre-commit.sh` runs `git diff --cached --check`
   (whitespace/conflict markers); install with `make install-hooks`.
 - Static standards gate: `make static-check` runs `scripts/static_check.py`

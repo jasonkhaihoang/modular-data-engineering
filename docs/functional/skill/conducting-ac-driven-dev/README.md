@@ -47,7 +47,7 @@ The ladder is order + gates, not a start-from-scratch requirement: re-entry at a
 - **FR-3 Acceptance criteria and coverage:** author observable `AC-N` criteria in the functional spec and design sibling `coverage/` verification coverage (`TC-N` test cases plus non-test mechanisms) before design/implementation.
 - **FR-4 Downstream hand-off:** design, tickets, and implementation consume `AC-N`, `TC-N`, and verification items without inventing new expectations; gaps return to the spec/coverage gate.
 - **FR-5 Implementation discipline:** one implementer per ticket in its own worktree; per-artifact `TDD` or `eval-driven` discipline tagged at ticket creation.
-- **FR-6 Verification:** the evidence walk proves every claimed AC with commands, observations, and verdicts; traceability invariants backstop missing links.
+- **FR-6 Verification:** the evidence walk proves every claimed AC with commands, observations, and verdicts; traceability invariants backstop missing links. Cheap/local checks run before a PR; heavier behavior/service checks may run in PR CI and must be green before merge.
 - **FR-7 Skill authoring:** skill/prompt artifacts follow `writing-for-agents`; eval-driven artifacts use a spec-free promptfoo suite and the create→eval loop.
 - **FR-8 Portability:** tracker and instruments are capability-aware; issue/PR links are procedural and tracker-agnostic.
 
@@ -61,7 +61,7 @@ The ladder is order + gates, not a start-from-scratch requirement: re-entry at a
 - **AC-6** Design maps existing `AC-N` and coverage items to design elements and never mints new `AC-N` IDs or verification expectations; gaps return to the spec/coverage gate.
 - **AC-7** Tickets are vertical slices; each ticket body lists the `AC-N` and matching `TC-N`/verification items it delivers, and slicing never invents expectations.
 - **AC-8** Tests implement the agreed `TC-N` at the documented altitude and cite their `AC-N`/`TC-N`; implementation does not rewrite test expectations to fit the code.
-- **AC-9** The completion gate is per-`AC-N` coverage with observed evidence plus a process check that the implementing instrument was invoked — never a pass count or coverage percentage.
+- **AC-9** The completion gate is per-`AC-N` coverage with observed evidence plus a process check that the implementing instrument was invoked — never a pass count or coverage percentage. Heavy behavior/service evidence may be verified in PR CI, but merge waits for every required item to be observed passing; skipped or unrun checks never count.
 - **AC-10** Test-mix or test-count heuristics are advisory signals, never a gate.
 - **AC-11** The traceability invariant fails the pytest gate when `AC-N`, canonical design mapping, `TC-N` coverage, or a test citation is missing.
 - **AC-12** The link between an `AC-N` and its tracker issue is held procedurally by issue/PR bodies listing the IDs, not enforced by pytest.

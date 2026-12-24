@@ -128,6 +128,12 @@ the spec's `coverage/`, state what was run and what was observed:
 "42 tests pass" is a summary a checker must reject. Each criterion needs its
 own line of proof: the command, the observation, the verdict.
 
+Raise a PR once the cheap/local checks and every available verification item
+pass; heavier behavior or service-backed items that require CI resources may
+remain pending and must be named as pending in the PR evidence. Merge only
+after every claimed `AC-N` has its required evidence observed passing — never
+from a skipped or unrun check.
+
 The gate also checks **process**: the issue is conforming only if the
 implementing skill was invoked for it. Passing tests with no invocation mean
 the chain was bypassed — redo through the instrument, don't wave it through.
