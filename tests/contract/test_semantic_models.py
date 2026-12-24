@@ -451,7 +451,6 @@ REQUIRED_FINANCE = {
             "discrepancy_code",
             "discrepancy_reason",
             "shipping_line_responsible",
-            "requires_buyer_waiver",
         },
         "metrics": {"late_presentation_count", "late_presentation_amount"},
     },
@@ -716,15 +715,10 @@ def test_finance_utilization_metrics_are_zero_safe_and_bounded():
 
 @pytest.mark.tc("TC-67")
 def test_finance_late_presentation_ops_rt_derives_product_rules():
-    """TC-67, AC-27: RT ops derives responsibility and buyer waiver instead of storing them."""
+    """TC-67, AC-27: RT ops derives responsibility instead of storing it."""
     responsible_sql = _to_sqlite(
         _finance_field_sql(
             "finance_document_late_presentation_ops_rt", "shipping_line_responsible"
-        )
-    )
-    waiver_sql = _to_sqlite(
-        _finance_field_sql(
-            "finance_document_late_presentation_ops_rt", "requires_buyer_waiver"
         )
     )
     reasons = ["CARRIER_DELAY", "PORT_DELAY", "SELLER_PROCESS", "UNKNOWN", None]
@@ -743,17 +737,16 @@ def test_finance_late_presentation_ops_rt_derives_product_rules():
         "UNKNOWN": 0,
         None: 0,
     }
-    waivers = connection.execute(f"SELECT {waiver_sql} FROM t").fetchall()
-    assert waivers and all(row[0] == 1 for row in waivers)
-    # Neither flag is a stored column: the reason is derived, the waiver is constant.
+    # Responsibility is derived from the reason; the always-true buyer-waiver
+    # flag is implied by the queue filter and is neither stored nor exposed.
     assert "discrepancy_reason" in _finance_field_sql(
         "finance_document_late_presentation_ops_rt", "shipping_line_responsible"
     )
-    assert "requires_buyer_waiver" not in waiver_sql.lower()
     rt_entries = _finance_model("finance_document_late_presentation_ops_rt")
     for dataset in rt_entries["datasets"]:
         for field in dataset.get("fields") or []:
-            if field["name"] == "requires_buyer_waiver":
+            assert field["name"] != "requires_buyer_waiver"
+            if field["name"] == "shipping_line_responsible":
                 assert "source." not in field["expression"]["sql"]
         for metric in dataset.get("metrics") or []:
             assert "requires_buyer_waiver" not in metric["expression"]["sql"]

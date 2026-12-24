@@ -50,6 +50,22 @@ jobs:
             python scripts/select_tests.py --all --github-output >> "$GITHUB_OUTPUT"
           fi
 
+  static-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install static-check tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff==0.14.10
+      - name: Run static checks and lint
+        run: |
+          python scripts/static_check.py
+          ruff check src scripts tests
+
   unit-contract:
     needs: select-tests
     if: contains(fromJSON(needs.select-tests.outputs.jobs), 'unit-contract')
@@ -128,9 +144,12 @@ jobs:
       - name: Generate Cube models from Ossie inputs
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: make semantic-models ENV=dev
-      - name: Start Cube semantic layer
+      - name: Generate Grafana RT dashboards
         if: matrix.services == 'semantic' || matrix.services == 'all'
-        run: docker compose up -d cube
+        run: make bi-grafana-dashboards
+      - name: Start Cube semantic layer and BI surfaces
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: docker compose up -d cube superset superset-provision grafana
       - name: Wait for Cube
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: |
@@ -142,6 +161,18 @@ jobs:
             sleep 2
           done
           docker compose logs cube trino unitycatalog
+          exit 1
+      - name: Wait for Superset and Grafana
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:18088/health >/dev/null \
+              && curl -fsS http://localhost:3000/api/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs cube superset superset-provision grafana trino unitycatalog
           exit 1
       - name: Start Kafka and Apicurio
         if: matrix.services == 'streaming' || matrix.services == 'all'

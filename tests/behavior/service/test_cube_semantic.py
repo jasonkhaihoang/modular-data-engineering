@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from data_platform.io import paths, trino, uc
+from data_platform.io import trino, uc
 from data_platform.semantic.cube import (
     CubeClient,
     CubeQueryError,

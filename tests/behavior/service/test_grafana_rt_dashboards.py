@@ -231,7 +231,7 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
     finance_sql = " ".join(loaded_sql["finance"])
     assert "finance_document_late_presentation_ops_rt" in finance_sql
     assert "shipping_line_responsible" in finance_sql
-    assert "requires_buyer_waiver" in finance_sql
+    assert "requires_buyer_waiver" not in finance_sql
 
     datasource = _grafana_get(f"/api/datasources/uid/{GRAFANA_DATASOURCE_UID}")
     assert datasource["type"] in {"postgres", "grafana-postgresql-datasource"}
@@ -250,7 +250,7 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
 def test_grafana_rt_queries_match_cube_and_trino(
     live_stack: dict[str, str], rt_tables
 ) -> None:
-    """TC-74, AC-29: RT dashboard queries match Cube/Trino and derived flags."""
+    """TC-74, AC-29: RT dashboard queries match Cube/Trino and derived responsibility."""
     cube = CubeClient(live_stack["cube"])
     dashboards = {
         domain: _grafana_get(f"/api/dashboards/uid/{domain}-rt-operations")["dashboard"]
@@ -280,7 +280,7 @@ def test_grafana_rt_queries_match_cube_and_trino(
     for reason, row in by_reason.items():
         expected_responsible = reason in {"CARRIER_DELAY", "PORT_DELAY"}
         assert bool(row["shipping_line_responsible"]) is expected_responsible, reason
-        assert bool(row["requires_buyer_waiver"]) is True, reason
+        assert "requires_buyer_waiver" not in row
     trino_count = trino.query(
         "SELECT COUNT(*), SUM(amount) FROM finance_dev.gold.document_late_presentation_ops_rt",
         live_stack["trino"],

@@ -130,7 +130,7 @@ def setup_domain(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="data_platform.cdc.setup")
     parser.add_argument("--domain", choices=["shipping", "finance"], required=True)
-    parser.add_argument("--bootstrap", default=f"localhost:9092")
+    parser.add_argument("--bootstrap", default="localhost:9092")
     parser.add_argument(
         "--registry-url", default="http://localhost:8088/apis/ccompat/v7"
     )

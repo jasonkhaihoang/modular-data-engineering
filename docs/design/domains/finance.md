@@ -1,6 +1,6 @@
 # Finance (Trade Finance) Domain Design
 
-**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/finance.md`](../../functional/domains/finance.md).
+**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/finance/README.md`](../../functional/domains/finance/README.md).
 
 ## 1. Ubiquitous Language
 
@@ -113,7 +113,8 @@ inventory.
   `presentation_id`) containing only `doc_type = BILL_OF_LADING` and
   `discrepancy_code = LATE_PRESENTATION`, exposed as Cube view
   `finance_document_late_presentation_ops_rt`. Every row requires buyer waiver
-  (no constant column); `shipping_line_responsible` is derived from
+  by definition of the queue filter (no constant column or semantic flag is
+  stored/exposed); `shipping_line_responsible` is derived from
   `discrepancy_reason` in the semantic view. Streaming lifecycle: a reason
   update mutates the existing queue row; a presentation leaving the filter
   (document type or discrepancy code update) is retracted from the queue;
@@ -124,7 +125,6 @@ inventory.
 - **Semantic ownership:** domain-owned Ossie input in `semantic/finance/`
   (environment-agnostic); platform generates domain-prefixed Cube views. The
   semantic view `finance_document_late_presentation_ops_rt` derives
-  `requires_buyer_waiver` as an always-true product rule and
   `shipping_line_responsible` from `discrepancy_reason` (`CARRIER_DELAY` /
   `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` → false).
 - **First BI prototype content:** `finance_document_discrepancies` /

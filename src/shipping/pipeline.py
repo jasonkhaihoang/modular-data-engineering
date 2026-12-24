@@ -17,7 +17,7 @@ from data_platform.io import uc
 from data_platform.watermark import ingest_watermark
 from shipping.bronze.ingest import ingest
 from shipping.contracts.check import assert_product, enforce_source
-from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, LOCODE_SET, VESSEL_COLUMNS, VOYAGE_COLUMNS
+from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, VESSEL_COLUMNS, VOYAGE_COLUMNS
 from shipping.generate.generator import generate_all
 from shipping.streaming import RT_TABLES
 

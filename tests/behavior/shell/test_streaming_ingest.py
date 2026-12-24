@@ -10,8 +10,6 @@ from __future__ import annotations
 import pytest
 
 from data_platform.cdc.producer import CdcProducer, CdcRecord
-from data_platform.cdc.schema import avro_schema_from_odcs
-from data_platform.io import writers
 from data_platform.streaming.ingest import (
     BRONZE_TRIGGER,
     QUARANTINE_COLUMNS,
@@ -34,7 +32,7 @@ class _CollectingPublisher:
 def _raw_batch(spark, values: list[bytes]):
     rows = []
     for i, value in enumerate(values):
-        rows.append((f"shipping.container_events.cdc", 0, i, b'["E' + str(i).encode() + b'"]', value))
+        rows.append(("shipping.container_events.cdc", 0, i, b'["E' + str(i).encode() + b'"]', value))
     return spark.createDataFrame(
         rows, "topic string, partition int, offset long, key binary, value binary"
     )
@@ -42,7 +40,6 @@ def _raw_batch(spark, values: list[bytes]):
 
 def _encoded_records(rows: list[dict]) -> list[bytes]:
     contract = load_contract(SOURCE_CONTRACT)
-    envelope = avro_schema_from_odcs(contract, "container_events", namespace="shipping")
     pub = _CollectingPublisher()
     producer = CdcProducer(TOPICS["container_events"], contract, 5, pub)
     for row in rows:

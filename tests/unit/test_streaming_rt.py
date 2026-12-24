@@ -14,7 +14,6 @@ from data_platform.streaming import (
     MAX_TRIGGER_MINUTES,
     MIN_TRIGGER_MINUTES,
     IcebergRtSink,
-    RtProduct,
     assert_streaming_owned,
     catalog_conf,
     retract_delete_sql,

@@ -69,6 +69,44 @@ def test_offline_semantic_tests_do_not_require_services():
 
 
 @pytest.mark.tc("TC-75")
+def test_ci_and_makefile_exercise_all_semantic_service_tests():
+    """TC-75, AC-30: CI starts Cube/Superset/provisioner/Grafana; make target runs all semantic service tests."""
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
+    steps = workflow["jobs"]["test-behavior"]["steps"]
+    runs = "\n".join(str(step.get("run", "")) for step in steps)
+
+    assert "make semantic-models ENV=dev" in runs
+    assert "make bi-grafana-dashboards" in runs
+    semantic_starts = [
+        str(step.get("run", ""))
+        for step in steps
+        if "docker compose up -d" in str(step.get("run", ""))
+        and "cube" in str(step.get("run", ""))
+    ]
+    assert semantic_starts, "CI test-behavior has no semantic stack start step"
+    for service in ("cube", "superset", "superset-provision", "grafana"):
+        assert service in semantic_starts[0], service
+    assert "http://localhost:18088/health" in runs
+    assert "http://localhost:3000/api/health" in runs
+
+    makefile = (REPO / "Makefile").read_text()
+    target_lines = makefile.split("semantic-service-test:", 1)[1].splitlines()[1:]
+    target: list[str] = []
+    for line in target_lines:
+        if not line.startswith(("\t", " ")):
+            break
+        target.append(line)
+    target_text = "\n".join(target)
+    for path in (
+        "tests/behavior/service/test_cube_semantic.py",
+        "tests/behavior/service/test_superset_governed_dashboards.py",
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
+        "tests/behavior/service/test_semantic_stack.py",
+    ):
+        assert path in target_text, path
+
+
+@pytest.mark.tc("TC-75")
 def test_m4_runbook_covers_generation_stack_dashboards_and_m5_limits():
     """TC-75, AC-30: runbook covers generation, startup, provisioning, gate and M5 limits."""
     assert RUNBOOK.is_file()
@@ -101,7 +139,6 @@ def test_m4_runbook_covers_generation_stack_dashboards_and_m5_limits():
     for dashboard in (
         "shipping-rt-operations",
         "finance-rt-operations",
-        "requires_buyer_waiver",
         "shipping_line_responsible",
     ):
         assert dashboard in text, dashboard

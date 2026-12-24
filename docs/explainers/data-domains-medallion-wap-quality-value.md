@@ -6,7 +6,7 @@
 
 This guide explains how the **shipping** and **trade-finance** marts work: domain boundaries, the bronze → silver → gold flow, Write-Audit-Publish (WAP) gates, quality controls, and the decisions each mart supports.
 
-Engineering rules: [master architecture](../design/master/architecture.md). Business semantics: [shipping design](../design/domains/shipping.md), [finance design](../design/domains/finance.md). Acceptance criteria: [shipping spec](../functional/domains/shipping.md), [finance spec](../functional/domains/finance.md).
+Engineering rules: [master architecture](../design/master/architecture.md). Business semantics: [shipping design](../design/domains/shipping.md), [finance design](../design/domains/finance.md). Acceptance criteria: [shipping spec](../functional/domains/shipping/README.md), [finance spec](../functional/domains/finance/README.md).
 
 ## 1. Two domains, one platform
 
@@ -154,10 +154,10 @@ Each domain has source and gold ODCS YAML contracts. Gates read the YAML, and mu
 
 Tests are organised by altitude and keep the production lake untouched:
 
-- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_synthetic(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/behavior paths; it remains only as the explicit `TableStore` seam adapter test.
+- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_synthetic(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/pipeline paths; it remains only as the explicit `TableStore` seam adapter test.
 - Behavior checks assert non-empty gold products, schema alignment across stages, gold invariants, and identical results for two same-seed runs with zero production `data/lake/` files touched. The real `stream_rt` job is tested against seeded temp Delta CDF snapshots with checkpoint restart and idempotent replay.
 - A streaming behavior uses fixed-version Delta CDF fixtures and temporary Delta sinks (no Kafka) to test RT products, replay idempotency, and determinism.
-- Service-backed behavior checks (opt-in `service` marker, excluded by default `pytest`; run `pytest tests/behavior/service -m service`) cover UC/Trino/UC Iceberg REST, the UniForm V3 gate, Schema Registry alignment, Debezium → Kafka → Spark streaming, and serving auth/Docker checks; they skip cleanly when services are down. Pure config assertions stay in unit tests.
+- Service-backed behavior checks (included by default `pytest` and skipping cleanly when services are down; run `pytest tests/behavior/service -m service` when services are up) cover UC/Trino/UC Iceberg REST, the UniForm V3 gate, Schema Registry alignment, Debezium → Kafka → Spark streaming, and serving auth/Docker checks. Pure config assertions stay in unit tests.
 
 ## 5. What the data marts are worth
 
@@ -193,5 +193,5 @@ The value is the decisions and trust the products enable, not the table count.
 
 - [Master architecture](../design/master/architecture.md) — seams, dbt/streaming architecture, serving, testing altitudes.
 - [Shipping design](../design/domains/shipping.md) and [Finance design](../design/domains/finance.md) — ubiquitous language, KPIs, business rules, data model.
-- [Behavior harness spec](../functional/platform/behavior-harness.md) — `run_synthetic` contract and test cases.
+- [Behavior harness spec](../functional/platform/behavior-harness/README.md) — `run_synthetic` contract and test cases.
 - [REPO_MAP](../REPO_MAP.md) — layout and run/query commands.

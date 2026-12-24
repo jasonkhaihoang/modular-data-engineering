@@ -5,7 +5,7 @@ ai_context:
   instructions: >-
     Use for near-real-time operations questions on bills of lading presented
     late (doc_type BILL_OF_LADING with discrepancy_code LATE_PRESENTATION). One
-    row per presentation; every row requires a buyer waiver, and
+    row per presentation; every row requires a buyer waiver by definition, and
     shipping_line_responsible is derived from discrepancy_reason.
   synonyms:
     - late presentation ops
@@ -75,16 +75,6 @@ datasets:
           Derived product rule: true when the reason is CARRIER_DELAY or
           PORT_DELAY, false for SELLER_PROCESS, UNKNOWN or null. Not stored in
           the RT queue.
-      - name: requires_buyer_waiver
-        expression:
-          sql: "1 = 1"
-        datatype: Boolean
-        dimension:
-          is_time: false
-        description: >-
-          Derived always-true product rule: every late-presented bill of lading
-          requires a buyer waiver. Not stored as a constant column in the RT
-          queue.
     metrics:
       - name: late_presentation_count
         expression:

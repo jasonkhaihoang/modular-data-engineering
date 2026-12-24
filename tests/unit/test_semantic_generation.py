@@ -566,7 +566,7 @@ def test_finance_generation_is_byte_stable_across_processes(tmp_path):
 
 @pytest.mark.tc("TC-67")
 def test_finance_generated_model_keeps_derived_rt_product_rules():
-    """TC-67, AC-27: generated RT ops cube derives both flags instead of storing columns."""
+    """TC-67, AC-27: generated RT ops cube derives responsibility and omits redundant waiver flag."""
     cube = _cubes(_finance_files("dev"))["finance_gold_document_late_presentation_ops_rt"]
     dimensions = {dim["name"]: dim for dim in cube["dimensions"]}
     responsible = dimensions["shipping_line_responsible"]
@@ -574,9 +574,7 @@ def test_finance_generated_model_keeps_derived_rt_product_rules():
     assert "CARRIER_DELAY" in responsible["sql"]
     assert "PORT_DELAY" in responsible["sql"]
     assert "discrepancy_reason" in responsible["sql"]
-    waiver = dimensions["requires_buyer_waiver"]
-    assert waiver["type"] == "boolean"
-    assert waiver["sql"].strip().lower() in {"true", "1", "1 = 1"}
+    assert "requires_buyer_waiver" not in dimensions
     for measure in cube["measures"]:
         assert "requires_buyer_waiver" not in measure.get("sql", "")
 

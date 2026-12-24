@@ -17,7 +17,7 @@ Superset/Grafana dashboards remain #45/#46.
   user approval is claimed** here (if user sign-off is wanted, note it on the
   ticket/PR). There is no invented approval or sign-off.
 - **Recorded in canonical docs:** [master architecture](../../design/master/architecture.md)
-  §8.1 visual-gate outcome, [semantic-layer spec](../../functional/platform/semantic-layer.md)
+  §8.1 visual-gate outcome, [semantic-layer spec](../../functional/platform/semantic-layer/README.md)
   §5 decision, and [ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)
   M4 visual-gate validation.
 

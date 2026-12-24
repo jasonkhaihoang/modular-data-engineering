@@ -64,7 +64,7 @@ def test_plans_and_roadmap_require_no_tests():
 
 
 def test_functional_docs_run_docs_guardrails_only():
-    result = _select("docs/functional/platform/serving.md")
+    result = _select("docs/functional/platform/serving/README.md")
     assert result["jobs"] == ["unit-contract"]
     assert result["targets"] == {
         "unit-contract": [

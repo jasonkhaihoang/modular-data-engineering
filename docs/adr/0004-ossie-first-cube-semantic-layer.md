@@ -18,7 +18,7 @@ were built in both Superset and Metabase over Cube's SQL API, with the same
 semantic-dimension/metric queries and no duplicated metric formulas. The
 captured surfaces, rendered KPI parity and balanced clarity/readability
 evaluation are recorded in
-[`docs/verification/m4/visual-gate.md`](../../verification/m4/visual-gate.md).
+[`docs/verification/m4/visual-gate.md`](../verification/m4/visual-gate.md).
 **Decision:** Superset remains the governed KPI tool (primary); Metabase stays
 prototype-only as the fallback and is not a permanent stack dependency. This is
 the implementer decision based on the visual review; no separate user approval

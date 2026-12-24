@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
@@ -12,7 +12,7 @@ domain business logic so a change can be classified before it is made.
 | Layer | Owns | Lives in | Must not |
 |---|---|---|---|
 | **Platform / infrastructure** | Lakehouse seams, shared ingestion/transformation/streaming shells, dbt batch engine, orchestration, catalog/serving, semantic-layer runtime (Ossie validation/transpilation, Cube), contract/Avro mechanics, behavior-test harness, CI and local service wiring | `src/data_platform/`, `dbt/shared/`, `scripts/`, `.github/`, Compose and runtime config, `docs/functional/platform/`, `docs/design/master/` | Contain domain business rules or import `shipping` / `finance` |
-| **Domain functionality** | Domain language and business rules, contracts/specs, generators, dbt models, streaming products, domain pipelines/DAG bindings, semantic models, KPIs and dashboard content | `src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/` (M4), `docs/functional/domains/<domain>.md`, `docs/design/domains/<domain>.md` | Import another domain or duplicate platform mechanics |
+| **Domain functionality** | Domain language and business rules, contracts/specs, generators, dbt models, streaming products, domain pipelines/DAG bindings, semantic models, KPIs and dashboard content | `src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/` (M4), `docs/functional/domains/<domain>/README.md`, `docs/design/domains/<domain>.md` | Import another domain or duplicate platform mechanics |
 
 **Change classification:** if a change alters a shared mechanism every domain
 uses, it is platform/infrastructure; if it changes what one domain means,
@@ -319,7 +319,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   tiny temp Delta fixtures through the Spark Thrift Server, with session
   fixtures in `tests/behavior/dbt/conftest.py` so splitting files does not
   multiply dbt runs. No production `data/lake/` writes; `MemoryStore` is not
-  used in behavior/behavior paths. Defends AC-1, AC-2, AC-14.
+  used in behavior/pipeline paths. Defends AC-1, AC-2, AC-14.
 - **Pipeline — composed behavior (real temporary Delta):**
   `tests/pipeline/test_shipping_pipeline.py` and
   `tests/pipeline/test_finance_pipeline.py` run `run_synthetic(... lake_root=...)`
@@ -395,13 +395,16 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   service metadata and skip when services are down. Defends AC-27, AC-28,
   AC-29, AC-30.
 - **Traceability and docs references:** `tests/unit/test_traceability.py`
-  enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the
-  `## Test cases` section; TC→test coverage is derived from
-  `@pytest.mark.tc("TC-N", ...)` metadata on test functions across unit,
-  contract, behavior and pipeline suites (pending TCs are the remaining
-  uncovered set). `tests/unit/test_docs_references.py` checks documented
-  test file/function references resolve. Canonical design docs = master
-  architecture + domain designs.
+  enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and each
+  functional spec's `coverage/README.md` `## Test cases` section; TC→test
+  coverage is derived from `@pytest.mark.tc("TC-N", ...)` metadata on test
+  functions across unit, contract, behavior and pipeline suites (pending TCs
+  are the remaining uncovered set). Functional specs live at
+  `docs/functional/<area>/<spec>/README.md`; their `coverage/` also records
+  non-test verification mechanisms (smoke commands, snapshots, mutation proofs),
+  checked at the evidence walk. `tests/unit/test_docs_references.py` checks
+  documented test file/function references resolve. Canonical design docs =
+  master architecture + domain designs.
 
 ## 10. Deployment and storage
 

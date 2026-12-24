@@ -1,7 +1,7 @@
 # M4 semantic layer — implementation build plan
 
 Ephemeral implementer plan. Canonical design: [master architecture](../design/master/architecture.md),
-[semantic-layer spec](../functional/platform/semantic-layer.md), and domain designs.
+[semantic-layer spec](../functional/platform/semantic-layer/README.md), and domain designs.
 Tickets: GitHub #36 (parent), #37–#47. Delivery: one integrated PR.
 
 ## Build order and worktrees
@@ -44,7 +44,7 @@ advance only tickets whose blockers are merged.
   products; malformed/unknown/duplicate/broken references fail before writes; generation
   is deterministic with the pinned converter, domain-prefixed, no pre-aggregations/cache.
 - **AC-27 / TC-78:** finance cohort denominator includes `NONE`, all-`NONE` rate 0 with no
-  cause rows, cause slices reconcile, derived responsibility/waiver flags correct.
+  cause rows, cause slices reconcile, derived responsibility flag correct.
 - **AC-28 / TC-70–72 / TC-78 service:** Cube SQL/REST/GraphQL matches Trino/gold including
   RT; pushdown/no-cache freshness; read-only boundary; service tests execute or skip
   cleanly; finance semantic-view queries reconcile.

@@ -42,7 +42,6 @@ from data_platform.bi.spec import (
     parse_dashboard_spec,
 )
 from data_platform.bi.superset import (
-    adhoc_metric,
     superset_chart_params,
     superset_chart_payload,
     superset_dashboard_payload,
@@ -545,9 +544,11 @@ def test_visual_gate_decision_artifact_records_review_and_fallback():
     design = (REPO / "docs" / "design" / "master" / "architecture.md").read_text()
     assert "docs/verification/m4/visual-gate.md" in design
     assert "Superset" in design and "Metabase" in design
-    spec = (REPO / "docs" / "functional" / "platform" / "semantic-layer.md").read_text()
-    assert "TC-74" in spec
-    assert "tests/unit/test_bi_prototype.py::test_visual_gate_decision_artifact_records_review_and_fallback" in spec
+    coverage = (
+        REPO / "docs" / "functional" / "platform" / "semantic-layer" / "coverage" / "README.md"
+    ).read_text()
+    assert "TC-74" in coverage
+    assert "tests/unit/test_bi_prototype.py::test_visual_gate_decision_artifact_records_review_and_fallback" in coverage
     adr = (REPO / "docs" / "adr" / "0004-ossie-first-cube-semantic-layer.md").read_text()
     assert "docs/verification/m4/visual-gate.md" in adr
     readme = (REPO / "docs" / "verification" / "m4" / "README.md").read_text()

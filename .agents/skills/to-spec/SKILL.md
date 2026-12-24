@@ -16,7 +16,15 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
+3. Write the spec using the template below. In this repo, write the functional spec at `docs/functional/<area>/<spec>/README.md` and add its `## Acceptance Criteria` with stable `AC-N` IDs.
+
+4. Design the sibling verification coverage at `docs/functional/<area>/<spec>/coverage/README.md` before implementation. It is a verification plan, not test code:
+
+- `## Test cases`: one or more `TC-N` cases per `AC-N`, each naming the edge case, expected observable outcome and intended test target (positive, negative and boundary cases where applicable).
+- Other verification mechanisms where applicable: smoke/CLI commands, snapshots, state/artifact assertions, mutation proofs, negative probes, service or manual checks.
+- Tests are one part of verification; coverage records the full plan. Downstream design, tickets and implementation consume `TC-N` and the verification items and do not invent expectations later.
+
+5. Present `AC-N` + coverage for human approval. After approval, publish the spec to the project issue tracker using the template below and apply the `ready-for-agent` triage label — no need for additional triage.
 
 <spec-template>
 

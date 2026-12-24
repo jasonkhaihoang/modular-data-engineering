@@ -4,7 +4,6 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-import yaml
 
 from finance.contracts import specs as contract_specs
 from finance.contracts.check import ContractBreach, assert_product, enforce_source, load_contract

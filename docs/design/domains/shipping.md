@@ -1,6 +1,6 @@
 # Shipping Domain Design
 
-**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/shipping.md`](../../functional/domains/shipping.md).
+**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/shipping/README.md`](../../functional/domains/shipping/README.md).
 
 ## 1. Ubiquitous Language
 

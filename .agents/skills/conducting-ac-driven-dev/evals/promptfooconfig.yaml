@@ -1,6 +1,6 @@
 # conducting-ac-driven-dev — unified routing + contract-conformance eval suite.
 # Evaluates the conductor skill against every acceptance criterion in its functional
-# spec (docs/functional/conducting-ac-driven-dev/README.md). promptfoo cannot run the
+# spec (docs/functional/skill/conducting-ac-driven-dev/README.md). promptfoo cannot run the
 # live multi-turn pipeline (real instrument skills, Linear, git, the pytest gate), so
 # this suite targets the two single-turn decision layers the AC pin down:
 #   Suite A (routing)      — does the conductor fire for the right requests and stay
@@ -21,7 +21,7 @@
 # provider grades llm-rubric.
 #
 # Run:    cd skills/conducting-ac-driven-dev/evals && npx promptfoo@latest eval
-# Spec:   docs/functional/conducting-ac-driven-dev/README.md
+# Spec:   docs/functional/skill/conducting-ac-driven-dev/README.md
 
 description: "conducting-ac-driven-dev — routing (AC-17) + contract conformance (AC-1..16, AC-18..26)"
 

@@ -72,7 +72,7 @@ thing being verified:
   Focused semantic + traceability selection: 62 passed.
   CLI: `PYTHONPATH=$PWD/src .venv/bin/python -m data_platform.semantic generate --domain shipping --env dev --output <tmp>` emits 4 cube files + 4 view files (domain-prefixed) + manifest; unknown domain exits 1 with a clear error.
 - **AC-27 evidence:** recorded in `docs/design/domains/shipping.md` §6/§7 and the
-  `docs/functional/platform/semantic-layer.md` TC-67/TC-68/TC-69 test references.
+  `docs/functional/platform/semantic-layer/README.md` TC-67/TC-68/TC-69 test references.
 - **Service-backed evidence:** not applicable to this slice (offline generation only);
   Cube runtime/pushdown service checks follow in #43.
 
@@ -96,8 +96,10 @@ thing being verified:
     produce rate 0 and no cause rows.
   - `finance_document_late_presentation_ops_rt` derives
     `shipping_line_responsible` from `discrepancy_reason` (`CARRIER_DELAY` /
-    `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` / null → false) and
-    `requires_buyer_waiver` as always true — neither is stored in the RT queue.
+    `PORT_DELAY` → true; `SELLER_PROCESS` / `UNKNOWN` / null → false). The
+    always-true `requires_buyer_waiver` flag was removed as redundant: the
+    queue filter already implies every row requires buyer waiver; neither value
+    is stored in the RT queue.
 - **Offline/contract checks (no services, no Spark):**
   - `tests/contract/test_semantic_models.py` — finance coverage of all four gold/RT
     datasets, required dimensions, KPI metrics and AI context; missing
@@ -119,8 +121,8 @@ thing being verified:
   - CLI: `PYTHONPATH="$PWD/src" .venv/bin/python -m data_platform.semantic generate --domain finance --env dev --output <tmp>` emits 5 domain-prefixed cubes + 5 views + manifest; two fresh-process runs are byte-identical; no `pre_aggregations`/`cache`/`refresh_key` entries; `sql_table` values resolve to `finance_dev.gold.*`.
 - **AC-27 evidence:** finance coverage and semantic-rule tests above, the finance
   contract/view inventory in `docs/design/domains/finance.md` §2/§6/§7 and the
-  TC-67/TC-78 test references in `docs/functional/platform/semantic-layer.md`
-  and `docs/functional/domains/finance.md`.
+  TC-67/TC-78 test references in `docs/functional/platform/semantic-layer/README.md`
+  and `docs/functional/domains/finance/README.md`.
 - **Service-backed evidence:** not applicable to this slice (offline
   validation/generation only); Cube service query verification is completed by
   the #43 runtime slice.
@@ -187,7 +189,7 @@ thing being verified:
   KPI parity including `*_rt` + read-only boundary + finance semantic-view edge
   queries above; Cube SQL preview compiled SQL targets Trino read-only catalogs;
   `conf/cube.js` forces `cache: no-cache`; TC-70/71/72/78 test references recorded
-  in `docs/functional/platform/semantic-layer.md` and `docs/functional/domains/finance.md`.
+  in `docs/functional/platform/semantic-layer/README.md` and `docs/functional/domains/finance/README.md`.
 - **TC-75 backend portion:** complete for the Cube backend slice (pinned Compose
   service, generation/mount wiring, service-backed semantic tests run when services
   are up and skip cleanly when down, offline semantic tests service-free). TC-75
@@ -215,7 +217,7 @@ thing being verified:
   governed KPI tool; Metabase stays prototype-only as the fallback** (not a
   permanent stack dependency). Implementer decision from the recorded visual
   review; no separate user approval is claimed. Recorded in
-  `docs/design/master/architecture.md` §8.1, `docs/functional/platform/semantic-layer.md`
+  `docs/design/master/architecture.md` §8.1, `docs/functional/platform/semantic-layer/README.md`
   §5/TC-74, and `docs/adr/0004-ossie-first-cube-semantic-layer.md`.
 - **Service-backed evidence (isolated project `ticket-44-bi`, alternate host
   ports; baseline UC/Trino on 8081/8082 untouched):** both prototype dashboards
@@ -321,8 +323,8 @@ thing being verified:
     `dashboards/finance/operations_rt.yaml` for
     `shipping_port_performance_rt` and
     `finance_document_late_presentation_ops_rt` (shipping port operations;
-    finance late-presentation queue with derived `shipping_line_responsible`
-    and `requires_buyer_waiver`). Every chart is semantic `MEASURE(...)` only.
+    finance late-presentation queue with derived `shipping_line_responsible`).
+    Every chart is semantic `MEASURE(...)` only.
   - `src/data_platform/bi/grafana.py`: deterministic Grafana dashboard JSON
     renderer (stat/table/barchart panels, all targets Cube SQL API datasource
     `cube-sql` type postgres) and `write_grafana_dashboards` atomic writer.
@@ -338,9 +340,10 @@ thing being verified:
     at startup.
   - Semantic bug fixed while exercising the live dashboard: the finance RT
     model's `requires_buyer_waiver` expression `true` compiled to a column
-    reference (`table.true`) in Cube SQL; changed to `1 = 1`, regenerated the
-    Cube model, and verified grouped Cube SQL works and derives true for every
-    row.
+    reference (`table.true`) in Cube SQL; the always-true derived flag was
+    subsequently removed as redundant (every queue row already implies buyer
+    waiver), leaving `shipping_line_responsible` as the only derived product
+    rule.
   - Tests: `tests/unit/test_bi_grafana.py` (RT specs, deterministic rendering,
     semantic-only SQL, negative validation, CLI, Compose/provisioning wiring)
     and `tests/behavior/service/test_grafana_rt_dashboards.py`
@@ -390,7 +393,7 @@ thing being verified:
   by the design docs and test-covered TC-67..TC-80 carry `@pytest.mark.tc(...)`
   metadata. Added `tests/unit/test_semantic_stack.py` and
   `tests/behavior/service/test_semantic_stack.py` (`@pytest.mark.tc("TC-75")`).
-  `docs/functional/platform/semantic-layer.md` TC-75 references the new tests;
+  `docs/functional/platform/semantic-layer/README.md` TC-75 references the new tests;
   M4 is marked `done` in `docs/roadmap/roadmap.md` (#37–#47).
 - **Clean local stack run:**
   - `make semantic-up` regenerated both domains' Cube models and Grafana JSON

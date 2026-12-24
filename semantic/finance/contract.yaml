@@ -42,5 +42,4 @@ views:
       - discrepancy_code
       - discrepancy_reason
       - shipping_line_responsible
-      - requires_buyer_waiver
     metrics: [late_presentation_count, late_presentation_amount]

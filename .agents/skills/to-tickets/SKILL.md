@@ -14,7 +14,7 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 ### 1. Gather context
 
-Work from whatever is already in the conversation context. If the user passes a reference (a spec path, an issue number or URL) as an argument, fetch it and read its full body and comments.
+Work from whatever is already in the conversation context. If the user passes a reference (a spec path, an issue number or URL) as an argument, fetch it and read its full body and comments. For a repo functional spec, read its `README.md` and sibling `coverage/` verification plan; those are the source of truth for `AC-N`, `TC-N` and non-test verification items.
 
 ### 2. Explore the codebase (optional)
 
@@ -40,6 +40,8 @@ Give each ticket its **blocking edges**: the other tickets that must complete be
 **Wide refactors are the exception to vertical slicing.** A **wide refactor** is one mechanical change (rename a column, retype a shared symbol) whose **blast radius** fans across the whole codebase, so a single edit breaks thousands of call sites at once and no vertical slice can land green. Don't force it into a tracer bullet; sequence it as **expand–contract**. First expand: add the new form beside the old so nothing breaks. Then migrate the call sites over in batches sized by blast radius (per package, per directory), each batch its own ticket blocked by the expand, keeping CI green batch to batch because the old form still exists. Finally contract: delete the old form once no caller remains, in a ticket blocked by every migrate batch. When even the batches can't stay green alone, keep the sequence but let them share an integration branch that all block a final integrate-and-verify ticket; green is promised only there.
 
 **Fail-first check (repo amendment).** Before the quiz, test every draft criterion against the base commit: name the observation that would show it false, and confirm it fails where the implementer will start. Reject three shapes — already true at base (restate it as the change, or drop it), satisfiable only by another ticket's work (move it to that ticket), restating the request instead of deriving from the artifact (rewrite it as an observable behaviour). A criterion that cannot fail cannot verify; fix it here, not at the evidence walk.
+
+Coverage is input, not something tickets invent: each ticket lists the `AC-N` it delivers with the matching `TC-N`/verification items from `coverage/`. If slicing exposes a missing expectation, return to the functional spec + coverage gate before publishing the ticket.
 
 ### 4. Quiz the user
 
@@ -95,8 +97,7 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 
 ## Acceptance criteria
 
-- [ ] Criterion 1
-- [ ] Criterion 2
+- [ ] AC-N — criterion (link TC-N / verification item)
 
 ## Blocked by
 

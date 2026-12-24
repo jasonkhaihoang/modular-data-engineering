@@ -1,6 +1,7 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance static-check test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 PY ?= .venv/bin/python
+RUFF ?= .venv/bin/ruff
 DOMAIN ?= shipping
 ENV ?= dev
 ENTITY ?= container_events
@@ -19,6 +20,10 @@ install:
 
 test:
 	$(PY) -m pytest tests/ -q
+
+static-check:
+	$(PY) scripts/static_check.py
+	$(RUFF) check src scripts tests
 
 test-container:
 	docker build -f Dockerfile.test -t mde-test:local .
@@ -125,7 +130,12 @@ semantic-test:
 	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py tests/unit/test_semantic_runtime.py -q
 
 semantic-service-test:
-	$(PY) -m pytest tests/behavior/service/test_cube_semantic.py -m service -q
+	$(PY) -m pytest \
+		tests/behavior/service/test_cube_semantic.py \
+		tests/behavior/service/test_superset_governed_dashboards.py \
+		tests/behavior/service/test_grafana_rt_dashboards.py \
+		tests/behavior/service/test_semantic_stack.py \
+		-m service -q
 
 # --- BI visual-gate prototype (M4 #44; Superset vs Metabase over Cube SQL API) --
 # Prototype-only services live in docker-compose.prototype.yml under the

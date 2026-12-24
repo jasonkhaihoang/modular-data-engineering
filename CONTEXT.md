@@ -58,17 +58,21 @@ An opt-in test against real external services we do not control (third-party Saa
 Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
 
 **Domain**:
-Domain functionality: a business mart with its own sources, business rules, data products, requirements and acceptance criteria (shipping; trade finance), plus its semantic models, KPIs and dashboard content. Domain code lives under `src/<domain>/` and `dbt/<domain>/`; domain specs live under `docs/functional/domains/`; domain business semantics live under `docs/design/domains/`. Domains do not import or reuse each other's models.
+Domain functionality: a business mart with its own sources, business rules, data products, requirements and acceptance criteria (shipping; trade finance), plus its semantic models, KPIs and dashboard content. Domain code lives under `src/<domain>/` and `dbt/<domain>/`; domain specs live under `docs/functional/domains/<domain>/README.md` with verification coverage in `coverage/`; domain business semantics live under `docs/design/domains/`. Domains do not import or reuse each other's models.
 _Avoid_: vertical, business unit
 
 **Platform**:
-Platform/infrastructure functionality: the shared capabilities and wiring across domains — ingestion, transformation, orchestration, serving, semantic-layer runtime, contracts/Avro mechanics, behavior-test harness, CI and local service wiring. Platform code lives under `src/data_platform/`, shared dbt macros under `dbt/shared/`, and specs under `docs/functional/platform/`. Platform holds no domain business logic and must not import domain packages.
+Platform/infrastructure functionality: the shared capabilities and wiring across domains — ingestion, transformation, orchestration, serving, semantic-layer runtime, contracts/Avro mechanics, behavior-test harness, CI and local service wiring. Platform code lives under `src/data_platform/`, shared dbt macros under `dbt/shared/`, and specs under `docs/functional/platform/<spec>/README.md` with verification coverage in `coverage/`. Platform holds no domain business logic and must not import domain packages.
 _Avoid_: core, framework
 
 **Semantic view**:
 A named Cube view in the semantic layer that exposes domain dimensions and metrics over underlying datasets; queries compile to SQL pushed down to Trino. It is logical — no storage, cache or pre-aggregation — not a database `CREATE VIEW`.
 _Avoid_: SQL view, materialized view
 
+**Verification coverage**:
+The plan in a functional spec's `coverage/` folder proving each `AC-N`: normative test cases (`TC-N`) plus other verification mechanisms such as smoke commands, snapshots, mutation proofs, artifact/state assertions and service or manual checks. Tests are one part of verification, not the whole of it.
+_Avoid_: test plan, QA checklist
+
 **Test case**:
-A numbered scenario (`TC-N`) in a functional spec that pins an edge case and the `AC-N` it defends; enforced by traceability tests.
+A numbered scenario (`TC-N`) in a functional spec's `coverage/` folder that pins an edge case and the `AC-N` it defends; test cases are one part of verification coverage alongside smoke commands, snapshots, mutation proofs and other checks. Enforced by traceability tests.
 _Avoid_: test, scenario

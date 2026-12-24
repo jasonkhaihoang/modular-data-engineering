@@ -175,8 +175,9 @@ unique.
 semantic view `finance_document_late_presentation_ops_rt`) contains only
 `doc_type = BILL_OF_LADING` and `discrepancy_code = LATE_PRESENTATION` rows,
 one current row per `presentation_id`, as a native Iceberg table. Every row
-requires buyer waiver under the banking rule, so no constant waiver-flag column
-is stored. `shipping_line_responsible` is derived in the semantic view:
+requires buyer waiver under the banking rule by definition of the queue filter,
+so neither a constant waiver-flag column nor a constant semantic flag is
+stored/exposed. `shipping_line_responsible` is derived in the semantic view:
 `CARRIER_DELAY`/`PORT_DELAY` are shipping-line responsibility;
 `SELLER_PROCESS`/`UNKNOWN` are not. The old `gold_document_discrepancies_rt`
 aggregate is retired.

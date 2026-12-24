@@ -1,7 +1,6 @@
 """AC-3, TC-12, TC-13, TC-17, TC-18: ODCS YAMLs parse, validate, and drive enforcement (mutation-proven)."""
 
 import pytest
-import yaml
 
 import shipping.contracts.check as check_mod
 from shipping.contracts.check import (

@@ -68,6 +68,7 @@ conf/spark-thriftserver.conf   Spark Thrift Server config (Delta extensions, loc
 conf/cube.js                   Cube serving config: forces cache=no-cache query rewrite (no caching/pre-aggregations)
 scripts/start_thriftserver.sh  starts the Thrift Server locally or inside the Compose image
 scripts/start_cube.sh          generates both domains' Cube models and starts UC + read-only Trino + shared Cube
+scripts/static_check.py        mechanical CODING_STANDARDS checks (import boundaries, AGENTS pointer, secret hygiene)
 scripts/select_tests.py        resolves changed paths via test-map.json to targeted CI jobs/pytest targets
 scripts/run_selected_tests.py  runs one CI job's selected test targets from TEST_TARGETS JSON
 test-map.json                  changed-path -> targeted job/test map (first-match rules; trivial docs select none)
@@ -119,11 +120,13 @@ data/reference/         vendored CPPI csv
 docs/business/
   vesper-business-context.md  business strategy/context and ontology (upstream input to functional specs)
 docs/functional/
-  domains/              shipping.md, finance.md (domain FR/AC/TC)
-  platform/             ingestion.md, transformation.md, orchestration.md, serving.md, streaming.md, semantic-layer.md, behavior-harness.md
+  domains/<spec>/       shipping, finance: README.md (domain FR/AC) + coverage/ (TC-N + other verification)
+  platform/<spec>/      ingestion, transformation, orchestration, serving, streaming, semantic-layer, behavior-harness: README.md + coverage/
+  skill/<spec>/         conducting-ac-driven-dev: README.md + coverage/ (eval-driven verification)
 docs/design/
   master/architecture.md   platform practice (system-level master)
   domains/                 shipping.md, finance.md (business semantics: ubiquitous language, semantic layer, business logic, data model)
+  standard/                testing.md, cicd.md, plans.md (durable engineering practice)
 docs/adr/                architecture decision records (0001 catalog = domain × env … 0009 Entra ID OIDC fixture)
 docs/verification/      durable per-milestone verification evidence logs (commands, service state, observed results)
 docs/runbooks/          durable runbooks: m4-semantic-stack.md (local semantic stack + dashboards)
@@ -147,14 +150,14 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 | Question | Read |
 |---|---|
-| What are the rules? | `AGENTS.md` (pointers, 30 lines) |
+| What are the rules? | `AGENTS.md` (pointers, ≤100 lines) |
 | Why does Vesper exist / what is the business context? | `docs/business/vesper-business-context.md` |
 | What do words mean here? | `CONTEXT.md` (module, seam, core, shell, ETL) |
 | How does the system fit together? | `docs/design/master/architecture.md` (platform practice, living architecture) + `docs/design/domains/` (shipping, finance) |
 | What's the delivery plan? | `docs/roadmap/roadmap.md` |
 | Why these decisions? | `docs/adr/` (0001 catalog = domain × env … 0009 Entra ID OIDC fixture) |
-| What should the system do? | `docs/functional/domains/` (domain FR/AC + `TC-N` test cases) + `docs/functional/platform/` (shared specs) |
-| How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, TC rules, fixtures, targeted selection) |
+| What should the system do? | `docs/functional/domains/<spec>/README.md` (FR/AC) + `coverage/` (tests and other verification) and `docs/functional/platform/<spec>/` |
+| How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, verification coverage/TC rules, fixtures, targeted selection) |
 | How do I run/verify the M4 semantic stack and dashboards? | `docs/runbooks/m4-semantic-stack.md` |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | How do we ship / CI? | `docs/design/standard/cicd.md` |
@@ -163,6 +166,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 ## Commands
 
 - `.venv/bin/python -m pytest tests/ -q` — default suite (excludes only `live` via `-m "not live"`; service tests included and skip when services are down; needs `JAVA_HOME` → Java 17)
+- `make static-check` — `scripts/static_check.py` (mechanical coding standards) + `ruff check src scripts tests`; same gate as CI `static-check`
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
 - `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
 - `.venv/bin/python -m pytest tests/behavior/service -m service -q` (`make test-service`) — service-backed checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra-Docker); services must be up/seeded
@@ -174,7 +178,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make streaming-up` / `make streaming-down` — opt-in CDC stack (`docker compose --profile streaming`): Kafka KRaft, Apicurio, Debezium Connect, shipping/finance OLTP Postgres
 - `make semantic-models` — generate both domains' Cube models from `semantic/<domain>/` Ossie inputs into gitignored `build/cube/model` (build/start artifacts; never committed)
 - `make semantic-up` / `make semantic-down` — generate Cube models + Grafana dashboard JSON then start UC + read-only Trino + shared pinned Cube (`cubejs/cube:v1.7.0`; REST/GraphQL `http://localhost:4000`, SQL Postgres wire `localhost:15432`) + Superset (`http://localhost:18088`) + one-shot governed provisioning + Grafana (`http://localhost:3000`); stop Cube/Superset/Grafana
-- `make semantic-test` — offline Ossie/Cube generation/runtime/dashboard config tests; `make semantic-service-test` — Cube service-backed semantic tests (`tests/behavior/service/test_cube_semantic.py` with `-m service`; also included in `make test-service`). Governed Superset/Grafana/stack checks live alongside in `tests/behavior/service/`; `make bi-governed-provision` re-runs Superset dashboard provisioning; full local flow in `docs/runbooks/m4-semantic-stack.md`
+- `make semantic-test` — offline Ossie/Cube generation/runtime/dashboard config tests; `make semantic-service-test` — semantic service-backed suite (`test_cube_semantic.py`, `test_superset_governed_dashboards.py`, `test_grafana_rt_dashboards.py`, `test_semantic_stack.py` with `-m service`; also included in `make test-service`); `make bi-governed-provision` re-runs Superset dashboard provisioning; full local flow in `docs/runbooks/m4-semantic-stack.md`
 - `make cdc-setup` (`DOMAIN=shipping|finance`) — create/verify topics (3 partitions), align ODCS↔registered Avro schema, register the Debezium connector
 - `make streaming-bronze` (`ENTITY=container_events`), `make streaming-rt` (`DOMAIN=shipping|finance`, `PRODUCT=gold_port_performance_rt|gold_document_late_presentation_ops_rt`) — one available-now micro-batch through the streaming CLI; default triggers are 5 min (bronze) and 30 min (RT)
 - `make test-streaming` — streaming subset (unit/contract/behavior streaming + streaming behavior; service-backed Kafka tests live under `tests/behavior/service`)
@@ -182,7 +186,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `make test-container` — build `Dockerfile.test` and run the default non-service suite in a plain Linux container (Docker Desktop/Linux; no DinD/Docker socket)
 - `make install-hooks` — install the pre-commit hygiene hook (`git diff --cached --check`) at `.git/hooks/pre-commit`
 - `.venv/bin/python scripts/select_tests.py --files <path>...` — inspect which jobs/tests a change selects (use `--all` for everything, `--base/--head` for a git diff)
-- `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs; `test-behavior` and `test-pipeline` are dynamic matrices (one runner per selected test file; new test files auto-added; service-backed behavior entries start UC/Trino or Kafka/Apicurio as needed); `unit-contract` is explicit; `cancel-in-progress` cancels superseded PR runs
+- `.github/workflows/ci.yml` — Linux GitHub Actions: `select-tests` gates targeted jobs; `test-behavior` and `test-pipeline` are dynamic matrices (one runner per selected test file; new test files auto-added; service-backed behavior entries start UC/Trino or Kafka/Apicurio as needed); `unit-contract` is explicit; `static-check` always runs `scripts/static_check.py` + `ruff`; `cancel-in-progress` cancels superseded PR runs
 
 ## Query with Trino / DBeaver
 

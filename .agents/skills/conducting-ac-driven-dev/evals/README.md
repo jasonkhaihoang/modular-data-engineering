@@ -1,7 +1,7 @@
 # conducting-ac-driven-dev eval suite
 
 Evaluates the `conducting-ac-driven-dev` skill against the acceptance criteria in
-[`docs/functional/conducting-ac-driven-dev/README.md`](../../../docs/functional/conducting-ac-driven-dev/README.md).
+[`docs/functional/skill/conducting-ac-driven-dev/README.md`](../../../../docs/functional/skill/conducting-ac-driven-dev/README.md).
 
 The skill is a multi-turn conductor; promptfoo cannot run the live pipeline (real
 instrument skills, Linear, git, the pytest gate). So the suite targets the two
@@ -149,7 +149,7 @@ npx promptfoo@latest eval --filter-metadata suite=conformance
 
 - `skill_body`: `../SKILL.md`
 
-The functional spec (`docs/functional/conducting-ac-driven-dev/README.md`) is **not**
+The functional spec (`docs/functional/skill/conducting-ac-driven-dev/README.md`) is **not**
 injected into Suite B — it is the answer key. Injecting it lets the model copy answers
 from it, masking regressions in the skill body (the only artifact loaded at runtime).
 With body-only context, a regression in the skill body surfaces as a red case.

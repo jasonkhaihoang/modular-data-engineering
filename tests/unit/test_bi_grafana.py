@@ -51,13 +51,10 @@ def test_rt_dashboard_specs_cover_rt_semantic_views_with_semantic_sql_only():
         build_chart_sql(chart) for chart in by_domain["finance"].charts
     )
     assert "shipping_line_responsible" in finance_sql
-    assert "requires_buyer_waiver" in finance_sql
+    assert "requires_buyer_waiver" not in finance_sql
     assert "discrepancy_reason" in finance_sql
     assert by_domain["finance"].labels.dimension_label("shipping_line_responsible") == (
         "Shipping line responsible"
-    )
-    assert by_domain["finance"].labels.dimension_label("requires_buyer_waiver") == (
-        "Requires buyer waiver"
     )
 
 
@@ -101,7 +98,7 @@ def test_grafana_dashboard_rendering_is_deterministic_and_cube_sql_only():
         for target in panel["targets"]
     )
     assert "shipping_line_responsible" in finance_sql
-    assert "requires_buyer_waiver" in finance_sql
+    assert "requires_buyer_waiver" not in finance_sql
 
 
 def test_write_grafana_dashboards_is_idempotent(tmp_path):

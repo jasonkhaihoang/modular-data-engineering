@@ -3,7 +3,7 @@
 How to generate the semantic layer, start the local Compose stack, reach the
 Superset/Grafana dashboards, verify it, and clean up. This runbook covers the
 M4 slices (#37–#47); the architecture lives in `docs/design/master/architecture.md`
-and the functional contract in `docs/functional/platform/semantic-layer.md`.
+and the functional contract in `docs/functional/platform/semantic-layer/README.md`.
 
 ## 1. Prerequisites
 
@@ -91,8 +91,9 @@ Dashboard inventory:
   journeys, shipping RT port; finance exposure/portfolio, document
   discrepancies/causes, late-presentation operations.
 - Grafana (RT operations): `shipping-rt-operations` and
-  `finance-rt-operations` (including derived `shipping_line_responsible` and
-  `requires_buyer_waiver` on finance).
+  `finance-rt-operations` (including derived `shipping_line_responsible` on
+  finance; every finance queue row implies buyer waiver without a stored or
+  exposed flag).
 
 Check health after startup:
 

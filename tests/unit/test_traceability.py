@@ -1,12 +1,15 @@
 """AC/TC traceability invariant.
 
-Functional specs declare acceptance criteria (`AC-N`) and normative test cases
-(`TC-N`). Each test function carries `@pytest.mark.tc("TC-N", ...)` metadata
-linking it to the test-case ID(s) it defends. This test enforces that:
+Functional specs declare acceptance criteria (`AC-N`) in each spec's
+`README.md`; their normative verification coverage (`TC-N` test cases and
+other verification items) lives in the sibling `coverage/` folder. Each test
+function carries `@pytest.mark.tc("TC-N", ...)` metadata linking it to the
+test-case ID(s) it defends. This test enforces that:
 
 - every AC-N declared in a functional spec is mapped in a design doc and cited
   by at least one test;
-- every functional spec has a `## Test cases` section;
+- every functional spec has a `coverage/` directory with a `## Test cases`
+  section;
 - TC-N IDs are globally unique and each names the AC-N it defends;
 - every declared AC-N is covered by at least one TC-N;
 - every non-pending declared TC-N is tagged on at least one test, and pending
@@ -30,7 +33,7 @@ AC_RE = re.compile(r"\bAC-(\d+)\b")
 TC_RE = re.compile(r"\bTC-(\d+)\b")
 
 # Approved but not yet implemented IDs. M4 semantic-layer & visualization spec
-# draft (docs/functional/platform/semantic-layer.md) is pending design/tests.
+# draft (docs/functional/platform/semantic-layer/README.md) is pending design/tests.
 # All M4 semantic-layer AC/TC IDs are implemented and covered. Serving-auth
 # service-backed tests (TC-65, AC-26) live under tests/behavior/service; MinIO
 # credential vending and Entra ID OIDC token propagation remain M5/user-tenant
@@ -47,8 +50,19 @@ DESIGN_DOCS = sorted(
 )
 
 
+SPEC_ROOTS = (FUNCTIONAL / "domains", FUNCTIONAL / "platform")
+
+
 def _specs() -> list[Path]:
-    return sorted(FUNCTIONAL.rglob("*.md"))
+    return sorted(path for root in SPEC_ROOTS for path in root.glob("*/README.md"))
+
+
+def _coverage_files() -> list[Path]:
+    return sorted(
+        path
+        for spec in _specs()
+        for path in (spec.parent / "coverage").glob("*.md")
+    )
 
 
 def _spec_acs() -> dict[str, set[str]]:
@@ -97,8 +111,8 @@ def _cited(identifier: str, text: str) -> bool:
 def _tc_declarations() -> tuple[dict[str, tuple[str, set[str]]], list[str]]:
     declarations: dict[str, tuple[str, set[str]]] = {}
     duplicates: list[str] = []
-    for spec in _specs():
-        for line in spec.read_text().splitlines():
+    for coverage in _coverage_files():
+        for line in coverage.read_text().splitlines():
             ids = TC_RE.findall(line)
             if not ids:
                 continue
@@ -107,7 +121,7 @@ def _tc_declarations() -> tuple[dict[str, tuple[str, set[str]]], list[str]]:
                 tc = f"TC-{n}"
                 if tc in declarations:
                     duplicates.append(tc)
-                declarations[tc] = (str(spec.relative_to(REPO)), acs)
+                declarations[tc] = (str(coverage.relative_to(REPO)), acs)
     return declarations, duplicates
 
 
@@ -135,15 +149,18 @@ def test_every_ac_cited_by_a_test():
     assert not missing, f"AC-N with no test-covered TC-N: {missing}"
 
 
-def test_every_spec_has_test_cases_section():
+def test_every_spec_has_verification_coverage():
     specs = _specs()
     assert specs, "no functional specs found"
-    missing = [
-        str(spec.relative_to(REPO))
-        for spec in specs
-        if "## Test cases" not in spec.read_text()
-    ]
-    assert not missing, f"functional spec missing '## Test cases': {missing}"
+    missing = []
+    for spec in specs:
+        coverage_dir = spec.parent / "coverage"
+        coverage_files = sorted(coverage_dir.glob("*.md")) if coverage_dir.is_dir() else []
+        if not coverage_files or not any(
+            "## Test cases" in path.read_text() for path in coverage_files
+        ):
+            missing.append(str(spec.parent.relative_to(REPO)))
+    assert not missing, f"functional spec missing coverage/README.md with '## Test cases': {missing}"
 
 
 def test_tc_ids_unique():

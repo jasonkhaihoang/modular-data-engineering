@@ -34,7 +34,6 @@ labels:
     presentation_id: Presentation
     lc_id: Letter of credit
     shipping_line_responsible: Shipping line responsible
-    requires_buyer_waiver: Requires buyer waiver
 dashboards:
   - id: finance_exposure_portfolio_kpis
     title: Finance — LC exposure and portfolio
@@ -173,8 +172,7 @@ dashboards:
     description: >-
       Governed finance KPI dashboard over
       finance_document_late_presentation_ops_rt: B/L late-presentation queue
-      counts and amounts, including derived shipping-line responsibility and
-      buyer-waiver flags.
+      counts and amounts, including derived shipping-line responsibility.
     semantic_views: [finance_document_late_presentation_ops_rt]
     charts:
       - id: late_count_kpi
@@ -197,7 +195,6 @@ dashboards:
           - doc_type
           - discrepancy_reason
           - shipping_line_responsible
-          - requires_buyer_waiver
         metrics: [late_presentation_count, late_presentation_amount]
         order_by:
           field: late_presentation_count
@@ -214,7 +211,6 @@ dashboards:
           - presented_date
           - discrepancy_reason
           - shipping_line_responsible
-          - requires_buyer_waiver
         metrics: [late_presentation_amount]
         order_by:
           field: presented_date

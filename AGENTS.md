@@ -40,7 +40,9 @@ internals beyond what an ADR or `TC-N` requires. Full rules:
   determinism under fixed seed, AC/TC traceability, and docs test-reference
   checks.
 
-Functional specs carry normative `TC-N` test cases covering edge cases — see
+Functional specs live at `docs/functional/<area>/<spec>/README.md` with
+normative verification coverage (test cases `TC-N` + other verification
+mechanisms) in the sibling `coverage/` folder — see
 `docs/design/standard/testing.md`.
 
 ## Documentation authority

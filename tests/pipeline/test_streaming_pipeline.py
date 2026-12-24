@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from data_platform.cdc.producer import CdcProducer, CdcRecord
+from data_platform.cdc.producer import CdcProducer
 from data_platform.cdc.schema import avro_schema_from_odcs
 from data_platform.io import paths, writers
 from data_platform.streaming import (
