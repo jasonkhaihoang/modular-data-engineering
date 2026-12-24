@@ -1,0 +1,53 @@
+version: 0.3.0.dev0
+name: shipping_container_journeys
+description: Shipping container journeys by container from gold_container_journeys.
+ai_context:
+  instructions: >-
+    Use for container journey questions about origin, destination,
+    transshipment count and total dwell hours. Grain is one row per
+    container_id; slice by origin and dest.
+  synonyms:
+    - container path
+    - container journeys
+datasets:
+  - name: shipping_gold_container_journeys
+    source: "{catalog}.gold.container_journeys"
+    primary_key: [container_id]
+    description: Gold container journeys, one row per container.
+    fields:
+      - name: container_id
+        expression:
+          sql: container_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the container journey.
+      - name: origin
+        expression:
+          sql: origin
+        datatype: String
+        dimension:
+          is_time: false
+        description: UN/LOCODE of the first recorded port on the journey.
+      - name: dest
+        expression:
+          sql: dest
+        datatype: String
+        dimension:
+          is_time: false
+        description: UN/LOCODE of the last recorded port on the journey.
+    metrics:
+      - name: transship_count
+        expression:
+          sql: SUM(source.transship_count)
+        datatype: Integer
+        description: >-
+          Distinct voyages on the journey minus one, summed over the selected
+          containers.
+      - name: total_dwell_hrs
+        expression:
+          sql: AVG(source.total_dwell_hrs)
+        datatype: Float
+        description: >-
+          Hours between the first and last recorded container event, averaged
+          over the selected containers.

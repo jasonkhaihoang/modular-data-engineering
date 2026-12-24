@@ -1,6 +1,7 @@
 """AC-20, TC-52: finance and shipping domains stay isolated in catalog, lake path and imports."""
 
 from __future__ import annotations
+import pytest
 
 import ast
 from pathlib import Path
@@ -23,6 +24,7 @@ def _imports(package: str) -> set[str]:
     return roots
 
 
+@pytest.mark.tc("TC-52")
 def test_catalog_and_path_isolation(monkeypatch, tmp_path):
     """TC-52: catalogs/paths are domain-scoped, tables disjoint, no cross-domain imports."""
     monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
@@ -31,10 +33,17 @@ def test_catalog_and_path_isolation(monkeypatch, tmp_path):
     assert uc.catalog_name("shipping") != uc.catalog_name("finance")
 
     assert uc.uc_name("gold_lc_exposure", domain="finance") == "finance_dev.gold.lc_exposure"
+    assert (
+        uc.uc_name("gold_document_discrepancies_and_causes", domain="finance")
+        == "finance_dev.gold.document_discrepancies_and_causes"
+    )
     assert uc.uc_name("gold_port_performance", domain="shipping") == (
         "shipping_dev.gold.port_performance"
     )
     assert delta_path("gold_lc_exposure", domain="finance") == tmp_path / "finance" / "gold" / "lc_exposure"
+    assert delta_path("gold_document_discrepancies_and_causes", domain="finance") == (
+        tmp_path / "finance" / "gold" / "document_discrepancies_and_causes"
+    )
     assert delta_path("gold_port_performance", domain="shipping") == (
         tmp_path / "shipping" / "gold" / "port_performance"
     )
@@ -44,10 +53,22 @@ def test_catalog_and_path_isolation(monkeypatch, tmp_path):
 
     from finance import pipeline as finance_pipeline
     from shipping import pipeline as shipping_pipeline
+    from finance.streaming import PRODUCTS as finance_rt
+    from shipping.streaming import PRODUCTS as shipping_rt
 
     assert set(finance_pipeline.ENTITIES).isdisjoint(shipping_pipeline.ENTITIES)
     assert set(finance_pipeline.GOLD_TABLES).isdisjoint(shipping_pipeline.GOLD_TABLES)
     assert set(finance_pipeline.SILVER_TABLES).isdisjoint(shipping_pipeline.SILVER_TABLES)
+    assert set(finance_pipeline.STREAMING_RT_TABLES) == {
+        "gold_document_late_presentation_ops_rt"
+    }
+    assert set(finance_pipeline.STREAMING_RT_TABLES).isdisjoint(
+        shipping_pipeline.STREAMING_RT_TABLES
+    )
+    assert set(finance_rt) == {"gold_document_late_presentation_ops_rt"}
+    assert set(finance_rt).isdisjoint(shipping_rt)
+    assert all(product.domain == "finance" for product in finance_rt.values())
+    assert all(product.domain == "shipping" for product in shipping_rt.values())
 
     assert "shipping" not in _imports("finance")
     assert "finance" not in _imports("shipping")

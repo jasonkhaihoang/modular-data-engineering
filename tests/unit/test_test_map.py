@@ -64,7 +64,7 @@ def test_plans_and_roadmap_require_no_tests():
 
 
 def test_functional_docs_run_docs_guardrails_only():
-    result = _select("docs/functional/platform/serving.md")
+    result = _select("docs/functional/platform/serving/README.md")
     assert result["jobs"] == ["unit-contract"]
     assert result["targets"] == {
         "unit-contract": [
@@ -178,6 +178,21 @@ def test_service_test_files_get_service_matrix_metadata():
             "name": "behavior/service/test_kafka_cdc.py",
             "tests": ["tests/behavior/service/test_kafka_cdc.py"],
             "services": "streaming",
+            "extra_args": ["-m", "service"],
+        }
+    ]
+
+
+def test_semantic_service_test_files_get_semantic_matrix_metadata():
+    test_file = "tests/behavior/service/test_cube_semantic.py"
+    result = _select(test_file)
+    assert "behavior-service-semantic" in result["jobs"]
+    assert result["targets"]["behavior-service-semantic"] == [test_file]
+    assert result["behavior_matrix"] == [
+        {
+            "name": "behavior/service/test_cube_semantic.py",
+            "tests": [test_file],
+            "services": "semantic",
             "extra_args": ["-m", "service"],
         }
     ]

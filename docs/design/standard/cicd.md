@@ -7,8 +7,19 @@ CI/CD is delivery process, not a functional capability: it has no spec under
 
 - Direct pushes to `main` are blocked (`.git/hooks/pre-push` → `scripts/pre-push.sh`).
   Changes land via branch + PR + merge.
+- Multi-ticket delivery uses an integration branch: each completed slice is
+  pushed and opened as a PR **into the integration branch** so CI runs per slice;
+  the integration branch keeps a draft PR into `main` and is marked ready only
+  after every slice's checks and verification evidence are complete. See
+  `docs/design/standard/plans.md`.
 - Pre-commit hygiene: `scripts/pre-commit.sh` runs `git diff --cached --check`
   (whitespace/conflict markers); install with `make install-hooks`.
+- Static standards gate: `make static-check` runs `scripts/static_check.py`
+  (dependency-free rules derived from `CODING_STANDARDS.md`: Python parse +
+  platform/domain import boundaries, `AGENTS.md` ≤100-line pointer check,
+  tracked-secret hygiene) and `ruff check src scripts tests` (rules in
+  `pyproject.toml`, pinned `ruff==0.14.10`). CI job `static-check` runs this on
+  every PR/push without selecting tests or needing services.
 - `pytest tests/` is the pre-merge gate with `service` and `live` markers
   registered and default excluding only `live` (`--strict-markers -m "not live"`):
   unit + contract logic/static/contract suites, behavior suites against real
@@ -28,13 +39,16 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   against Docker Desktop service containers (pre-pull images once; UC, Trino,
   Kafka, Apicurio).
 - Hosted CI lives in `.github/workflows/ci.yml` on `ubuntu-latest` workers; tests
-  run directly on the Linux runner (no test container or DinD). Each job creates
-  `.venv` (matching local `make` defaults) and installs `.[dev,dbt,streaming]`
-  (streaming job uses `.[dev,streaming]`).
+  run directly on the Linux runner (no test container or DinD). Test jobs create
+  `.venv` (matching local `make` defaults) and install `.[dev,dbt,streaming]`
+  (streaming job uses `.[dev,streaming]`); `static-check` runs on the runner
+  Python with only the pinned `ruff` installed.
   - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes selected `jobs`/`targets`/`matrix` outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
-  - `test-behavior`: dynamic matrix over every selected test file under `tests/behavior/` (including `tests/behavior/service/`); each matrix entry gets its own runner, and service-backed entries start the needed Compose services (`serving`, `streaming`, or `all` for a new unclassified service file). New test files under `tests/behavior/` are discovered automatically.
+  - `test-behavior`: dynamic matrix over every selected test file under `tests/behavior/` (including `tests/behavior/service/`); each matrix entry gets its own runner, and service-backed entries start the needed Compose services (`serving`, `streaming`, `semantic`, or `all` for a new unclassified service file). The semantic branch generates Cube models + Grafana dashboards and starts Cube, Superset, `superset-provision` and Grafana before running tests. New test files under `tests/behavior/` are discovered automatically.
   - `test-pipeline`: dynamic matrix over every selected test file under `tests/pipeline/`; new test files are discovered automatically.
-  - `unit-contract`: explicit unit/contract job
+  - `unit-contract`: explicit unit/contract job.
+  - `static-check`: always-on lint/coding-standard job (`scripts/static_check.py`
+    + `ruff==0.14.10`); no test-selection dependency, app dependencies or services.
 - PR concurrency: workflow group `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels any superseded in-progress run for the same PR/branch when a new commit is pushed.
 
 ## Non-goals

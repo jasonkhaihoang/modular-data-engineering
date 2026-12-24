@@ -50,6 +50,22 @@ jobs:
             python scripts/select_tests.py --all --github-output >> "$GITHUB_OUTPUT"
           fi
 
+  static-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install static-check tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff==0.14.10
+      - name: Run static checks and lint
+        run: |
+          python scripts/static_check.py
+          ruff check src scripts tests
+
   unit-contract:
     needs: select-tests
     if: contains(fromJSON(needs.select-tests.outputs.jobs), 'unit-contract')
@@ -103,13 +119,13 @@ jobs:
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Prepare local lake directory
-        if: matrix.services == 'serving' || matrix.services == 'all'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: mkdir -p data/lake
       - name: Start Unity Catalog and Trino
-        if: matrix.services == 'serving' || matrix.services == 'all'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: docker compose up -d unitycatalog trino
       - name: Wait for Unity Catalog and Trino
-        if: matrix.services == 'serving' || matrix.services == 'all'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:8082/api/2.1/unity-catalog/catalogs >/dev/null \
@@ -121,10 +137,63 @@ jobs:
           docker compose logs unitycatalog trino
           exit 1
       - name: Seed shipping and finance gold
-        if: matrix.services == 'serving' || matrix.services == 'all'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
           make run-shipping
           make run-finance
+      - name: Generate Cube models from Ossie inputs
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: make semantic-models ENV=dev
+      - name: Generate Grafana RT dashboards
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: make bi-grafana-dashboards
+      - name: Start Cube semantic layer and BI surfaces
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: docker compose up -d cube superset superset-provision grafana
+      - name: Wait for Cube
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:4000/livez >/dev/null \
+              && curl -fsS http://localhost:4000/readyz >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs cube trino unitycatalog
+          exit 1
+      - name: Wait for Superset and Grafana
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:18088/health >/dev/null \
+              && curl -fsS http://localhost:3000/api/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs cube superset superset-provision grafana trino unitycatalog
+          exit 1
+      - name: Wait for Superset provisioning
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            container_id=$(docker compose ps -aq superset-provision)
+            if [ -n "$container_id" ]; then
+              status=$(docker inspect -f '{{.State.Status}}' "$container_id")
+              if [ "$status" = "exited" ]; then
+                exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$container_id")
+                if [ "$exit_code" = "0" ]; then
+                  exit 0
+                fi
+                docker compose logs superset-provision
+                exit 1
+              fi
+            fi
+            sleep 2
+          done
+          docker compose logs superset-provision
+          exit 1
       - name: Start Kafka and Apicurio
         if: matrix.services == 'streaming' || matrix.services == 'all'
         run: docker compose --profile streaming up -d kafka apicurio
@@ -148,7 +217,7 @@ jobs:
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
         run: python scripts/run_selected_tests.py "$JOB_NAME"
       - name: Stop serving services
-        if: always() && (matrix.services == 'serving' || matrix.services == 'all')
+        if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all')
         run: docker compose down -v
       - name: Stop streaming services
         if: always() && (matrix.services == 'streaming' || matrix.services == 'all')

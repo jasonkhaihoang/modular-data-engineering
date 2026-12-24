@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from data_platform.cdc.producer import CdcProducer, CdcRecord
+from data_platform.cdc.producer import CdcProducer
 from data_platform.cdc.schema import avro_schema_from_odcs
 from data_platform.io import paths, writers
 from data_platform.streaming import (
@@ -19,7 +19,6 @@ from data_platform.streaming import (
     cdf_window,
 )
 from data_platform.streaming.ingest import run_bronze_micro_batch
-from finance.contracts.check import assert_product as assert_finance_product
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.cdc import TOPICS as SHIPPING_TOPICS
 from shipping.contracts.check import assert_product as assert_shipping_product
@@ -28,7 +27,7 @@ from shipping.contracts.check import load_contract
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 
 SHIPPING_PRODUCT = SHIPPING_PRODUCTS["gold_port_performance_rt"]
-FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_discrepancies_rt"]
+FINANCE_PRODUCT = FINANCE_PRODUCTS["gold_document_late_presentation_ops_rt"]
 
 EVENT_COLS = ["event_id", "container_id", "voyage_id", "port", "event_type", "event_time", "teu"]
 VOYAGE_COLS = [
@@ -41,7 +40,15 @@ VOYAGE_COLS = [
     "arr_planned",
     "arr_actual",
 ]
-PRES_COLS = ["presentation_id", "lc_id", "doc_type", "amount", "presented_date", "discrepancy_code"]
+PRES_COLS = [
+    "presentation_id",
+    "lc_id",
+    "doc_type",
+    "amount",
+    "presented_date",
+    "discrepancy_code",
+    "discrepancy_reason",
+]
 
 SHIPPING_EVENTS_V0 = [
     ("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-10T00:00:00", 2),
@@ -54,11 +61,14 @@ SHIPPING_VOYAGES = [
     ("Y2", "V1", "NLRTM", "USLAX", "2024-02-01T00:00:00", "2024-02-01T00:00:00", "2024-03-01T00:00:00", "2024-03-03T00:00:00"),
 ]
 FINANCE_PRES_V0 = [
-    ("P1", "L1", "INVOICE", 200.0, "2024-02-10T00:00:00", "NONE"),
-    ("P2", "L1", "INVOICE", 100.0, "2024-03-10T00:00:00", "LATE_PRESENTATION"),
-    ("P3", "L2", "BILL_OF_LADING", 50.0, "2024-03-15T00:00:00", "AMOUNT_MISMATCH"),
+    ("P1", "L1", "BILL_OF_LADING", 100.0, "2024-03-10T00:00:00", "LATE_PRESENTATION", "CARRIER_DELAY"),
+    ("P2", "L1", "BILL_OF_LADING", 120.0, "2024-03-11T00:00:00", "LATE_PRESENTATION", "PORT_DELAY"),
+    ("P3", "L1", "INVOICE", 200.0, "2024-02-10T00:00:00", "LATE_PRESENTATION", "SELLER_PROCESS"),
+    ("P4", "L2", "BILL_OF_LADING", 50.0, "2024-03-15T00:00:00", "AMOUNT_MISMATCH", "UNKNOWN"),
 ]
-FINANCE_PRES_V1 = [("P4", "L1", "INVOICE", 150.0, "2024-02-15T00:00:00", "NONE")]
+FINANCE_PRES_V1 = [
+    ("P5", "L1", "BILL_OF_LADING", 150.0, "2024-04-15T00:00:00", "LATE_PRESENTATION", "UNKNOWN")
+]
 
 
 def _write_cdf_table(spark, path, cols, v0, v1=None):
@@ -130,32 +140,38 @@ def _rows(df, cols):
     )
 
 
+@pytest.mark.tc("TC-60", "TC-79")
 def test_rt_examples(spark, tmp_path):
-    """TC-60, AC-25: RT candidates produce sane frames from CDF fixtures."""
+    """TC-60, TC-79, AC-25: RT candidates produce sane frames from CDF fixtures."""
     shipping_out, finance_out = _run_world(spark, tmp_path / "world")
     assert shipping_out.count() == 1
     assert_shipping_product(shipping_out, "gold_port_performance")
-    assert_finance_product(finance_out, "gold_document_discrepancies")
     assert shipping_out.filter(
         "avg_dwell_hrs < 0 OR on_time_pct < 0 OR on_time_pct > 100 OR total_teu <= 0"
     ).count() == 0
+    assert finance_out.count() == 1
     assert finance_out.filter(
-        "presentation_count < 0 OR discrepancy_count < 0 "
-        "OR discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100"
+        "doc_type <> 'BILL_OF_LADING' OR discrepancy_code <> 'LATE_PRESENTATION'"
     ).count() == 0
+    assert finance_out.filter("presentation_id is null").count() == 0
     row = shipping_out.collect()[0]
     assert row["locode"] == "SGSIN"
     assert row["total_teu"] == 7
     assert float(row["avg_dwell_hrs"]) == 48.0
     fin = finance_out.collect()[0]
-    assert fin["doc_type"] == "INVOICE"
-    assert fin["presentation_count"] == 2
-    assert fin["discrepancy_count"] == 0
+    assert fin["presentation_id"] == "P5"
+    assert fin["doc_type"] == "BILL_OF_LADING"
+    assert fin["discrepancy_code"] == "LATE_PRESENTATION"
+    assert fin["discrepancy_reason"] == "UNKNOWN"
+    assert fin["lc_id"] == "L1"
     # RT products are configured for native Iceberg via UC Iceberg REST
     assert SHIPPING_PRODUCT.sink_format == "iceberg"
     assert FINANCE_PRODUCT.sink_format == "iceberg"
+    assert FINANCE_PRODUCT.name == "gold_document_late_presentation_ops_rt"
+    assert "gold_document_discrepancies_rt" not in FINANCE_PRODUCTS
 
 
+@pytest.mark.tc("TC-61")
 def test_streaming_pipeline_deterministic(spark, tmp_path):
     """TC-61, AC-25: two runs over the same fixed CDF fixtures produce equal frames."""
     root = paths.LAKE_ROOT
@@ -166,17 +182,28 @@ def test_streaming_pipeline_deterministic(spark, tmp_path):
     s2, f2 = _run_world(spark, tmp_path / "run2")
     shipping_cols = ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"]
     finance_cols = [
-        "month",
+        "presentation_id",
+        "lc_id",
         "doc_type",
-        "presentation_count",
-        "discrepancy_count",
-        "discrepancy_rate_pct",
+        "amount",
+        "presented_date",
+        "discrepancy_code",
+        "discrepancy_reason",
     ]
     assert _rows(s1, shipping_cols) == _rows(s2, shipping_cols)
     assert _rows(f1, finance_cols) == _rows(f2, finance_cols)
     # temp Delta sinks only; the production lake is untouched
     assert (tmp_path / "run1" / "shipping" / "gold" / "port_performance_rt" / "_delta_log").exists()
     assert (tmp_path / "run2" / "shipping" / "gold" / "port_performance_rt" / "_delta_log").exists()
+    assert (
+        tmp_path
+        / "run1"
+        / "finance"
+        / "gold"
+        / "document_late_presentation_ops_rt"
+        / "_delta_log"
+    ).exists()
+    assert not (tmp_path / "run1" / "finance" / "gold" / "document_discrepancies_rt").exists()
     after = (
         {str(p) for p in root.rglob("*") if p.is_file()} if root.exists() else set()
     )
@@ -191,6 +218,7 @@ class _CollectingPublisher:
         self.records.append(value)
 
 
+@pytest.mark.tc("TC-58")
 def test_bronze_cdf_replay_idempotent(spark, tmp_path):
     """TC-58, AC-22, AC-25: CDC micro-batch into temp Delta bronze is CDF-enabled and replay-safe."""
     contract = load_contract("source_container_events")

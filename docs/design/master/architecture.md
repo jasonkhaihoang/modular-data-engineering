@@ -1,8 +1,25 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](domains/shipping.md), [finance](domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
+
+## Platform vs domain boundary
+
+The repository separates shared platform/infrastructure functionality from
+domain business logic so a change can be classified before it is made.
+
+| Layer | Owns | Lives in | Must not |
+|---|---|---|---|
+| **Platform / infrastructure** | Lakehouse seams, shared ingestion/transformation/streaming shells, dbt batch engine, orchestration, catalog/serving, semantic-layer runtime (Ossie validation/transpilation, Cube), contract/Avro mechanics, behavior-test harness, CI and local service wiring | `src/data_platform/`, `dbt/shared/`, `scripts/`, `.github/`, Compose and runtime config, `docs/functional/platform/`, `docs/design/master/` | Contain domain business rules or import `shipping` / `finance` |
+| **Domain functionality** | Domain language and business rules, contracts/specs, generators, dbt models, streaming products, domain pipelines/DAG bindings, semantic models, KPIs and dashboard content | `src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/` (M4), `docs/functional/domains/<domain>/README.md`, `docs/design/domains/<domain>.md` | Import another domain or duplicate platform mechanics |
+
+**Change classification:** if a change alters a shared mechanism every domain
+uses, it is platform/infrastructure; if it changes what one domain means,
+calculates or exposes, it is domain functionality. A change that does both is
+split into a platform change plus domain wiring. `test_domain_isolation.py`
+enforces that platform imports neither domain and domains never import each
+other.
 
 ## 1. Principles
 
@@ -13,6 +30,7 @@ Domain designs carry business semantics only — ubiquitous language, semantic l
 5. Store injection seam: pipelines and shells take a `TableStore` (`DeltaStore` for real and temporary Delta lakes; `MemoryStore` only as the explicit seam adapter test for TC-20/TC-31).
 6. Airflow orchestrates, never executes: one DAG per domain triggers dbt, streaming jobs and verify tasks.
 7. Batch is the default path; streaming is selective for near-real-time products; `dev | test | prod` separated at catalog level (`<domain>_<env>`, schemas `bronze|silver|gold`); Ossie is the canonical semantic model executed by Cube.
+8. The semantic layer is platform runtime over domain-owned Ossie inputs: one shared Cube deployment, domain-prefixed cubes/views, build-time generation with the pinned Apache Ossie Cube converter, and Trino pushdown with no cache/pre-aggregations.
 
 ## 2. System view
 
@@ -44,7 +62,9 @@ flowchart TB
     subgraph SERVE[Serving]
         UC[Unity Catalog<br/>domain_env catalogs]
         TR["Trino read-only<br/>Iceberg REST via UC"]
-        CUBE[Cube semantic layer<br/>pushdown · no cache]
+        OSSIE[semantic/<domain><br/>domain-owned Ossie]
+        GEN[platform semantic generator<br/>pinned Ossie→Cube]
+        CUBE[Cube semantic layer<br/>shared · domain-prefixed views<br/>pushdown · no cache]
         BI[Superset · Grafana · DBeaver]
     end
     PG1 --> DBZ
@@ -67,8 +87,9 @@ flowchart TB
     TR -->|Iceberg REST: metadata + vended creds| UC
     TR -->|reads gold files with vended creds| GLD
     TR -->|reads gold files with vended creds| RT
+    OSSIE --> GEN --> CUBE
     CUBE -->|pushdown SQL| TR
-    BI -->|queries| CUBE
+    BI -->|Cube SQL API| CUBE
     BI -->|ad hoc SQL| TR
 ```
 
@@ -76,7 +97,7 @@ _Diagram source: [`diagrams/system-overview.mmd`](diagrams/system-overview.mmd)_
 
 - **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
 - **Streaming (selective):** Postgres OLTP → **Debezium** → **Kafka** (Avro + Schema Registry, one topic per table, partitions by key) → **Spark Structured Streaming** micro-batch → bronze append-only (CDF) → Delta CDF → selected near-real-time silver/gold `*_rt` products.
-- **Serving:** Unity Catalog (catalog + governance + credential vending; Entra ID OIDC U2M/M2M) → **Trino** (read-only Iceberg REST catalog: standard gold read as Iceberg over Delta **UniForm**, `*_rt` gold as **native Iceberg**) → **Cube** semantic layer (pushdown, no caching) → **Superset** / **Grafana** / **DBeaver**.
+- **Serving:** Unity Catalog (catalog + governance + credential vending; Entra ID OIDC U2M/M2M) → **Trino** (read-only Iceberg REST catalog: standard gold read as Iceberg over Delta **UniForm**, `*_rt` gold as **native Iceberg**) → **Cube** semantic layer (shared, domain-prefixed views, pushdown, no caching) → **Superset** / **Grafana** / **DBeaver**. Domain-owned Ossie models generate Cube models at build/start through the pinned Apache Ossie Cube converter.
 - **Deployment:** Docker Compose now; Kubernetes with namespace topology as the target; MinIO (S3-compatible) as the lakehouse object-storage target. Stack target: Spark 4.x + Delta 4.x + Unity Catalog 0.8 + UC Spark connector 0.8 + dbt-spark with Spark 4 support.
 
 ## 3. Sources and CDC (Kafka)
@@ -145,7 +166,7 @@ Two independent micro-batch speeds:
 1. **CDC → bronze (5-minute SLA):** Spark Structured Streaming reads Kafka (Avro), applies the contract gate, appends valid rows to bronze Delta (with `delta.enableChangeDataFeed=true`), and writes rejects to the bronze quarantine table. Trigger: processing time **5 minutes**; checkpointed; no business transformation in this job.
 2. **Delta CDF → selected near-real-time products (default 30-minute SLA, configurable per product 1–50 min):** for selected use cases only, Spark Structured Streaming reads Delta CDF (`readChangeFeed=true`) from bronze and/or silver, runs the micro-batch transformation (SQL syntax, same business rules as the batch model) inside `foreachBatch`, and MERGEs into the dedicated **native Iceberg** `gold_*_rt` table via the UC Iceberg REST catalog (no UniForm conversion lag). Bronze/silver CDF is the intra-lake change stream; Kafka is only the ingestion backbone.
 
-- **Streaming products** live in the `gold` schema with an `_rt` suffix (`gold_port_performance_rt`, `gold_document_discrepancies_rt`) as **native Iceberg** tables written through UC Iceberg REST; any internal `silver_*_rt` staging stays Delta. They feed operational near-real-time dashboards; standard `silver`/`gold` remain batch (standard gold Delta UniForm for Trino).
+- **Streaming products** live in the `gold` schema with an `_rt` suffix as **native Iceberg** tables written through UC Iceberg REST; any internal `silver_*_rt` staging stays Delta. They feed operational near-real-time dashboards; standard `silver`/`gold` remain batch (standard gold Delta UniForm for Trino). Domain-specific RT table inventories live in the domain designs (`domains/shipping.md`, `domains/finance.md`).
 - **Single writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze. No table has two writers.
 - **Semantics:** event-time watermarks per stream; idempotent `foreachBatch` MERGE on natural keys; checkpoints in durable shared storage (local volume in Compose, MinIO/PVC in K8s); Delta CDF retention configured per table (e.g. 7 days local).
 - **Why CDF:** incremental dbt batch models, RT micro-batches, SCD2 dimensions, and accumulated/periodic snapshots all consume the same change feed.
@@ -154,11 +175,29 @@ Two independent micro-batch speeds:
 
 - **CDC transport + schema gate:** `data_platform.cdc` owns topic layout (`<domain>.<entity>.cdc`, natural-key key, 3 partitions default), ODCS→Avro derivation (row + Debezium 2.x envelope wire schema), structural validation and backward-compatibility checks, the Apicurio/Confluent-compatible registry client, the producer structural gate, and `setup.py` (topics + schema alignment + Debezium connector registration). `cdc/debezium/*.json` configures Debezium Postgres per domain; `cdc/oltp/*.sql` defines the OLTP tables. `setup.py` registers ODCS-derived envelopes for new subjects and otherwise aligns the registered schema's `after` row fields with ODCS (Debezium auto-registers its own `Envelope`), refusing misaligned schemas.
 - **Streaming bronze:** `data_platform.streaming.ingest` decodes both Confluent (5-byte) and Apicurio/Debezium legacy (9-byte) Avro framing, applies the domain contract gate as a safety net, quarantines poison/contract breaches with reason codes, and appends to bronze Delta with CDF enabled using per-`batch_id` Delta `txnAppId`/`txnVersion` for idempotent checkpoint replay. `streaming.cli` runs Kafka → bronze (5 min default, `--available-now` for smoke).
-- **RT products:** `data_platform.streaming.rt` + `iceberg.py` implement `RtProduct` (default 30 min, 1–50 configurable), `foreachBatch` SQL over `rt_changes` + snapshot views, idempotent natural-key MERGE, and native Iceberg sinks through UC Iceberg REST (`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`, catalog `uc_iceberg`, warehouse `<domain>_dev`); `DeltaRtSink` covers behavior temp sinks. Products: `shipping.streaming.gold_port_performance_rt`, `finance.streaming.gold_document_discrepancies_rt`.
+- **RT products:** `data_platform.streaming.rt` + `iceberg.py` implement `RtProduct` (default 30 min, 1–50 configurable), `foreachBatch` SQL over `rt_changes` + snapshot views, idempotent natural-key MERGE, optional `retract_sql` retraction of rows leaving a product filter (same delete-then-upsert lifecycle in `DeltaRtSink` and `IcebergRtSink`), and native Iceberg sinks through UC Iceberg REST (`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`, catalog `uc_iceberg`, warehouse `<domain>_dev`); `DeltaRtSink` covers behavior temp sinks. Domain-owned RT products are listed in the domain designs.
 - **Watermark reference ingestion:** `data_platform.watermark.ingest_watermark` appends rows newer than the persisted `updated_at` watermark (plus late new keys), quarantines bad watermarks, and leaves reruns idempotent; `shipping` routes `cppi` through it and dbt `silver_port_reference_history` is an SCD2 snapshot over the snapshots.
-- **Live validation (local Compose):** Debezium Postgres → Kafka KRaft → Spark Structured Streaming bronze (CDF enabled; checkpoint resumed after an OLTP update: 1 → 2 rows) and Spark → UC Iceberg REST → native Iceberg `gold_port_performance_rt` / `gold_document_discrepancies_rt` (2/3 rows; UC `ICEBERG`/`MANAGED`) → Trino `shipping_dev`/`finance_dev` (counts/bounds match; no UniForm). Replaying the CDF window into the Iceberg sink kept the natural-key count unchanged. UC 0.8 needs `UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` for managed Iceberg creates; MinIO credential vending + Entra OIDC remain M5/tenant items (ADR 0007/0008/0009). Finance Debezium connector config exists but only shipping was exercised against live Debezium; finance RT was validated from CDF fixtures against `finance_dev`.
+- **Live validation (local Compose):** Debezium Postgres → Kafka KRaft → Spark Structured Streaming bronze (CDF enabled; checkpoint resumed after an OLTP update) and Spark → UC Iceberg REST → native Iceberg RT products (UC `ICEBERG`/`MANAGED`) → Trino `shipping_dev`/`finance_dev` (counts/bounds match; no UniForm). Replaying the CDF window into the Iceberg sink kept the natural-key count unchanged. UC 0.8 needs `UC_STORAGE_ROOT_TABLES=${PWD}/data/lake` for managed Iceberg creates; MinIO credential vending + Entra OIDC remain M5/tenant items (ADR 0007/0008/0009). Finance Debezium connector config exists but only shipping was exercised against live Debezium; finance RT was validated from CDF fixtures against `finance_dev`.
 
-## 6. Layer responsibilities
+## 6. Medallion architecture and layer responsibilities
+
+### 6.1 Medallion layers
+
+Platform governance owns the shared layer contract: write mode, table format,
+contract placement and catalog/serving boundary. Domain designs own the
+domain-specific table and semantic-view inventory per layer.
+
+| Layer | Platform write/format rule | Contract and quality boundary | Domain ownership |
+|---|---|---|---|
+| **Bronze** | Append-only immutable batch history on Delta; CDF enabled where required; batch snapshots, reference/watermark ingestion and CDC streaming append valid rows; quarantine tables hold rejected rows | Source ODCS gate + quarantine schema (`reason_code`, `rejected_at`, `source_table`); no dedupe or business rules in bronze | Domain source specs, entity names and contract gates |
+| **Silver** | Cleaned/conformed Delta tables via dbt incremental models; merge-after-audit; quarantine models preserve reject reasons; SCD2 snapshots where required | Domain validation rules, dbt data tests, quarantine reason codes | Domain business rules and silver models |
+| **Gold (batch)** | Business products at documented grain via dbt merge-on-keys; Delta with UniForm metadata for Trino serving; product contract checks | Product ODCS contracts, domain invariants, `run_verify` checks | Domain product definitions, grains and KPIs |
+| **Gold (RT)** | Streaming-owned native Iceberg `*_rt` products through UC Iceberg REST; idempotent natural-key MERGE from Delta CDF; no UniForm lag; one writer per table | Domain operational semantics and RT SQL tests; catalog serving via Trino | Domain RT product definitions and queues |
+
+Domain-specific table names, views and product-to-layer mappings live in
+`docs/design/domains/shipping.md` and `docs/design/domains/finance.md`.
+
+### 6.2 Pipeline responsibilities
 
 | Layer | Code | Allowed to do | Forbidden |
 |-------|------|---------------|-----------|
@@ -169,7 +208,7 @@ Two independent micro-batch speeds:
 | contracts | platform ODCS primitives + domain specs/rules; Avro + Schema Registry | source/product gates, YAML-driven enforcement, wire-schema compatibility | transforms, I/O |
 | quarantine | platform `quarantine.py` + dbt reject models | single reject schema (`reason_code, rejected_at, source_table`) | layer-specific logic |
 | io | platform `io/` (`TableStore` seam, UC, Trino, naming, storage root) | all Spark/Trino read/write behind logical names and configurable storage URIs | transforms |
-| semantic | per-domain Ossie model → Cube | canonical metric definitions, pushdown to Trino, no caching | duplicated metric definitions |
+| semantic | domain-owned `semantic/<domain>/` Ossie → platform generator → shared Cube; dashboard configs per domain | canonical metric definitions, generation-time env resolution, domain-prefixed views, pushdown to Trino, no caching | domain business logic in platform generator, duplicated metric definitions |
 | orchestration | per-domain `pipeline.py` / dbt job + DAG | wire ingestion, dbt, streaming, verify tasks | business logic |
 
 ## 7. Module map (repo layout)
@@ -189,18 +228,23 @@ src/
     streaming/         ingest.py (Kafka→bronze CDF + quarantine) · rt.py (Delta CDF→RT MERGE, sinks) ·
                        iceberg.py (native Iceberg via UC Iceberg REST) · cli.py
     watermark.py       updated_at watermark ingestion for non-CDC reference sources
+    semantic/          Ossie model contract validation, env-catalog resolution, pinned Apache Ossie→Cube
+                       generation (build-time artifact; no committed generated Cube files)
   shipping/            shipping domain (see domains/shipping.md)
-    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (gold_port_performance_rt) · pipeline.py
+    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (domain RT products) · pipeline.py
   finance/             finance / trade-finance domain (see domains/finance.md)
-    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (gold_document_discrepancies_rt) · pipeline.py
+    generate/ · contracts/ (rules + specs) · bronze/ingest.py ·
+    streaming/ (domain RT products) · pipeline.py
 cdc/oltp/              Postgres OLTP DDL per domain (cdc/oltp/shipping_schema.sql, finance_schema.sql)
 cdc/debezium/          Debezium Postgres connector configs per domain (cdc/debezium/*-connector.json)
 dbt/shipping/          shipping dbt project (silver + gold models, macros, schema/singular tests)
 dbt/finance/           finance dbt project
 conf/spark-thriftserver.conf   Spark Thrift Server (Delta extensions) config
 scripts/start_thriftserver.sh  local/Compose Thrift Server launcher
-semantic/shipping/     canonical Ossie semantic model
-semantic/finance/      canonical Ossie semantic model
+semantic/shipping/     canonical domain-owned Ossie semantic model
+semantic/finance/      canonical domain-owned Ossie semantic model
+dashboards/<domain>/   versioned Superset/Grafana dashboard content (domain-owned)
+scripts/               local/CI helpers including generated-model and BI dashboard provisioning
 dags/                  one Airflow DAG per domain (shipping.py, finance.py)
 tests/                 unit/ (pure/static logic) + contract/ (schema validation per domain) + behavior/ (seam, shell, streaming, dbt on real temp Delta) + pipeline/ (composed behavior batch & streaming per domain) + live/ (opt-in UC/Trino/Kafka/Entra/Docker)
 data/lake/<domain>/    delta lake: raw/bronze/silver/gold + control (local FS dev / MinIO target)
@@ -216,12 +260,35 @@ Platform shells hold mechanics parameterized by domain rules; domain bindings in
 ## 8. Serving, semantic layer, contracts and visualization
 
 - **Catalog + query:** Unity Catalog `<domain>_<env>` catalogs (`bronze|silver|gold` schemas, including `*_rt` tables) are the governance/catalog plane: table identity, privileges, and short-lived credential vending. Spark/dbt write bronze/silver as Delta and standard gold as Delta **UniForm**; streaming writes `gold_*_rt` as **native Iceberg** through UC Iceberg REST.
-- **Trino serving path:** Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>` (`trino/catalog/<domain>_<env>.properties`), against UC's Iceberg REST catalog (`/api/2.1/unity-catalog/iceberg`). On the MinIO/S3 target (M5) `iceberg.rest-catalog.vended-credentials-enabled=true` gives Trino metadata, privileges and short-lived MinIO/S3 credentials from UC; local dev has no object-store vending and reads the mounted lake with `fs.local.enabled=true` (ADR 0008). Trino reads standard gold UniForm Delta files (published to UC via `uc.publish_uniform_table`) and, when streaming lands, `*_rt` native Iceberg files — **no standing MinIO keys in Trino**. DBeaver/Cube/BI query Trino.
+- **Trino serving path:** Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>` (`trino/catalog/<domain>_<env>.properties`), against UC's Iceberg REST catalog (`/api/2.1/unity-catalog/iceberg`). On the MinIO/S3 target (M5) `iceberg.rest-catalog.vended-credentials-enabled=true` gives Trino metadata, privileges and short-lived MinIO/S3 credentials from UC; local dev has no object-store vending and reads the mounted lake with `fs.local.enabled=true` (ADR 0008). Trino reads standard gold UniForm Delta files (published to UC via `uc.publish_uniform_table`) and `*_rt` native Iceberg files — **no standing MinIO keys in Trino**. DBeaver/Cube/BI query Trino.
 - **Auth & governance:** Entra ID OIDC is the IdP — U2M tokens for humans/BI, M2M service principals for Airflow, dbt/Spark, streaming, Trino/Cube; UC authorizes (OPA/Casbin) and vends credentials; Trino passes bearer tokens to UC.
-- **Semantic layer:** **Cube** (execution engine; model imported from the canonical Ossie model), one set of cubes/views per domain on Trino gold tables. KPI names, formulas, grain and dimensions come from the domain designs (shipping: vessel calls, TEU, avg dwell, on-time %; finance: LC exposure, utilization %, discrepancy rate %). Cube exposes SQL (Postgres wire), REST and GraphQL APIs; BI connects to Cube's SQL API. **Queries push down to Trino — no pre-aggregations or caching for now.**
-- **Apache Ossie (formerly OSI):** the **canonical semantic model format** — a vendor-neutral YAML spec for datasets, fields, relationships, metrics and AI context. Author each domain's semantic model in Ossie as the single source of truth; import/transpile it into Cube for execution (Cube's Ossie converter supports import and export); later generate Power BI/Fabric semantic models (TMSL/TMDL) via the Apache Ossie Microsoft converter. One definition, many consumers.
-- **Visualization:** **Superset** for governed dashboards (via Cube SQL API; raw exploration via Trino) and **Grafana** for near-real-time operations dashboards (RT gold tables). If Superset's default aesthetics are insufficient, **Metabase** (cleaner UI, connects to the Postgres-compatible Cube SQL API) is the fallback; Lightdash is dbt-native but overlaps with Cube's semantic layer. DBeaver for analyst ad hoc.
 - **Contracts & quality:** ODCS per domain for source tables and products; the Avro registry schema is the wire form of the CDC source contract (producer-side structural gate + Schema Registry compatibility). Lakehouse business rules are enforced by dbt data tests and unit tests at silver/gold; runtime fail-safes: bronze contract gate + quarantine, dbt tests/quarantine models, and product asserts. Bad records are quarantined with reason codes, never silently dropped.
+
+### 8.1 M4 semantic layer and visualization design
+
+**Build/run flow:**
+
+```text
+semantic/<domain>/*.ossie.yaml (domain-owned, environment-agnostic)
+  -> data_platform.semantic validation (pure; rejects unknown fields/metrics/relationships)
+  -> data_platform.semantic generation (resolve <domain>_<env>; pinned Apache Ossie Cube converter)
+  -> generated Cube model (build/start artifact; never committed; domain-prefixed cubes/views)
+  -> shared Cube in platform-serving -> read-only Trino catalogs -> Unity Catalog
+  -> Superset governed dashboards + Grafana RT ops dashboards via Cube SQL API
+```
+
+- **Modules and ownership:**
+  - Domain input: `semantic/shipping/` and `semantic/finance/` own the Ossie model contents: datasets, fields, dimensions, relationships, metrics and AI context. Models are environment-agnostic; no domain business rules move into the platform.
+  - Platform module `data_platform.semantic`: pure validation core (canonical Ossie contract + domain coverage contract — required views, gold datasets, dimensions, metrics and AI context; rejects malformed/unknown/duplicate references) + imperative generation shell (`python -m data_platform.semantic generate --domain <domain> --env <env>`: resolve `<domain>_<env>`, invoke the pinned `apache-ossie-cube` converter from `apache/ossie-converters/cube`, verify domain-prefixed views/cubes, metric provenance and absence of pre-aggregations/caching, write build/start output atomically). The converter is a pinned Git dependency at `apache/ossie-converters` commit `fb84844e4a24c2db009b94573c3584e628661fc1` (`cube/`); the generated model is written under the gitignored `build/cube/model` directory, so generated Cube files are build artifacts, not committed and there is no committed generated-file drift.
+  - Serving/BI wiring: one shared Cube deployment in `platform-serving` (Cube 1.7+); domain-prefixed generated cubes/views; one Trino read-only connection able to query both domain catalogs. Superset (`platform-bi`) and Grafana query Cube's SQL API; `dashboards/<domain>/` holds versioned dashboard content, imported at startup by a platform provisioning script. Local auth is read-only/no-auth placeholder; Entra token propagation Cube → Trino → UC stays M5.
+- **Domain semantic inventories:** Ossie dataset inventories, Cube view names and domain-specific semantic decisions live in the domain designs (`domains/shipping.md`, `domains/finance.md`). The platform enforces domain-prefixed views, generation-time environment resolution, no pre-aggregations/caching and the Ossie model contract.
+- **Execution rules:** Cube exposes SQL (Postgres wire), REST and GraphQL; every query pushes down to read-only Trino; **no pre-aggregations or caching**; Cube writes nothing to Trino/UC/lake. Domain-prefixed cubes/views prevent collisions in the shared deployment. Environment is selected at generation time, so one generated model serves the selected `<domain>_<env>` catalogs.
+- **Dashboard and visual gate:** Superset is the governed KPI surface for both domains; Grafana is the RT operations surface, querying Cube's SQL API (not direct Trino). Before full dashboard work, one thin dashboard per domain (representative KPI content identified in the domain designs) is built in Superset and Metabase for a visual comparison; the priority is balanced clarity and readability. The chosen tool is recorded before full M4 dashboards.
+  - **Visual-gate outcome (M4 #44, recorded in [`docs/verification/m4/visual-gate.md`](../../verification/m4/visual-gate.md)):** thin shipping (`shipping_port_performance`) and finance (`finance_document_discrepancies` / `finance_discrepancy_causes`) prototypes ran in both Superset and Metabase over Cube's SQL API with no duplicated metric formulas. After reviewing the captured surfaces for balanced clarity and readability, **Superset remains the governed KPI tool** and **Metabase stays prototype-only as the fallback** (not a permanent stack dependency). The report records the evaluation evidence, KPI parity, runbook and cleanup; this is the implementer decision from the visual review, and no separate user approval is claimed.
+  - **Governed Superset implementation (M4 #45):** `dashboards/<domain>/governed.yaml` is the versioned source for full KPI dashboards covering every semantic view in each domain contract; the permanent `superset` service plus one-shot `superset-provision` service (lightweight pinned provisioning image) import them idempotently at startup over Cube's SQL API.
+  - **Grafana RT operations implementation (M4 #46):** `dashboards/<domain>/operations_rt.yaml` is the versioned source for the near-real-time operational dashboards; `render-grafana` emits deterministic JSON into `build/grafana/dashboards`, loaded by Grafana file provisioning at startup through the versioned `conf/grafana/provisioning/` datasource (`cube:15432`, Postgres wire) and provider. No Grafana dashboard connects directly to Trino.
+- **Testing/CI strategy:** offline unit/contract tests validate Ossie model contracts, env resolution, domain-prefixed generation, deterministic output, rejection of malformed inputs and absence of pre-aggregations/caching. Service-backed behavior tests (marker `service`, Compose UC/Trino/Cube/Superset/Grafana; new `semantic` service kind in the targeted-test selector, skipping cleanly when services are down) verify model load, Cube SQL/REST/GraphQL queries, pushdown/no-cache freshness, parity with gold/Trino, read-only boundary and provisioned dashboard queries.
+- **AC mapping:** AC-27 → domain Ossie model contract + platform validation/generation with domain-prefixed deterministic output; AC-28 → Cube/Trino pushdown, no cache and KPI parity; AC-29 → Superset/Grafana governed dashboards, versioned provisioning and visual-gate decision; AC-30 → offline + service-backed semantic test harness and [M4 semantic stack runbook](../../runbooks/m4-semantic-stack.md).
 
 ## 9. Testing strategy
 
@@ -252,7 +319,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   tiny temp Delta fixtures through the Spark Thrift Server, with session
   fixtures in `tests/behavior/dbt/conftest.py` so splitting files does not
   multiply dbt runs. No production `data/lake/` writes; `MemoryStore` is not
-  used in behavior/behavior paths. Defends AC-1, AC-2, AC-14.
+  used in behavior/pipeline paths. Defends AC-1, AC-2, AC-14.
 - **Pipeline — composed behavior (real temporary Delta):**
   `tests/pipeline/test_shipping_pipeline.py` and
   `tests/pipeline/test_finance_pipeline.py` run `run_synthetic(... lake_root=...)`
@@ -311,7 +378,8 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   Debezium Connect, OLTP Postgres) exercised Debezium → Kafka → Spark
   Structured Streaming bronze (CDF + checkpoint resume) and Spark → UC Iceberg
   REST → native Iceberg RT → Trino reads (`shipping_dev.gold.port_performance_rt`,
-  `finance_dev.gold.document_discrepancies_rt`), with replay idempotency
+  and the finance RT table since replaced in M4 by
+  `gold_document_late_presentation_ops_rt`), with replay idempotency
   checked against the Iceberg sink. Live Kafka/registry tests live under
   `tests/behavior/service/` and skip cleanly when services are stopped; MinIO vending and
   Entra OIDC remain user-tenant/M5 items.
@@ -320,12 +388,23 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 - **Suite budget:** unit + contract suite < 5 min; the behavior/pipeline suite
   may run longer — both run locally now and join CI/CD later (see roadmap).
   Defends AC-9, AC-17.
+- **Semantic layer (M4):** offline unit/contract checks cover Ossie validation,
+  env-catalog resolution, domain-prefixed Cube generation, deterministic output
+  and no pre-aggregations/caching; service-backed semantic behavior tests run
+  against real Compose UC/Trino/Cube/Superset/Grafana with the `semantic`
+  service metadata and skip when services are down. Defends AC-27, AC-28,
+  AC-29, AC-30.
 - **Traceability and docs references:** `tests/unit/test_traceability.py`
-  enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and the
-  `## Test cases` section; `tests/unit/test_docs_references.py` checks documented
-  test file/function references resolve. Canonical design docs = master
-  architecture + domain designs. dbt tests and streaming tests carry AC/TC
-  citations.
+  enforces AC→design, AC→test, AC→TC, TC→test, unique TC IDs, and each
+  functional spec's `coverage/README.md` `## Test cases` section; TC→test
+  coverage is derived from `@pytest.mark.tc("TC-N", ...)` metadata on test
+  functions across unit, contract, behavior and pipeline suites (pending TCs
+  are the remaining uncovered set). Functional specs live at
+  `docs/functional/<area>/<spec>/README.md`; their `coverage/` also records
+  non-test verification mechanisms (smoke commands, snapshots, mutation proofs),
+  checked at the evidence walk. `tests/unit/test_docs_references.py` checks
+  documented test file/function references resolve. Canonical design docs =
+  master architecture + domain designs.
 
 ## 10. Deployment and storage
 
@@ -389,7 +468,7 @@ flowchart TB
     TR -->|reads gold files with vended creds| MINIO
     CUBE -->|pushdown SQL| TR
     SUP -->|SQL API| CUBE
-    GRF -->|SQL| TR
+    GRF -->|SQL API| CUBE
     UC -. validates JWT / JWKS .-> IDP
     TR -. OIDC token .-> IDP
 ```
@@ -416,6 +495,9 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 | Spark runtime | local pip + Java 17 | zero infra, fast tests |
 | Format | raw Parquet → Delta bronze/silver/gold | Parquet landing; Delta time-travel + schema enforcement |
 | Generator | seeded, in-repo, per domain | reproducible dirty data, no credentials |
+| Semantic topology | one shared Cube; domain-prefixed cubes/views; env resolved at generation time; one Trino connection over `<domain>_<env>` catalogs | simplest shared serving; no member collisions; environment-neutral Ossie models |
+| Ossie conversion | pinned `apache-ossie-cube` Git dependency (`apache/ossie-converters` commit); build/start generation; generated Cube files not committed; CI verifies behavior | upstream Apache converter; no drift from committed generated artifacts; deterministic |
+| BI visual gate | Superset KPI + Grafana RT via Cube SQL API; versioned configs imported at startup; thin Superset vs Metabase prototype before full dashboards | single metric definition path; repeatable provisioning; visual fit decided before full build; M4 #44 recorded Superset as governed KPI tool with Metabase prototype-only fallback (`docs/verification/m4/visual-gate.md`) |
 
 ## 12. Roadmap
 

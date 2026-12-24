@@ -81,6 +81,7 @@ SAMPLE_ROWS = {
             "amount": 100.0,
             "presented_date": "2024-02-01T00:00:00",
             "discrepancy_code": "NONE",
+            "discrepancy_reason": None,
         },
     },
 }
@@ -100,6 +101,7 @@ def _all_entities():
             yield domain, contract, entity, spec
 
 
+@pytest.mark.tc("TC-56")
 def test_odcs_avro_alignment():
     """TC-56, AC-21: ODCS columns align with Avro fields, topic keys and subjects."""
     for domain, contract, entity, spec in _all_entities():
@@ -167,6 +169,7 @@ def test_odcs_avro_alignment():
         assert decoded["op"] == "c"
 
 
+@pytest.mark.tc("TC-56")
 def test_odcs_alignment_structural_breaches_detected():
     """TC-56: structural breaches (missing/unknown/null/type) are reported per field."""
     contract = load_shipping_contract(SHIPPING_CONTRACT)
@@ -188,6 +191,16 @@ def test_odcs_alignment_structural_breaches_detected():
     lc_schema = row_avro_schema(contract_fin, "letters_of_credit", namespace="finance")
     lc = SAMPLE_ROWS["finance"]["letters_of_credit"]
     assert validate_record({**lc, "amount": None}, lc_schema) == ["null_required:amount"]
+
+    presentation_schema = row_avro_schema(contract_fin, "presentations", namespace="finance")
+    presentation = SAMPLE_ROWS["finance"]["presentations"]
+    assert validate_record(presentation, presentation_schema) == []
+    assert validate_record(
+        {**presentation, "discrepancy_reason": "SELLER_PROCESS"}, presentation_schema
+    ) == []
+    assert validate_record(
+        {**presentation, "discrepancy_reason": None}, presentation_schema
+    ) == []
 
     cppi_schema = row_avro_schema(
         load_shipping_contract("source_cppi"), "cppi", namespace="shipping"
@@ -214,6 +227,7 @@ def test_odcs_alignment_structural_breaches_detected():
     ) == ["null_required:locode"]
 
 
+@pytest.mark.tc("TC-56")
 def test_producer_gate_rejects_structural_breach_and_never_publishes():
     """TC-56: invalid payloads raise at the producer gate and are not sent to Kafka."""
     contract = load_shipping_contract(SHIPPING_CONTRACT)
@@ -251,6 +265,7 @@ def test_producer_gate_rejects_structural_breach_and_never_publishes():
     assert len(publisher.sent) == 1
 
 
+@pytest.mark.tc("TC-56")
 def test_incompatible_schema_rejected():
     """TC-56: schema evolution gate rejects breaking changes, accepts backward-compatible ones."""
     contract = load_shipping_contract(SHIPPING_CONTRACT)
@@ -307,6 +322,7 @@ def test_incompatible_schema_rejected():
     assert all(method == "GET" for method, _, _ in calls)
 
 
+@pytest.mark.tc("TC-56")
 def test_schema_registry_registers_odcs_schemas():
     """TC-56: registry registration is idempotent and returns a schema id."""
     contract = load_finance_contract(FINANCE_CONTRACT)

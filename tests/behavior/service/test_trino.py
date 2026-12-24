@@ -15,7 +15,7 @@ TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 ICEBERG_REST = f"{CATALOG_URL}/api/2.1/unity-catalog/iceberg"
 GOLD = ("port_performance", "voyage_economics", "container_journeys")
-FINANCE_GOLD = ("lc_exposure", "portfolio_summary", "document_discrepancies")
+FINANCE_GOLD = ("lc_exposure", "portfolio_summary", "document_discrepancies_and_causes")
 
 
 def _trino_up() -> bool:
@@ -48,6 +48,7 @@ def registered():
     return TRINO_URL
 
 
+@pytest.mark.tc("TC-64")
 def test_trino_reads_via_uc_iceberg_rest(registered):
     """TC-64: UC Iceberg REST lists standard gold UniForm tables and Trino reads them."""
     catalogs = {row[0] for row in trino.query("SHOW CATALOGS", registered)}
@@ -62,6 +63,7 @@ def test_trino_reads_via_uc_iceberg_rest(registered):
     assert set(GOLD) <= rest_tables
 
 
+@pytest.mark.tc("TC-29")
 def test_trino_count_matches_lake(spark, registered):
     """TC-29, AC-13: Trino count matches the lake row count for every shipping gold product."""
     store = DeltaStore(spark)
@@ -72,6 +74,7 @@ def test_trino_count_matches_lake(spark, registered):
         assert via_trino == store.read(f"gold_{name}").count(), name
 
 
+@pytest.mark.tc("TC-30")
 def test_trino_gold_spot_checks(registered):
     """TC-30, AC-13: Trino gold bounds spot checks return zero violations."""
     bad = trino.query(
@@ -109,6 +112,7 @@ def finance_registered():
     return TRINO_URL
 
 
+@pytest.mark.tc("TC-51")
 def test_trino_finance_count_matches_lake(spark, finance_registered):
     """TC-51, AC-13: Trino finance gold counts match the finance lake."""
     store = DeltaStore(spark, domain="finance")
@@ -119,6 +123,7 @@ def test_trino_finance_count_matches_lake(spark, finance_registered):
         assert via_trino == store.read(f"gold_{name}").count(), name
 
 
+@pytest.mark.tc("TC-51")
 def test_trino_finance_spot_checks(finance_registered):
     """TC-51, AC-13: Trino finance gold bounds spot checks return zero violations."""
     exposure_bad = trino.query(
@@ -136,14 +141,19 @@ def test_trino_finance_spot_checks(finance_registered):
     )[0][0]
     assert summary_bad == 0
     disc_bad = trino.query(
-        "SELECT count(*) FROM finance_dev.gold.document_discrepancies "
-        "WHERE presentation_count < 0 OR discrepancy_count < 0 "
-        "OR discrepancy_rate_pct < 0 OR discrepancy_rate_pct > 100",
+        "SELECT count(*) FROM finance_dev.gold.document_discrepancies_and_causes "
+        "WHERE presentation_id IS NULL OR presented_date IS NULL "
+        "OR doc_type NOT IN ('INVOICE', 'BILL_OF_LADING', 'INSURANCE', 'PACKING_LIST') "
+        "OR discrepancy_code NOT IN "
+        "('NONE', 'LATE_PRESENTATION', 'AMOUNT_MISMATCH', 'MISSING_DOCUMENT') "
+        "OR (discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
+        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)",
         finance_registered,
     )[0][0]
     assert disc_bad == 0
 
 
+@pytest.mark.tc("TC-66")
 def test_uniform_conversion_freshness():
     """TC-66, AC-26: standard gold UniForm freshness is measured from metadata; RT has no lag."""
     gold = paths.lake_path("shipping", "gold", "port_performance")

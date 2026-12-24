@@ -1,7 +1,6 @@
 """AC-3, TC-12, TC-13, TC-17, TC-18: ODCS YAMLs parse, validate, and drive enforcement (mutation-proven)."""
 
 import pytest
-import yaml
 
 import shipping.contracts.check as check_mod
 from shipping.contracts.check import (
@@ -21,6 +20,7 @@ CONTRACTS = [
 
 
 @pytest.mark.parametrize("name", CONTRACTS)
+@pytest.mark.tc("TC-17")
 def test_contract_parses_with_required_sections(name):
     c = load_contract(name)
     assert c["apiVersion"].startswith("v3.2")
@@ -29,11 +29,13 @@ def test_contract_parses_with_required_sections(name):
         assert section in c, f"{name} missing {section}"
 
 
+@pytest.mark.tc("TC-17")
 def test_contract_ids_unique():
     ids = [load_contract(n)["id"] for n in CONTRACTS]
     assert len(set(ids)) == len(CONTRACTS)
 
 
+@pytest.mark.tc("TC-12")
 def test_enforce_source_quarantines_bad_locode(spark):
     df = spark.createDataFrame(
         [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2), ("E2", "C2", "Y1", "XXXXX", "LOAD", "2024-01-01T00:00:00", 2)],
@@ -44,6 +46,7 @@ def test_enforce_source_quarantines_bad_locode(spark):
     assert q.filter("reason_code = 'invalid_locode'").count() == 1
 
 
+@pytest.mark.tc("TC-12")
 def test_enforce_source_missing_yaml_column_raises(spark):
     df = spark.createDataFrame(
         [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2)],
@@ -53,6 +56,7 @@ def test_enforce_source_missing_yaml_column_raises(spark):
         enforce_source(df.drop("teu"), "source_container_events")
 
 
+@pytest.mark.tc("TC-13")
 def test_yaml_drives_source_gate_without_code_change(spark, monkeypatch):
     df = spark.createDataFrame(
         [("E1", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2)],
@@ -78,6 +82,7 @@ def test_yaml_drives_source_gate_without_code_change(spark, monkeypatch):
         enforce_source(df, "source_container_events")
 
 
+@pytest.mark.tc("TC-18")
 def test_yaml_drives_product_gate_without_code_change(spark, monkeypatch):
     df = spark.createDataFrame(
         [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
@@ -102,18 +107,21 @@ def test_yaml_drives_product_gate_without_code_change(spark, monkeypatch):
         assert_product(df, "gold_port_performance")
 
 
+@pytest.mark.tc("TC-12")
 def test_enforce_source_unknown_contract(spark):
     df = spark.createDataFrame([("a",)], ["x"])
     with pytest.raises(ValueError, match="unknown source contract"):
         enforce_source(df, "source_nope")
 
 
+@pytest.mark.tc("TC-18")
 def test_assert_product_unknown_contract(spark):
     df = spark.createDataFrame([("a",)], ["x"])
     with pytest.raises(ValueError, match="unknown product contract"):
         assert_product(df, "gold_nope")
 
 
+@pytest.mark.tc("TC-18")
 def test_assert_product_ok_and_missing_column(spark):
     df = spark.createDataFrame(
         [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
@@ -124,6 +132,7 @@ def test_assert_product_ok_and_missing_column(spark):
         assert_product(df.drop("total_teu"), "gold_port_performance")
 
 
+@pytest.mark.tc("TC-18")
 def test_assert_product_rejects_negative_teu(spark):
     df = spark.createDataFrame(
         [("SGSIN", "2024-01-01", 1, -5, 5.0, 100.0)],

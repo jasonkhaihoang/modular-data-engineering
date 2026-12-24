@@ -40,13 +40,32 @@ internals beyond what an ADR or `TC-N` requires. Full rules:
   determinism under fixed seed, AC/TC traceability, and docs test-reference
   checks.
 
-Functional specs carry normative `TC-N` test cases covering edge cases — see
+Functional specs live at `docs/functional/<area>/<spec>/README.md` with
+normative verification coverage (test cases `TC-N` + other verification
+mechanisms) in the sibling `coverage/` folder — see
 `docs/design/standard/testing.md`.
+
+## Documentation authority
+
+Canonical sources of truth are `CONTEXT.md`, `docs/business/` (business
+strategy, context and ontology, upstream of functional specs),
+`docs/functional/`, `docs/design/`, and `docs/adr/`. Files under
+`docs/explainers/` are ephemeral orientation material: they may go stale and
+are not authoritative. Use them for context, not for requirements,
+architecture, or implementation facts.
 
 ## Module vocabulary
 
 See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
 minimum). One shared shell per layer, never per entity.
+
+## Platform vs domain
+
+Keep platform/infrastructure changes separate from domain business logic.
+Platform owns shared mechanics and wiring (`src/data_platform/`, `dbt/shared/`,
+`docs/functional/platform/`); domains own business rules, products and KPIs
+(`src/<domain>/`, `dbt/<domain>/`, `docs/functional/domains/`). Full boundary:
+`docs/design/master/architecture.md` § Platform vs domain boundary.
 
 ## Mental model: ETL
 
@@ -63,4 +82,5 @@ Bronze append, silver merge-after-audit, gold merge-on-keys. See
 
 ## Plans and workflow
 
-See `docs/design/standard/plans.md`.
+See `docs/design/standard/plans.md` — integration branch, per-slice PRs into it
+for CI, and verification evidence under `docs/verification/`.

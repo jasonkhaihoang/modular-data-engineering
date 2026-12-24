@@ -61,6 +61,12 @@ test file, point the map rule at it or at its directory.
 
 ## Altitudes
 
+**Cheapest altitude first:** prove each behaviour at the lowest/cheapest level
+that can observe it — unit/contract before behavior/shell, behavior before
+service/live. If a unit or contract test can prove it, do not add a shell or
+behavior test for the same thing. Higher-altitude tests exist for wiring, real
+temporary Delta, or service boundaries that cheaper tests cannot exercise.
+
 - **Unit + contract (fast logic/static):**
   - `tests/unit/`: pure Python logic (generators, CDC schema/topic helpers,
     trigger bounds, catalog/path/config checks, SQL/model logic via Spark temp
@@ -124,21 +130,33 @@ Delta with a `lake_root` override (or a scoped `paths.LAKE_ROOT` in seam tests).
   pipeline behavior determinism tests assert zero production lake changes.
 - `MemoryStore` remains only as the explicit `TableStore` seam adapter coverage
   where TC-20/TC-31 require it (`tests/behavior/seam/test_store.py`). No
-  `MemoryStore` in behavior/behavior paths.
+  `MemoryStore` in behavior/pipeline paths.
 - `run_synthetic` takes an explicit `lake_root`; when it creates its own temp root it
   cleans it up. `run_verify` tests receive a `DeltaStore`/temp lake instead of
   reconstructing a `MemoryStore` from frames.
 
-## Functional specs and test cases
+## Functional specs and verification coverage
 
-Every functional spec under `docs/functional/domains/` and
-`docs/functional/platform/` carries a `## Test cases` table. Each row is a
-normative test case:
+Each functional spec lives at `docs/functional/<area>/<spec>/README.md`
+(`<area>` is `domains`, `platform`, or `skill`). Its normative verification plan lives in
+the sibling `coverage/` folder (`coverage/README.md`, split further only if
+large). Every `AC-N` in the spec must have at least one verification item in
+coverage:
 
-- a stable global ID (`TC-N`, never renumbered),
-- the `AC-N` it defends,
-- the edge case and expected outcome,
-- the test that cites it.
+- **Test cases** (`## Test cases` table): each row is a stable global ID
+  (`TC-N`, never renumbered), the `AC-N` it defends, the edge case and expected
+  outcome, and the test(s) carrying `@pytest.mark.tc("TC-N", ...)` metadata.
+- **Other verification mechanisms** alongside test cases when applicable:
+  smoke/CLI commands, snapshots/golden outputs, state/artifact assertions,
+  mutation/traceability proofs, negative probes, service checks, and manual
+  checks. Tests (unit, contract, behavior, pipeline, service) are one part of
+  verification, not the whole of it.
+
+Test-case design belongs to the functional-spec phase: `to-spec` authors the
+spec `README.md` + `AC-N` and the `coverage/` verification plan before the human
+gate. Design and implementation consume `TC-N` and the verification items; they
+write/run tests and evidence against them rather than inventing expectations
+later. If a gap is found, return to the functional spec/coverage first.
 
 Edge-case checklist — each spec's test cases cover the applicable classes:
 empty input, null/missing keys, duplicate keys, out-of-order/late data, boundary
@@ -148,16 +166,40 @@ codes, replay/rerun/idempotency, external service unavailable (skip or fail clos
 Rules:
 
 - `TC-N` IDs are unique across all specs; every `AC-N` has at least one `TC-N`.
-- Every `TC-N` is cited by at least one test.
-- `tests/unit/test_traceability.py` enforces AC→design, AC→test, AC→TC, TC→test,
-  unique TC IDs, and the `## Test cases` section. Canonical design docs are
-  `docs/design/master/*.md` and `docs/design/domains/*.md`.
+- Every test function defending a test case carries `@pytest.mark.tc("TC-N")`
+  metadata (multiple IDs: `@pytest.mark.tc("TC-7", "TC-32")`). The marker is
+  registered in `pyproject.toml`; tests run with `--strict-markers`. Metadata
+  applies across unit, contract, behavior and pipeline tests:
+  ```python
+  @pytest.mark.tc("TC-3")
+  def test_silver_vessels_quarantine(...):
+      ...
+  ```
+- `tests/unit/test_traceability.py` reads the coverage declarations and test
+  metadata to derive TC→test coverage. Every non-pending `TC-N` must be tagged
+  on at least one test; pending `TC-N` IDs live in `_PENDING_TC` and must not
+  be tagged. Thus tagged IDs are covered and pending IDs are the remaining
+  uncovered cases needing a test. Explicitly partial-pending IDs also live in
+  `_PARTIAL_PENDING_TC` (currently TC-74: its visual-gate review/fallback-
+  decision portion is covered by #44 while its Grafana RT dashboard portion
+  stays pending #46); they stay in `_PENDING_TC`, may carry partial-coverage
+  metadata, and are not counted as fully covered.
+- `tests/unit/test_traceability.py` also enforces AC→design, AC→test, AC→TC,
+  unique TC IDs, and that each spec has `coverage/README.md` with a
+  `## Test cases` section. Canonical design docs are `docs/design/master/*.md`
+  and `docs/design/domains/*.md`. Non-test verification items are checked at the
+  evidence walk (rung 5) until automated coverage exists.
 - `tests/unit/test_docs_references.py` checks test file/function references in
-  functional specs, design docs, the explainer and top-level docs resolve to
-  real test files and functions.
-- No AC/TC IDs are pending: serving-auth service-backed tests cover TC-65/AC-26;
-  MinIO credential vending and Entra ID token propagation remain M5/user-tenant
-  items (ADR 0008/0009).
+  functional specs, coverage docs, design docs, the explainer and top-level docs
+  resolve to real test files and functions. Skill specs under `docs/functional/skill/`
+  are eval-driven; their promptfoo coverage is recorded in `coverage/README.md` and
+  held procedurally at rung 5 until eval-case scanning exists.
+- No M4 semantic-layer TC IDs remain pending: TC-67..TC-80 are covered with
+  `@pytest.mark.tc(...)` metadata (TC-74 spans #44's visual-gate review/fallback
+  tests and #46's Grafana RT operations tests; TC-75 is covered by #47's
+  stack/runbook tests). Serving-auth TC-65/AC-26 is covered; MinIO credential
+  vending and Entra ID token propagation remain M5/user-tenant items
+  (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures

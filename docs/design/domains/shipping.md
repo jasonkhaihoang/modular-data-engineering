@@ -1,6 +1,6 @@
 # Shipping Domain Design
 
-**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/shipping.md`](../../functional/domains/shipping.md).
+**Status:** draft · business-semantic domain design (ubiquitous language, semantic layer, business logic, data model). Engineering, coding and testing practice: [master architecture](../master/architecture.md). Requirements: [`docs/functional/domains/shipping/README.md`](../../functional/domains/shipping/README.md).
 
 ## 1. Ubiquitous Language
 
@@ -100,9 +100,49 @@ _Avoid_: container path, trace
 - **Product grains:** `gold_port_performance` is a monthly port snapshot keyed by (`locode`, `month`); `gold_voyage_economics` is keyed by `voyage_id`; `gold_container_journeys` is keyed by `container_id`.
 - **Ownership:** the shipping domain owns these entities and products under its own domain namespace and catalog set (see [ADR 0001](../../adr/0001-catalog-domain-env.md)).
 
-## 5. Acceptance mapping
+## 5. Medallion tables and views
+
+Platform Medallion rules (write mode, contract gates, storage and catalog
+serving) live in the master architecture §6; this section is the shipping
+domain inventory.
+
+| Layer | Shipping tables / views | Notes |
+|---|---|---|
+| Bronze | `vessels`, `voyages`, `container_events`, `cppi` | Delta append-only; grains `vessel_id`, `voyage_id`, `event_id`, (`locode`, `year`); `container_events` CDC stream + batch sources; `cppi` watermark reference ingestion; quarantine per source |
+| Silver | `silver_vessels`, `silver_voyages`, `silver_container_events`, `silver_vessels_quarantine`, `silver_voyages_quarantine`, `silver_container_events_quarantine`, `silver_port_reference_history` | dbt merge-after-audit; keys `vessel_id`, `voyage_id`, `event_id`; quarantine reason codes for null/duplicate/bad TEU/locode/timestamp/arrival-order; SCD2 port reference history keyed by (`locode`, `year`) |
+| Gold batch | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys` | Delta UniForm; keys (`locode`, `month`), `voyage_id`, `container_id`; grains and KPIs in §2 |
+| Gold RT | `gold_port_performance_rt` | Native Iceberg streaming-owned keyed by (`locode`, `month`); CDF window recomputes affected keys; late updates overwrite; replay idempotent |
+| Cube semantic views | `shipping_port_performance`, `shipping_voyage_economics`, `shipping_container_journeys`, `shipping_port_performance_rt` | Domain-prefixed views over the shipping Ossie model; measures/dimensions from §2 |
+
+## 6. M4 semantic-layer model
+
+- **Ownership:** domain-owned Ossie input in `semantic/shipping/` is
+  environment-agnostic; the platform generator resolves `<domain>_<env>` and
+  emits domain-prefixed Cube cubes/views. One Ossie model per Cube view
+  (`shipping_port_performance.ossie.yaml`,
+  `shipping_voyage_economics.ossie.yaml`,
+  `shipping_container_journeys.ossie.yaml`,
+  `shipping_port_performance_rt.ossie.yaml`) owns the datasets, dimensions, KPI
+  metrics and AI context; `semantic/shipping/contract.yaml` names the required
+  views, gold datasets, dimensions and metrics the platform validates before
+  generation. `python -m data_platform.semantic generate --domain shipping
+  --env dev` resolves the catalog and writes the Cube model under the
+  gitignored `build/cube/model/` directory (build/start artifact, never
+  committed).
+- **Datasets and semantic views:** Ossie datasets cover the batch gold products
+  and the RT product; Cube views are listed in §5. Measures and dimensions follow
+  §2.
+- **Batch vs RT:** standard gold is batch Delta UniForm; `gold_port_performance_rt`
+  is the streaming-owned native Iceberg near-real-time port view. Superset runs
+  governed KPI dashboards over Cube SQL API; Grafana runs RT ops dashboards over
+  `shipping_port_performance_rt` through Cube SQL API.
+- **First BI prototype content:** `shipping_port_performance` (port performance
+  KPI dashboard) for the Superset vs Metabase visual comparison.
+
+## 7. Acceptance mapping
 
 | AC | Domain element |
 |----|----------------|
 | AC-5 Gold non-empty | the three product definitions above produce non-empty results for the shipping dataset |
 | AC-6 Gold sane | the business invariants in §2 hold for all product rows |
+| AC-27 Canonical semantic models | the shipping Ossie model covers the shipping gold and RT datasets, dimensions and KPI metrics; shipping Cube views are domain-prefixed and derived from it. Evidence: `tests/contract/test_semantic_models.py::test_shipping_models_declare_required_dimensions_and_kpi_metrics`, `tests/unit/test_semantic_generation.py::test_every_generated_metric_maps_to_its_ossie_definition`, `tests/unit/test_semantic_generation.py::test_generation_is_byte_stable_across_processes` |

@@ -37,6 +37,7 @@ GOOD = {
 }
 
 
+@pytest.mark.tc("TC-56")
 def test_row_schema_maps_odcs_types_and_requiredness():
     schema = row_avro_schema(CONTRACT, "demo", namespace="demo")
     fields = {field["name"]: field for field in schema["fields"]}
@@ -68,6 +69,7 @@ def test_row_schema_maps_odcs_types_and_requiredness():
     ]
 
 
+@pytest.mark.tc("TC-56")
 def test_validate_record_reports_structural_breaches():
     schema = row_avro_schema(CONTRACT, "demo", namespace="demo")
     assert validate_record(GOOD, schema) == []
@@ -79,6 +81,7 @@ def test_validate_record_reports_structural_breaches():
     assert validate_record({**GOOD, "count": "two"}, schema) == ["bad_type:count"]
 
 
+@pytest.mark.tc("TC-56")
 def test_odcs_table_columns_and_alignment_errors():
     with pytest.raises(KeyError):
         odcs_table_columns(CONTRACT, "missing")

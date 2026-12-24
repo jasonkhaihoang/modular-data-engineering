@@ -24,6 +24,7 @@ def _all_entities():
             yield domain, contract, entity, spec
 
 
+@pytest.mark.tc("TC-56")
 def test_schema_registry_live_alignment():
     """TC-56: when a registry is running, registered Avro schemas align with ODCS."""
     client = SchemaRegistryClient()

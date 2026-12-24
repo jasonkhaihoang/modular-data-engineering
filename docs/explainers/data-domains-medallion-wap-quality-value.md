@@ -1,8 +1,12 @@
 # Two domains, one platform — medallion, WAP, quality and mart value
 
+> **Ephemeral explainer.** This is orientation material, not a source of truth.
+> It may go stale; use `docs/functional/`, `docs/design/`, and `docs/adr/` for
+> authoritative requirements and decisions.
+
 This guide explains how the **shipping** and **trade-finance** marts work: domain boundaries, the bronze → silver → gold flow, Write-Audit-Publish (WAP) gates, quality controls, and the decisions each mart supports.
 
-Engineering rules: [master architecture](../design/master/architecture.md). Business semantics: [shipping design](../design/domains/shipping.md), [finance design](../design/domains/finance.md). Acceptance criteria: [shipping spec](../functional/domains/shipping.md), [finance spec](../functional/domains/finance.md).
+Engineering rules: [master architecture](../design/master/architecture.md). Business semantics: [shipping design](../design/domains/shipping.md), [finance design](../design/domains/finance.md). Acceptance criteria: [shipping spec](../functional/domains/shipping/README.md), [finance spec](../functional/domains/finance/README.md).
 
 ## 1. Two domains, one platform
 
@@ -21,7 +25,7 @@ flowchart LR
         S2[Sources<br/>applicants · letters_of_credit · presentations] --> B2[bronze.* Delta]
         B2 --> SI2[silver.* Delta]
         SI2 --> G2[gold.* Delta + UniForm]
-        SI2 --> RT2[gold.document_discrepancies_rt<br/>native Iceberg]
+        SI2 --> RT2[gold.document_late_presentation_ops_rt<br/>native Iceberg]
     end
 
     PLAT[Shared platform<br/>contracts · ingest shells · dbt · streaming · UC/Trino · behavior harness]
@@ -32,7 +36,7 @@ flowchart LR
 | Domain | Catalog (dev) | Lake path | Sources | Gold products |
 |---|---|---|---|---|
 | **Shipping** | `shipping_dev` | `data/lake/shipping/` | `vessels`, `voyages`, `container_events` (synthetic + dirty), `cppi` (World Bank CSV reference) | `gold_port_performance`, `gold_voyage_economics`, `gold_container_journeys`; RT `gold_port_performance_rt` |
-| **Finance** (trade finance) | `finance_dev` | `data/lake/finance/` | `applicants`, `letters_of_credit`, `presentations` (synthetic + dirty) | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies`; RT `gold_document_discrepancies_rt` |
+| **Finance** (trade finance) | `finance_dev` | `data/lake/finance/` | `applicants`, `letters_of_credit`, `presentations` (synthetic + dirty) | `gold_lc_exposure`, `gold_portfolio_summary`, `gold_document_discrepancies_and_causes`; RT `gold_document_late_presentation_ops_rt` |
 
 Isolation tests enforce separate catalogs, lake paths, tables, and dbt projects. Neither domain imports the other, the platform imports neither, and names never collide (`shipping_dev.gold.port_performance` vs `finance_dev.gold.lc_exposure`).
 
@@ -150,10 +154,10 @@ Each domain has source and gold ODCS YAML contracts. Gates read the YAML, and mu
 
 Tests are organised by altitude and keep the production lake untouched:
 
-- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_synthetic(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/behavior paths; it remains only as the explicit `TableStore` seam adapter test.
+- Behavior tests use real temporary Delta tables (Parquet + `_delta_log`) under pytest temp directories via `DeltaStore(lake_root=...)`/`DeltaRtSink(tmp_path)`; dbt silver/gold are split per domain/pipeline with shared session fixtures, ingestion shells stop at bronze, streaming bronze ingestion is separate from the RT job, and `run_synthetic(spark, seed, lake_root=...)` runs the composed pipeline on an explicit temp lake and returns every stage frame. `MemoryStore` is not used in behavior/pipeline paths; it remains only as the explicit `TableStore` seam adapter test.
 - Behavior checks assert non-empty gold products, schema alignment across stages, gold invariants, and identical results for two same-seed runs with zero production `data/lake/` files touched. The real `stream_rt` job is tested against seeded temp Delta CDF snapshots with checkpoint restart and idempotent replay.
 - A streaming behavior uses fixed-version Delta CDF fixtures and temporary Delta sinks (no Kafka) to test RT products, replay idempotency, and determinism.
-- Service-backed behavior checks (opt-in `service` marker, excluded by default `pytest`; run `pytest tests/behavior/service -m service`) cover UC/Trino/UC Iceberg REST, the UniForm V3 gate, Schema Registry alignment, Debezium → Kafka → Spark streaming, and serving auth/Docker checks; they skip cleanly when services are down. Pure config assertions stay in unit tests.
+- Service-backed behavior checks (included by default `pytest` and skipping cleanly when services are down; run `pytest tests/behavior/service -m service` when services are up) cover UC/Trino/UC Iceberg REST, the UniForm V3 gate, Schema Registry alignment, Debezium → Kafka → Spark streaming, and serving auth/Docker checks. Pure config assertions stay in unit tests.
 
 ## 5. What the data marts are worth
 
@@ -170,7 +174,7 @@ The value is the decisions and trust the products enable, not the table count.
 
 - **Credit and exposure monitoring:** `gold_lc_exposure` gives applicant × currency exposure (LC count, issued, drawn, utilization) so risk and relationship teams can see facility usage and limits.
 - **Portfolio management:** `gold_portfolio_summary` rolls issued/drawn amounts and utilization up by month and currency for treasury and management reporting.
-- **Operational compliance:** `gold_document_discrepancies` measures presentation volume and discrepancy rate by document type, pointing training or process changes at the worst document types; `gold_document_discrepancies_rt` gives an early warning.
+- **Operational compliance:** `gold_document_discrepancies_and_causes` keeps every presentation with its code and cause, and the `finance_document_discrepancies` / `finance_discrepancy_causes` semantic views measure presentation volume and discrepancy rate by document type and cause, pointing training or process changes at the worst document types; `gold_document_late_presentation_ops_rt` gives an early warning queue of late B/L presentations requiring buyer waiver.
 - **Point-in-time audit:** `silver_applicants_history` (SCD2) preserves changes to applicant attributes such as credit rating.
 
 ### Platform value
@@ -183,11 +187,11 @@ The value is the decisions and trust the products enable, not the table count.
 ## 6. Concrete examples
 
 - **Shipping:** SGSIN has `LOAD`/`DISCHARGE` events for three January voyages with TEU 2, 2, and 3. `gold_port_performance` reports `vessel_calls = 3` and `total_teu = 7`; dwell is the first-to-last event span per voyage-port, and on-time % is the share of voyages arriving no later than planned. The streaming behavior fixture asserts `SGSIN`, `total_teu = 7`, and `avg_dwell_hrs = 48.0`.
-- **Finance:** an applicant has one USD LC of 1,000 with presentations of 200 and 100. `gold_lc_exposure` reports `lc_count = 1`, `total_issued = 1000`, `total_drawn = 300`, and `utilization_pct = 30.0`. If one of two invoice presentations has a discrepancy, `gold_document_discrepancies` reports `50%` for that month and document type.
+- **Finance:** an applicant has one USD LC of 1,000 with presentations of 200 and 100. `gold_lc_exposure` reports `lc_count = 1`, `total_issued = 1000`, `total_drawn = 300`, and `utilization_pct = 30.0`. If one of two invoice presentations has a discrepancy, `gold_document_discrepancies_and_causes` keeps both presentations and `finance_document_discrepancies` reports `50%` for that month and document type.
 
 ## 7. Where to look next
 
 - [Master architecture](../design/master/architecture.md) — seams, dbt/streaming architecture, serving, testing altitudes.
 - [Shipping design](../design/domains/shipping.md) and [Finance design](../design/domains/finance.md) — ubiquitous language, KPIs, business rules, data model.
-- [Behavior harness spec](../functional/platform/behavior-harness.md) — `run_synthetic` contract and test cases.
+- [Behavior harness spec](../functional/platform/behavior-harness/README.md) — `run_synthetic` contract and test cases.
 - [REPO_MAP](../REPO_MAP.md) — layout and run/query commands.

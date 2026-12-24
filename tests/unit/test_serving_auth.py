@@ -1,4 +1,5 @@
 """AC-26, TC-65: serving catalog config is read-only with no standing object-store keys."""
+import pytest
 
 from pathlib import Path
 
@@ -16,6 +17,7 @@ def _props(name: str) -> dict[str, str]:
     return values
 
 
+@pytest.mark.tc("TC-65")
 def test_serving_catalogs_read_only_without_static_keys():
     """TC-65, AC-26: every serving catalog is read-only UC Iceberg REST with no standing keys."""
     for catalog in ("shipping_dev", "finance_dev"):

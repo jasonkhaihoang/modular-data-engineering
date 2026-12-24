@@ -1,0 +1,62 @@
+version: 0.3.0.dev0
+name: finance_document_discrepancies
+description: Document discrepancy count and rate by presentation month and document type from gold_document_discrepancies_and_causes.
+ai_context:
+  instructions: >-
+    Use for document discrepancy KPI questions by presentation month and
+    document type. The presentation-grain fact includes every presentation,
+    including discrepancy_code NONE, so presentation_count is the full cohort
+    denominator and discrepancy_count excludes NONE.
+  synonyms:
+    - document discrepancies
+    - discrepancy rate
+datasets:
+  - name: finance_gold_document_discrepancies
+    source: "{catalog}.gold.document_discrepancies_and_causes"
+    primary_key: [presentation_id]
+    description: >-
+      Presentation-grain document discrepancy fact covering all presentations,
+      including NONE with a null reason.
+    fields:
+      - name: presentation_id
+        expression:
+          sql: presentation_id
+        datatype: String
+        dimension:
+          is_time: false
+        description: Natural key of the document presentation.
+      - name: presented_date
+        expression:
+          sql: presented_date
+        datatype: DateTime
+        dimension:
+          is_time: true
+        description: Date the documents were presented (UTC); month is the presentation month.
+      - name: doc_type
+        expression:
+          sql: doc_type
+        datatype: String
+        dimension:
+          is_time: false
+        description: Kind of document presented (INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST).
+    metrics:
+      - name: presentation_count
+        expression:
+          sql: COUNT(*)
+        datatype: Integer
+        description: All presentations in the cohort, including those with discrepancy_code NONE.
+      - name: discrepancy_count
+        expression:
+          sql: SUM(CASE WHEN source.discrepancy_code <> 'NONE' THEN 1 ELSE 0 END)
+        datatype: Integer
+        description: Presentations with a discrepancy; discrepancy_code NONE is excluded.
+      - name: discrepancy_rate_pct
+        expression:
+          sql: >-
+            CASE WHEN COUNT(*) = 0 THEN 0.0 ELSE 100.0 *
+            SUM(CASE WHEN source.discrepancy_code <> 'NONE' THEN 1 ELSE 0 END) /
+            COUNT(*) END
+        datatype: Float
+        description: >-
+          Percentage of all presentations in the cohort that carry a non-NONE
+          discrepancy code, 0 for an all-NONE cohort and bounded to [0, 100].

@@ -2,6 +2,13 @@ services:
   unitycatalog:
     image: unitycatalog/unitycatalog:v0.8.0
     hostname: unitycatalog
+    # The server creates managed-table dirs under the shared host lake path, so
+    # it must share write access with host Spark on Linux bind mounts (the image's
+    # default uid cannot write a runner-owned data/lake). umask 000 keeps the
+    # dirs/files it creates writable by both sides.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["umask 000 && exec ./bin/start-uc-server"]
     ports:
       - "8082:8080"
     volumes:
@@ -50,6 +57,161 @@ services:
       - ./trino/metastore:/var/trino/metastore
       - ./data:/opt/uc-data:ro
       - ./data:${PWD}/data:ro
+
+  cube:
+    # Shared Cube semantic layer (M4, AC-28): one deployment serves both domains'
+    # generated domain-prefixed models (build/cube/model is a build/start
+    # artifact generated from semantic/<domain>/ by `make semantic-models`).
+    # Pin: Cube 1.7+ per docs/design/master/architecture.md §8.1.
+    image: cubejs/cube:v1.7.0
+    hostname: cube
+    depends_on:
+      - trino
+    ports:
+      - "4000:4000"    # REST + GraphQL API (/cubejs-api/...)
+      - "15432:15432"  # SQL API (Postgres wire)
+    volumes:
+      - ./build/cube/model:/cube/conf/model:ro
+      - ./conf/cube.js:/cube/conf/cube.js:ro
+    environment:
+      # Local placeholder API secret for Cube's own JWT auth in production mode
+      # (no external IdP; Entra ID token propagation stays M5). Matches
+      # data_platform.semantic.cube.DEFAULT_CUBE_API_SECRET; override via env.
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:-local_cube_dev_secret}
+      CUBEJS_DB_TYPE: trino
+      CUBEJS_DB_HOST: trino
+      CUBEJS_DB_PORT: "8080"
+      CUBEJS_DB_USER: shipping-mart
+      # One read-only Trino connection for both domain catalogs: default
+      # catalog/schema is shipping_dev.gold while generated sql_table names are
+      # fully qualified (shipping_dev.gold.* and finance_dev.gold.*).
+      CUBEJS_DB_PRESTO_CATALOG: shipping_dev
+      CUBEJS_DB_NAME: gold
+      CUBEJS_PG_SQL_PORT: "15432"
+      CUBEJS_SQL_USER: cube
+      CUBEJS_SQL_PASSWORD: cube
+      # No caching / pre-aggregations / refresh workers: every query pushes down
+      # to Trino and reflects the current gold/RT row.
+      CUBEJS_CACHE_AND_QUEUE_DRIVER: memory
+      CUBEJS_EXTERNAL_DEFAULT: "false"
+      CUBEJS_REFRESH_WORKER: "false"
+      CUBEJS_SCHEDULED_REFRESH_DEFAULT: "false"
+      CUBEJS_TELEMETRY: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:4000/readyz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  superset:
+    # Governed KPI surface (M4 #45): queries Cube's SQL API (Postgres wire)
+    # with versioned dashboards provisioned at startup.
+    image: mde-superset:local
+    build:
+      context: ./conf/superset
+      dockerfile: Dockerfile
+    hostname: superset
+    depends_on:
+      cube:
+        condition: service_healthy
+    ports:
+      - "${SUPERSET_PORT:-18088}:8088"
+    volumes:
+      - supersethome:/app/superset_home
+      - ./conf/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    environment:
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-local_superset_dev_secret}
+      SUPERSET_DATABASE_URI: sqlite:////app/superset_home/superset.db
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+      SUPERSET_LOAD_EXAMPLES: "false"
+      GUNICORN_TIMEOUT: "120"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        superset db upgrade
+        superset fab create-admin \
+          --username "$$SUPERSET_ADMIN_USERNAME" \
+          --firstname Governed --lastname Admin \
+          --email "$$SUPERSET_ADMIN_EMAIL" \
+          --password "$$SUPERSET_ADMIN_PASSWORD" || true
+        superset init
+        exec /usr/bin/run-server.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  superset-provision:
+    # One-shot idempotent startup provisioning of versioned governed dashboards
+    # (dashboards/<domain>/governed.yaml) into Superset. Queries Cube SQL API.
+    image: mde-bi-provision:local
+    build:
+      context: ./conf/provision
+      dockerfile: Dockerfile
+    depends_on:
+      superset:
+        condition: service_healthy
+    restart: "no"
+    working_dir: /app
+    entrypoint: []
+    command:
+      - python
+      - -m
+      - data_platform.bi
+      - provision
+      - --kind
+      - governed
+      - --tool
+      - superset
+    environment:
+      PYTHONPATH: /app/src
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_CUBE_SQLALCHEMY_URI: ${SUPERSET_CUBE_SQLALCHEMY_URI:-postgresql://cube:cube@cube:15432/postgres}
+    volumes:
+      - ./src:/app/src:ro
+      - ./dashboards:/app/dashboards:ro
+      - ./semantic:/app/semantic:ro
+
+  grafana:
+    # RT operations surface (M4 #46): queries Cube's SQL API (Postgres wire)
+    # through a versioned datasource; dashboard JSON is rendered from
+    # dashboards/<domain>/operations_rt.yaml and loaded by file provisioning at
+    # startup.
+    image: grafana/grafana:11.6.0
+    hostname: grafana
+    depends_on:
+      cube:
+        condition: service_healthy
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./conf/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./conf/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./build/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   spark-thriftserver:
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
@@ -277,3 +439,5 @@ volumes:
   kafkadata:
   oltpshippingdata:
   oltpfinancedata:
+  supersethome:
+  grafanadata:

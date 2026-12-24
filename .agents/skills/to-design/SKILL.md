@@ -22,11 +22,12 @@ applies it to a spec and writes the doc down.
 
 ## Process
 
-1. **Read the spec and the code.** Load the functional spec's AC-N list, then
-   read the implementation files the feature touches — runners, modules, existing
-   tests, current design docs. Know what exists before proposing any change. A
-   feature that looks new may have partial implementation; a resume may have
-   diverged from the last design.
+1. **Read the spec, coverage and code.** Load the functional spec's `README.md`
+   (AC-N list) and its sibling `coverage/` verification plan, then read the
+   implementation files the feature touches — runners, modules, existing tests,
+   current design docs. Know what exists before proposing any change. A feature
+   that looks new may have partial implementation; a resume may have diverged
+   from the last design.
 
 2. **Assess the blast radius.** Decide whether the change is master-level or
    feature-local:
@@ -55,7 +56,10 @@ applies it to a spec and writes the doc down.
      name beats N copy-paste shells.
    
    Done when: every AC-N in scope maps to exactly one core, shell, or contract
-   check, and every proposed module passes the deletion test.
+   check, and every proposed module passes the deletion test. Coverage items
+   (`TC-N` tests and non-test verification) are consumed as written; design
+   never mints new verification expectations. If design exposes a gap in the
+   coverage plan, return to the spec/coverage gate instead of papering over it.
 
 4. **Write the canonical doc.** Amend (never rewrite) the master design at its
    stable path — no dates, no per-feature sections. The doc carries these
@@ -81,7 +85,8 @@ applies it to a spec and writes the doc down.
 
 ## Completion criterion
 
-The design is done when every in-scope AC-N maps to a design element, every new
-module passes the deletion test, the canonical doc is amended (or the skip is
-stated with the existing seam named), and a builder reading only the spec plus
-this doc could write the `to-tickets` slices without further design questions.
+The design is done when every in-scope AC-N maps to a design element, every
+coverage item is accounted for, every new module passes the deletion test, the
+canonical doc is amended (or the skip is stated with the existing seam named),
+and a builder reading only the spec, coverage and this doc could write the
+`to-tickets` slices without further design questions.

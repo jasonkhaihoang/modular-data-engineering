@@ -40,6 +40,7 @@ def _watermark(store):
     return row["watermark"]
 
 
+@pytest.mark.tc("TC-62")
 def test_watermark_incremental(store, spark):
     """TC-62, AC-24: first run ingests all; rerun ingests none; newer rows append only."""
     first = [
@@ -81,6 +82,7 @@ def test_watermark_incremental(store, spark):
     assert store.read("bronze_cppi_quarantine").count() == 2
 
 
+@pytest.mark.tc("TC-62")
 def test_late_rows(store, spark):
     """TC-62, AC-24: late new-key rows are appended once; stale existing-key rows are skipped."""
     first = [
@@ -108,6 +110,7 @@ def test_late_rows(store, spark):
     assert store.read("bronze_cppi").count() == 3
 
 
+@pytest.mark.tc("TC-62")
 def test_null_natural_key_quarantined(store, spark):
     """TC-62: rows without a natural key are quarantined rather than appended."""
     frame = spark.createDataFrame(

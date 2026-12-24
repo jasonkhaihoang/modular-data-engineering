@@ -107,6 +107,18 @@
         "-m",
         "service"
       ]
+    },
+    "behavior-service-semantic": {
+      "tests": [
+        "tests/behavior/service/test_cube_semantic.py",
+        "tests/behavior/service/test_superset_governed_dashboards.py",
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
+        "tests/behavior/service/test_semantic_stack.py"
+      ],
+      "extra_args": [
+        "-m",
+        "service"
+      ]
     }
   },
   "rules": [
@@ -169,6 +181,8 @@
         "Makefile",
         "Dockerfile*",
         "docker-compose.yml",
+        "scripts/start_cube.sh",
+        "scripts/static_check.py",
         "requirements-airflow.txt"
       ],
       "targets": "all"
@@ -222,7 +236,8 @@
         "behavior-pipeline-e2e-finance": "default",
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-serving": "default",
-        "behavior-service-streaming": "default"
+        "behavior-service-streaming": "default",
+        "behavior-service-semantic": "default"
       }
     },
     {
@@ -474,6 +489,20 @@
       }
     },
     {
+      "id": "behavior-service-semantic-tests",
+      "match": [
+        "tests/behavior/service/test_cube_semantic.py",
+        "tests/behavior/service/test_superset_governed_dashboards.py",
+        "tests/behavior/service/test_grafana_rt_dashboards.py",
+        "tests/behavior/service/test_semantic_stack.py"
+      ],
+      "targets": {
+        "behavior-service-semantic": [
+          "$file"
+        ]
+      }
+    },
+    {
       "id": "behavior-service-dynamic-tests",
       "match": [
         "tests/behavior/service/test_*.py"
@@ -487,7 +516,8 @@
       ],
       "targets": {
         "behavior-service-serving": "default",
-        "behavior-service-streaming": "default"
+        "behavior-service-streaming": "default",
+        "behavior-service-semantic": "default"
       }
     },
     {
@@ -854,6 +884,47 @@
       }
     },
     {
+      "id": "platform-bi-prototype",
+      "match": [
+        "src/data_platform/bi/**",
+        "dashboards/**",
+        "conf/superset/**",
+        "docker-compose.prototype.yml",
+        "scripts/bi_prototype.sh"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_bi_prototype.py",
+          "tests/unit/test_bi_governed.py",
+          "tests/unit/test_bi_grafana.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_superset_governed_dashboards.py",
+          "tests/behavior/service/test_grafana_rt_dashboards.py"
+        ]
+      }
+    },
+    {
+      "id": "platform-semantic",
+      "match": [
+        "src/data_platform/semantic/**",
+        "semantic/**",
+        "conf/cube.js"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_semantic_generation.py",
+          "tests/unit/test_semantic_runtime.py",
+          "tests/unit/test_semantic_stack.py",
+          "tests/contract/test_semantic_models.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_cube_semantic.py",
+          "tests/behavior/service/test_semantic_stack.py"
+        ]
+      }
+    },
+    {
       "id": "domain-cdc",
       "match": [
         "src/shipping/cdc.py",
@@ -996,6 +1067,9 @@
           "tests/behavior/service/test_trino.py",
           "tests/behavior/service/test_uniform_gate.py",
           "tests/behavior/service/test_serving_auth.py"
+        ],
+        "behavior-service-semantic": [
+          "tests/behavior/service/test_cube_semantic.py"
         ]
       }
     },

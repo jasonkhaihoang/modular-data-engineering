@@ -1,6 +1,7 @@
-.PHONY: run-shipping run-finance test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming
+.PHONY: run-shipping run-finance static-check test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 PY ?= .venv/bin/python
+RUFF ?= .venv/bin/ruff
 DOMAIN ?= shipping
 ENV ?= dev
 ENTITY ?= container_events
@@ -19,6 +20,10 @@ install:
 
 test:
 	$(PY) -m pytest tests/ -q
+
+static-check:
+	$(PY) scripts/static_check.py
+	$(RUFF) check src scripts tests
 
 test-container:
 	docker build -f Dockerfile.test -t mde-test:local .
@@ -61,7 +66,7 @@ trino-register:
 trino-register-finance:
 	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
 		$(PY) -m data_platform.io.trino --domain finance \
-		--tables lc_exposure,portfolio_summary,document_discrepancies
+		--tables lc_exposure,portfolio_summary,document_discrepancies_and_causes
 
 # --- CDC + streaming (M3) ----------------------------------------------------
 streaming-up:
@@ -89,8 +94,75 @@ streaming-rt:
 test-streaming:
 	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \
 		tests/behavior/shell/test_streaming_ingest.py tests/unit/test_streaming_rt.py \
-		tests/behavior/streaming/test_streaming_rt.py tests/behavior/streaming/test_streaming_rt_job.py \
+		tests/unit/test_rt_sql.py tests/behavior/streaming/test_streaming_rt.py \
+		tests/behavior/streaming/test_streaming_rt_job.py \
 		tests/behavior/shell/test_watermark_ingest.py tests/pipeline/test_streaming_pipeline.py -q
+
+# --- Semantic layer (M4) -------------------------------------------------------
+# Domain inputs live in semantic/<domain>/; generated Cube models are build/start
+# artifacts under build/cube/model/ (gitignored, never committed).
+SEMANTIC_DOMAINS ?= shipping finance
+
+semantic-generate:
+	PYTHONPATH=src $(PY) -m data_platform.semantic generate --domain $(DOMAIN) --env $(ENV)
+
+semantic-models:
+	for domain in $(SEMANTIC_DOMAINS); do \
+		PYTHONPATH=src $(PY) -m data_platform.semantic generate --domain $$domain --env $(ENV) || exit 1; \
+	done
+
+semantic-up: semantic-models bi-grafana-dashboards
+	docker compose up -d unitycatalog trino cube superset superset-provision grafana
+
+semantic-down:
+	docker compose stop cube superset grafana
+
+bi-grafana-dashboards:
+	PYTHONPATH=src $(PY) -m data_platform.bi render-grafana
+
+bi-governed-render:
+	PYTHONPATH=src $(PY) -m data_platform.bi render --kind governed $(if $(DOMAIN),--domain $(DOMAIN),) $(if $(JSON),--json,)
+
+bi-governed-provision:
+	PYTHONPATH=src $(PY) -m data_platform.bi provision --kind governed --tool superset $(if $(DOMAIN),--domain $(DOMAIN),)
+
+semantic-test:
+	$(PY) -m pytest tests/contract/test_semantic_models.py tests/unit/test_semantic_generation.py tests/unit/test_semantic_runtime.py -q
+
+semantic-service-test:
+	$(PY) -m pytest \
+		tests/behavior/service/test_cube_semantic.py \
+		tests/behavior/service/test_superset_governed_dashboards.py \
+		tests/behavior/service/test_grafana_rt_dashboards.py \
+		tests/behavior/service/test_semantic_stack.py \
+		-m service -q
+
+# --- BI visual-gate prototype (M4 #44; Superset vs Metabase over Cube SQL API) --
+# Prototype-only services live in docker-compose.prototype.yml under the
+# `bi-prototype` profile; Metabase is not a permanent stack dependency.
+# Run `make semantic-up` first, then up -> provision -> status; cleanup removes
+# the disposable prototype containers and volumes only. See
+# docs/verification/m4/visual-gate.md.
+PYTHON_BIN ?= $(PY)
+TOOL ?= both
+
+bi-prototype-up:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh up
+
+bi-prototype-provision:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh provision $(TOOL)
+
+bi-prototype-status:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh status $(TOOL)
+
+bi-prototype-down:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh down
+
+bi-prototype-cleanup:
+	PYTHON_BIN=$(PYTHON_BIN) scripts/bi_prototype.sh cleanup
+
+test-bi-prototype:
+	PYTHONPATH=src $(PY) -m pytest tests/unit/test_bi_prototype.py tests/unit/test_traceability.py tests/unit/test_docs_references.py tests/unit/test_test_map.py -q
 
 clean:
 	rm -rf spark-warehouse metastore_db derby.log .pytest_cache

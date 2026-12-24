@@ -8,6 +8,12 @@ dependencies = [
   "delta-spark==4.4.1",
   "PyYAML==6.0.2",
   "fastavro==1.9.7",
+  "sqlglot==30.41.0",
+  # Pinned Apache Ossie Cube converter (apache/ossie-converters, cube/ subdirectory).
+  # Provenance commit recorded in src/data_platform/semantic/__init__.py and
+  # verified by tests/contract/test_semantic_models.py; generated Cube files are
+  # build artifacts and are never committed.
+  "apache-ossie-cube @ git+https://github.com/apache/ossie-converters.git@fb84844e4a24c2db009b94573c3584e628661fc1#subdirectory=cube",
 ]
 
 [project.optional-dependencies]
@@ -15,6 +21,7 @@ dev = [
   "pytest==8.3.4",
   "chispa==0.9.3",
   "jsonschema==4.23.0",
+  "ruff==0.14.10",
 ]
 dbt = [
   "dbt-core>=1.10,<2",
@@ -36,6 +43,13 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "--strict-markers -m 'not live'"
 markers = [
-  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
+  "tc(id): map a test to normative functional test case ID(s), e.g. @pytest.mark.tc('TC-3')",
+  "service: service-backed behavior tests against pinned internal service containers (UC, Trino, Cube, Kafka, Apicurio); run with pytest tests/behavior/service -m service",
   "live: opt-in external live tests against real third-party/production services; run with pytest -m live",
 ]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]

@@ -1,19 +1,27 @@
-"""AC-1, AC-9, TC-37, TC-38: finance generator pure logic — determinism and injected faults."""
+"""AC-1, AC-9, TC-37, TC-38, TC-76: finance generator pure logic — determinism and injected faults."""
+import pytest
 
-from finance.generate import FAULTS
+from finance.generate import (
+    DISCREPANCY_REASONS_BY_CODE,
+    FAULTS,
+    PRESENTATION_COLUMNS,
+)
 from finance.generate.generator import generate_all
 
 
+@pytest.mark.tc("TC-37")
 def test_deterministic_same_seed():
     """TC-37: same seed twice yields equal raw finance frames."""
     assert generate_all(7, "tiny") == generate_all(7, "tiny")
 
 
+@pytest.mark.tc("TC-37")
 def test_different_seeds_differ():
     """TC-37: seed 8 differs from seed 7."""
     assert generate_all(7, "tiny")["applicants"] != generate_all(8, "tiny")["applicants"]
 
 
+@pytest.mark.tc("TC-38")
 def test_faults_injected():
     """TC-38: dirty-data manifest counts injected faults; dirty rows present."""
     data = generate_all(7, "tiny")
@@ -32,3 +40,22 @@ def test_faults_injected():
     assert any(row["presented_date"] == "not-a-timestamp" for row in presentations)
     assert any(row["doc_type"] == "PASSPORT" for row in presentations)
     assert any(row["discrepancy_code"] == "OTHER" for row in presentations)
+
+
+@pytest.mark.tc("TC-76")
+def test_presentations_carry_discrepancy_reason():
+    """TC-76: generated presentations carry nullable reason allowed by discrepancy_code."""
+    assert "discrepancy_reason" in PRESENTATION_COLUMNS
+    presentations = generate_all(7, "tiny")["presentations"]
+    assert presentations
+    for row in presentations:
+        assert "discrepancy_reason" in row
+        code = row["discrepancy_code"]
+        if code not in DISCREPANCY_REASONS_BY_CODE:
+            continue
+        if code == "NONE":
+            assert row["discrepancy_reason"] is None
+        else:
+            assert row["discrepancy_reason"] in DISCREPANCY_REASONS_BY_CODE[code]
+    assert any(row["discrepancy_code"] == "NONE" for row in presentations)
+    assert any(row["discrepancy_reason"] is not None for row in presentations)

@@ -1,0 +1,57 @@
+version: 0.3.0.dev0
+name: finance_portfolio_summary
+description: Trade-finance portfolio summary by LC issue month and currency from gold_portfolio_summary.
+ai_context:
+  instructions: >-
+    Use for portfolio trend questions about letters of credit issued and drawn
+    per issue month and currency. Grain is one row per issue month and currency.
+  synonyms:
+    - portfolio summary
+    - lc portfolio
+datasets:
+  - name: finance_gold_portfolio_summary
+    source: "{catalog}.gold.portfolio_summary"
+    primary_key: [month, currency]
+    description: Gold portfolio summary, one row per LC issue month and currency.
+    fields:
+      - name: month
+        expression:
+          sql: month
+        datatype: DateTime
+        dimension:
+          is_time: true
+        description: Calendar month in which the letters of credit were issued.
+      - name: currency
+        expression:
+          sql: currency
+        datatype: String
+        dimension:
+          is_time: false
+        description: LC currency (USD, EUR, GBP or CNY).
+    metrics:
+      - name: lc_count
+        expression:
+          sql: SUM(source.lc_count)
+        datatype: Integer
+        description: Distinct letters of credit issued in the month for the currency.
+      - name: issued_amount
+        expression:
+          sql: SUM(source.issued_amount)
+        datatype: Float
+        description: Sum of issued LC amounts for the selected months and currencies.
+      - name: drawn_amount
+        expression:
+          sql: SUM(source.drawn_amount)
+        datatype: Float
+        description: >-
+          Sum of presentation amounts drawn under the selected letters of credit.
+      - name: utilization_pct
+        expression:
+          sql: >-
+            CASE WHEN SUM(source.issued_amount) = 0 THEN 0.0 ELSE
+            LEAST(100.0, GREATEST(0.0, 100.0 * SUM(source.drawn_amount) /
+            SUM(source.issued_amount))) END
+        datatype: Float
+        description: >-
+          Drawn amount as a percentage of issued amount, 0 when issued is 0 and
+          bounded to [0, 100].

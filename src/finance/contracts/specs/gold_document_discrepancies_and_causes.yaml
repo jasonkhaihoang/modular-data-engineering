@@ -1,0 +1,48 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: gold_document_discrepancies_and_causes
+name: Document discrepancies and causes product
+version: 1.0.0
+status: active
+description: Presentation-grain discrepancy fact including all presentations (NONE rows with null reason).
+fundamentals:
+  owner: data-platform
+  contact: data-platform@example.com
+schema:
+  - name: gold_document_discrepancies_and_causes
+    columns:
+      - name: presentation_id
+        type: string
+        required: true
+      - name: presented_date
+        type: timestamp
+        required: true
+      - name: doc_type
+        type: string
+        required: true
+      - name: discrepancy_code
+        type: string
+        required: true
+      - name: discrepancy_reason
+        type: string
+        required: false
+quality:
+  - rule: one row per presentation (presentation_id unique and non-null)
+    severity: error
+  - rule: presented_date non-null
+    severity: error
+  - rule: doc_type in INVOICE, BILL_OF_LADING, INSURANCE, PACKING_LIST
+    severity: error
+  - rule: discrepancy_code in NONE, LATE_PRESENTATION, AMOUNT_MISMATCH, MISSING_DOCUMENT
+    severity: error
+  - rule: discrepancy_reason null for NONE, required and allowed by discrepancy_code otherwise
+    severity: error
+sla:
+  freshness: per pipeline run
+team:
+  - data-platform
+roles:
+  - producer: finance-mart gold
+  - consumer: analytics
+support:
+  channel: data-platform@example.com

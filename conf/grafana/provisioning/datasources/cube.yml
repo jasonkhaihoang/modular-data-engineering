@@ -1,0 +1,19 @@
+apiVersion: 1
+# Versioned Grafana datasource provisioning for the M4 RT operations surface
+# (#46). Cube's SQL API is PostgreSQL-wire; Grafana queries Cube only and never
+# connects directly to Trino. Local placeholder credentials only.
+datasources:
+  - name: Cube SQL API
+    uid: cube-sql
+    type: postgres
+    access: proxy
+    url: cube:15432
+    database: postgres
+    user: cube
+    isDefault: true
+    editable: false
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1500
+    secureJsonData:
+      password: cube

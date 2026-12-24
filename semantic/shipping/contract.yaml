@@ -1,0 +1,28 @@
+# Shipping domain semantic contract (FR-17/18, AC-27).
+#
+# Names only: metric formulas, dimensions and AI context live in the Ossie
+# models beside this file (`semantic/shipping/*.ossie.yaml`). The platform
+# validator enforces this coverage before any Cube model is generated, and
+# requires every model in this directory to be listed here.
+#
+# `dataset` is the physical gold table without the catalog; the Ossie model
+# source adds the environment-agnostic `{catalog}` token, resolved to
+# `<domain>_<env>` at generation time.
+domain: shipping
+views:
+  shipping_port_performance:
+    dataset: gold.port_performance
+    dimensions: [locode, month]
+    metrics: [vessel_calls, total_teu, avg_dwell_hrs, on_time_pct]
+  shipping_voyage_economics:
+    dataset: gold.voyage_economics
+    dimensions: [voyage_id, vessel_id, lane]
+    metrics: [utilization_pct, delay_hrs, teu_proxy]
+  shipping_container_journeys:
+    dataset: gold.container_journeys
+    dimensions: [container_id, origin, dest]
+    metrics: [transship_count, total_dwell_hrs]
+  shipping_port_performance_rt:
+    dataset: gold.port_performance_rt
+    dimensions: [locode, month]
+    metrics: [vessel_calls, total_teu, avg_dwell_hrs, on_time_pct]

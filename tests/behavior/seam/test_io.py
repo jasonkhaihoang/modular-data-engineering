@@ -1,8 +1,10 @@
 """AC-7, AC-8, TC-15, TC-16: io seam primitives (Delta roundtrip, parameterized SQL)."""
+import pytest
 
 from data_platform.io import readers, writers
 
 
+@pytest.mark.tc("TC-16")
 def test_delta_roundtrip(spark, tmp_path):
     df = spark.createDataFrame([(1, "SGSIN"), (2, "NLRTM")], ["id", "locode"])
     path = tmp_path / "delta_test"
@@ -11,6 +13,7 @@ def test_delta_roundtrip(spark, tmp_path):
     assert back.count() == 2
 
 
+@pytest.mark.tc("TC-15")
 def test_parameterized_sql(spark):
     df = spark.createDataFrame([(1,), (5,), (10,)], ["teu"])
     df.createOrReplaceTempView("v_events")

@@ -11,28 +11,31 @@ Single place for module status, planned work and cross-cutting tracks. Update th
 | M2b | done | dbt batch engine: Spark Thrift Server (`data_platform.batch`, Compose `spark-thriftserver`) + `dbt-spark`; shipping silver/gold migrated to dbt incremental models on Delta CDF with quarantine models + schema tests; standard gold Delta **UniForm** served through UC Iceberg REST to read-only Trino; **no-HMS validation gate passed** with catalog-managed Delta UniForm via `IcebergCompatV3` (ADR 0008); HMS fallback not needed for local validation | #28 |
 | M2c | done | Finance trade-finance mart on dbt (generator, `source_trade_finance` + 3 gold ODCS contracts, dbt silver/gold/quarantine/SCD2 models, pipeline/DAG, tests) + finance serving via UC Iceberg REST (`finance_dev` Trino read-only catalog) + two-domain isolation; local serving reads `file://` lake, MinIO vending + Entra OIDC wiring env-driven (ADR 0007/0008/0009) | #29 |
 | M3 | done | CDC + streaming (#30): Postgres OLTP per domain → Debezium → Kafka KRaft (`<domain>.<entity>.cdc`, natural-key key, 3 partitions), Avro + Apicurio Schema Registry (ccompat alignment; producer structural gate), Spark Structured Streaming Kafka→bronze Delta (5 min trigger, CDF, quarantine, checkpoint/txn idempotent replay), Delta CDF→`gold_*_rt` **native Iceberg** via UC Iceberg REST (default 30 min, 1–50 configurable; `gold_port_performance_rt`, `gold_document_discrepancies_rt`), `updated_at` watermark ingestion for CPPI + dbt SCD2 snapshot, streaming behavior CDF fixtures (no Kafka). Live-validated Debezium→Kafka→Spark→bronze and Spark→UC Iceberg REST→native Iceberg→Trino; serving-auth service-backed tests (TC-65/AC-26) landed under `tests/behavior/service/`; MinIO vending + Entra OIDC token propagation remain M5/user-tenant items | #30 |
-| M4 | planned | Ossie canonical semantic models per domain → Cube (pushdown to Trino, no cache), KPI cubes, Superset (Metabase fallback) + Grafana | — |
+| M4 | done | Ossie canonical semantic models per domain → Cube (pushdown to Trino, no cache), KPI cubes, governed Superset KPI dashboards (#45) + Grafana RT operations dashboards (#46), Superset-vs-Metabase visual gate (#44), local semantic-stack runbook and end-to-end verification (#47); functional spec: `docs/functional/platform/semantic-layer/README.md`; runbook: `docs/runbooks/m4-semantic-stack.md` | #37–#47 |
 | M5 | planned | Kubernetes namespace topology (`platform-*`, `domain-shipping`, `domain-finance`), MinIO lakehouse storage target, Compose → K8s migration | — |
 | Later | planned | dbt Mesh / dbt Loom cross-domain; additional domains; Power BI/Fabric via Ossie converter | — |
 
 ## Cross-cutting tracks
 
 ### CI/CD — test suite integration
-Status: planned (local-only today; integrate later).
+Status: active (GitHub Actions merged in PR #35); next optimization: group/cache service-backed setup.
 
-- Wire pytest **unit + contract** suites, **behavior** suites (real temp Delta),
-  and the **pipeline** behavior/streaming suites into CI/CD (GitHub Actions)
-  on PRs and merges.
+- GitHub Actions runs on PRs and `main`: `select-tests` resolves changed paths
+  through `test-map.json`; `unit-contract` is explicit; `test-behavior` and
+  `test-pipeline` are dynamic matrices over selected test files. New files under
+  `tests/behavior/` and `tests/pipeline/` become matrix entries automatically.
+- Behavioral matrices run in parallel; service-backed entries in
+  `test-behavior` start the needed Compose services (UC/Trino + seed, or
+  Kafka/Apicurio). `cancel-in-progress` cancels superseded PR runs.
 - Keep the unit + contract suite < 5 min; behavior/pipeline suites may run
-  longer (separate job/cache Spark).
+  longer and stay split across matrix runners.
 - Keep contract validation (ODCS YAML vs JSON schema, ODCS ↔ Avro schema alignment) in CI.
-- Service-backed behavior tests (UC, Trino, UniForm gate, Kafka, Debezium,
-  Entra/Docker) are opt-in under `tests/behavior/service/` with the `service`
-  marker (default `pytest` excludes only `live` via `-m "not live"`, so
-  service tests are included and skip when services are down); run them with
-  `pytest tests/behavior/service -m service` (the `live` marker is reserved for
-  real external/production services). Tests skip cleanly when services are
-  absent.
+- Service-backed behavior tests live under `tests/behavior/service/` with the
+  `service` marker; default `pytest` excludes only `live` (`-m "not live"`), so
+  they are included and skip when services are down; run explicitly with
+  `pytest tests/behavior/service -m service`.
+- Next CI optimization: group/cache the service-backed Compose startup and
+  seed data to cut the service-backed wall time.
 - Keep the local `pre-push` guardrail (direct pushes to `main` blocked) until CI covers the same gates.
 
 ### Storage tiering — hot / cold

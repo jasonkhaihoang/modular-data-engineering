@@ -9,3 +9,17 @@ KPI definitions must be vendor-neutral and reusable across BI tools and AI consu
 **Considered options:** Cube YAML as source of truth — rejected: locks definitions to one tool; dbt Semantic Layer — overlaps with Cube and dbt is only the batch transform engine; handwriting separate Power BI datasets — rejected: duplicated metric definitions drift.
 
 **Consequences:** Ossie YAML files live with each domain and become part of the reviewed design; Cube model generation is a build step; changes to KPI definitions happen once in Ossie.
+
+## M4 visual-gate validation (ticket #44)
+
+The thin shipping (`shipping_port_performance`) and finance
+(`finance_document_discrepancies` / `finance_discrepancy_causes`) prototypes
+were built in both Superset and Metabase over Cube's SQL API, with the same
+semantic-dimension/metric queries and no duplicated metric formulas. The
+captured surfaces, rendered KPI parity and balanced clarity/readability
+evaluation are recorded in
+[`docs/verification/m4/visual-gate.md`](../verification/m4/visual-gate.md).
+**Decision:** Superset remains the governed KPI tool (primary); Metabase stays
+prototype-only as the fallback and is not a permanent stack dependency. This is
+the implementer decision based on the visual review; no separate user approval
+is claimed. Full Superset/Grafana dashboards remain #45/#46.

@@ -156,7 +156,6 @@ def debezium_envelope_schema(
     """
     row_schema = row_avro_schema(contract, table, namespace)
     table_name = _sanitize(table)
-    ns = row_schema["namespace"]
     row_fields = row_schema["fields"]
     source_fields = [
         {"name": "version", "type": "string"},

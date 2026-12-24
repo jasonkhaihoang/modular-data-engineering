@@ -58,6 +58,7 @@ def _trino_up() -> bool:
         return False
 
 
+@pytest.mark.tc("TC-65")
 def test_unauthenticated_denied():
     """TC-65, AC-26: UC denies requests with no bearer token or an invalid token."""
     if not _docker_available():
@@ -115,6 +116,7 @@ def test_unauthenticated_denied():
         subprocess.run(["docker", "rm", "-f", cid], capture_output=True)
 
 
+@pytest.mark.tc("TC-65")
 def test_read_only_enforced():
     """TC-65, AC-26: Trino catalog is read-only and rejects CREATE/INSERT."""
     if not _trino_up():

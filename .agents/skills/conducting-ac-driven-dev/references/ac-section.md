@@ -1,7 +1,11 @@
 # Authoring the `## Acceptance Criteria` section
 
-This is the format for the section you add to `docs/functional/<id>/README.md` after
-`authoring-functional-spec` runs. It is the spine the rest of the pipeline traces.
+This is the format for the section you add to the functional spec's
+`README.md` (`docs/functional/<area>/<spec>/README.md`) after the spec is
+written. It is the spine the rest of the pipeline traces. Then design the
+sibling `coverage/README.md` with `TC-N` test cases and non-test verification
+items; see `docs/design/standard/testing.md` § Functional specs and verification
+coverage.
 
 ## Format rules
 
@@ -41,10 +45,11 @@ interface `run_design_drift(...)`.
 
 | Stage | Where AC-N appears | Checked by |
 |-------|--------------------|-----------|
+| Coverage (step 1b) | Sibling `coverage/README.md` declares `TC-N` test cases and non-test verification items for each AC-N | invariant test (AC-N has TC-N in coverage; TC metadata) |
 | Design (step 2) | The design spec maps each AC-N to a design element / source anchor | invariant test (AC-N present in `docs/design/**`) |
-| Issue (step 3) | Issue body lists the AC-N IDs the slice delivers | process (issue/PR body) |
-| Test (step 4) | Test name or docstring cites the AC-N, e.g. `test_ac3_evaluator_failure_emits_error` | invariant test (AC-N present in a test) |
-| PR (step 7) | PR body carries the AC-N IDs | process |
+| Issue (step 3) | Issue body lists the AC-N and matching TC-N/verification items the slice delivers | process (issue/PR body) |
+| Test (step 4) | Test name or docstring cites the AC-N, e.g. `test_ac3_evaluator_failure_emits_error`; tests implement the agreed TC-N | invariant test (AC-N present in a test) |
+| PR (step 7) | PR body carries the AC-N IDs and evidence | process |
 
 Citing AC-N in the **test name** (not only the docstring) is preferred — it makes the grep robust and
 makes a failing test name self-documenting about which criterion regressed.

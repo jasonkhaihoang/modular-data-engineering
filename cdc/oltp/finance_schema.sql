@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS presentations (
     doc_type         TEXT NOT NULL,
     amount           DOUBLE PRECISION NOT NULL,
     presented_date   TEXT NOT NULL,
-    discrepancy_code TEXT NOT NULL
+    discrepancy_code TEXT NOT NULL,
+    discrepancy_reason TEXT
 );
 
 DROP PUBLICATION IF EXISTS finance_publication;

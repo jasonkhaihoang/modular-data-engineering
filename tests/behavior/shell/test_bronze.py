@@ -22,6 +22,7 @@ def _raw(spark):
 CONTRACT = "source_container_events"
 
 
+@pytest.mark.tc("TC-8", "TC-19")
 def test_ingest_splits_valid_and_quarantine(spark, store):
     bronze, quarantine = ingest(store, "vessels", lambda: _raw(spark), CONTRACT)
     assert bronze.count() == 1
@@ -29,6 +30,7 @@ def test_ingest_splits_valid_and_quarantine(spark, store):
     assert quarantine.filter("reason_code = 'null_key'").count() == 1
 
 
+@pytest.mark.tc("TC-9")
 def test_ingest_stamps_lineage(spark, store):
     bronze, _ = ingest(store, "vessels", lambda: _raw(spark), CONTRACT)
     assert "_ingest_ts" in bronze.columns
@@ -36,6 +38,7 @@ def test_ingest_stamps_lineage(spark, store):
     assert bronze.filter("_source_file = 'vessels'").count() == 1
 
 
+@pytest.mark.tc("TC-10", "TC-32")
 def test_ingest_routing_via_store(spark, store):
     ingest(store, "vessels", lambda: _raw(spark), CONTRACT)
     assert store.exists("bronze_vessels")
@@ -49,6 +52,7 @@ def test_ingest_routing_via_store(spark, store):
     assert "rejected_at" in stored_q.columns
 
 
+@pytest.mark.tc("TC-11")
 def test_ingest_df_equality(spark, store):
     bronze, _ = ingest(store, "vessels", lambda: _raw(spark), CONTRACT)
     expected = spark.createDataFrame(

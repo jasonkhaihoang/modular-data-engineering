@@ -8,12 +8,12 @@ use temp Delta sinks with identical natural-key MERGE semantics.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql import functions as F
 
 from data_platform.io import paths, writers
 from data_platform.streaming.iceberg import (
@@ -51,6 +51,7 @@ class RtProduct:
     upstream: str
     keys: tuple[str, ...]
     sql: str
+    retract_sql: str = ""
     snapshots: tuple[str, ...] = ()
     trigger_minutes: int = DEFAULT_TRIGGER_MINUTES
     sink_format: str = "iceberg"
@@ -93,8 +94,49 @@ def assert_streaming_owned(table: str) -> str:
     return table
 
 
+def _key_condition(keys: Sequence[str], left: str = "t", right: str = "s") -> str:
+    return " AND ".join(f"{left}.{key} = {right}.{key}" for key in keys)
+
+
+def _validate_key_columns(product: RtProduct, frame: DataFrame | None, role: str) -> None:
+    if frame is None:
+        return
+    missing = [key for key in product.keys if key not in frame.columns]
+    if missing:
+        raise ValueError(
+            f"{role} frame for {product.name} missing natural key columns {missing}"
+        )
+
+
+def upsert_merge_sql(
+    table: str, source: str, columns: Sequence[str], keys: Sequence[str]
+) -> str:
+    """Natural-key MERGE (update matched, insert unmatched) for a native Iceberg sink."""
+    condition = _key_condition(keys)
+    assignments = ", ".join(f"t.{column} = s.{column}" for column in columns)
+    insert_columns = ", ".join(columns)
+    insert_values = ", ".join(f"s.{column}" for column in columns)
+    return (
+        f"MERGE INTO {table} t USING {source} s ON {condition} "
+        f"WHEN MATCHED THEN UPDATE SET {assignments} "
+        f"WHEN NOT MATCHED THEN INSERT ({insert_columns}) VALUES ({insert_values})"
+    )
+
+
+def retract_delete_sql(table: str, source: str, keys: Sequence[str]) -> str:
+    """Natural-key MERGE delete for rows leaving a filtered RT product."""
+    condition = _key_condition(keys)
+    return f"MERGE INTO {table} t USING {source} s ON {condition} WHEN MATCHED THEN DELETE"
+
+
 class RtSink(Protocol):
-    def merge(self, product: RtProduct, df: DataFrame) -> None: ...
+    def merge(
+        self,
+        product: RtProduct,
+        df: DataFrame,
+        *,
+        retract: DataFrame | None = None,
+    ) -> None: ...
 
 
 class DeltaRtSink:
@@ -107,23 +149,49 @@ class DeltaRtSink:
         assert_streaming_owned(product.name)
         return self.lake_root / product.domain / product.layer / product.entity
 
-    def merge(self, product: RtProduct, df: DataFrame) -> None:
+    def merge(
+        self,
+        product: RtProduct,
+        df: DataFrame,
+        *,
+        retract: DataFrame | None = None,
+    ) -> None:
         from delta.tables import DeltaTable
 
         assert_streaming_owned(product.name)
+        _validate_key_columns(product, retract, "retraction")
+        has_rows = df.limit(1).count() > 0
+        has_retract = retract is not None and retract.limit(1).count() > 0
+        if not has_rows and not has_retract:
+            return
         path = self.path(product)
         if not (path / "_delta_log").exists():
+            if not has_rows:
+                return
             writers.write_delta(df, path, mode="overwrite")
             return
-        target = DeltaTable.forPath(df.sparkSession, str(path))
-        condition = " AND ".join(f"t.{key} = s.{key}" for key in product.keys)
-        (
-            target.alias("t")
-            .merge(df.dropDuplicates(list(product.keys)).alias("s"), condition)
-            .whenMatchedUpdateAll()
-            .whenNotMatchedInsertAll()
-            .execute()
-        )
+        condition = _key_condition(product.keys)
+        if has_retract:
+            target = DeltaTable.forPath(df.sparkSession, str(path))
+            (
+                target.alias("t")
+                .merge(
+                    retract.dropDuplicates(list(product.keys)).alias("s"), condition
+                )
+                .whenMatchedDelete()
+                .execute()
+            )
+        if has_rows:
+            target = DeltaTable.forPath(df.sparkSession, str(path))
+            (
+                target.alias("t")
+                .merge(
+                    df.dropDuplicates(list(product.keys)).alias("s"), condition
+                )
+                .whenMatchedUpdateAll()
+                .whenNotMatchedInsertAll()
+                .execute()
+            )
 
 
 class IcebergRtSink:
@@ -167,27 +235,39 @@ class IcebergRtSink:
                 raise ValueError(f"native Iceberg RT table cannot carry Delta/UniForm prop {key}")
         return sql
 
-    def merge(self, product: RtProduct, df: DataFrame) -> None:
+    def merge(
+        self,
+        product: RtProduct,
+        df: DataFrame,
+        *,
+        retract: DataFrame | None = None,
+    ) -> None:
         assert_streaming_owned(product.name)
+        _validate_key_columns(product, retract, "retraction")
+        has_rows = df.limit(1).count() > 0
+        has_retract = retract is not None and retract.limit(1).count() > 0
+        if not has_rows and not has_retract:
+            return
         spark = df.sparkSession
         table = self.table_name(product)
         # UC Iceberg REST maps namespaces to UC schemas; ensure it exists for a
         # fresh environment before creating the native Iceberg table.
         spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {self.catalog}.{self.namespace}")
         spark.sql(self.create_sql(product, df))
-        source_view = f"_rt_sink_{product.entity}"
-        df.createOrReplaceTempView(source_view)
-        columns = df.columns
-        condition = " AND ".join(f"t.{key} = s.{key}" for key in product.keys)
-        assignments = ", ".join(f"t.{c} = s.{c}" for c in columns)
-        insert_cols = ", ".join(columns)
-        insert_values = ", ".join(f"s.{c}" for c in columns)
-        spark.sql(
-            f"MERGE INTO {table} t USING {source_view} s ON {condition} "
-            f"WHEN MATCHED THEN UPDATE SET {assignments} "
-            f"WHEN NOT MATCHED THEN INSERT ({insert_cols}) VALUES ({insert_values})"
-        )
-        spark.catalog.dropTempView(source_view)
+        if has_retract:
+            retract_view = f"_rt_retract_{product.entity}"
+            retract.dropDuplicates(list(product.keys)).createOrReplaceTempView(retract_view)
+            try:
+                spark.sql(retract_delete_sql(table, retract_view, product.keys))
+            finally:
+                spark.catalog.dropTempView(retract_view)
+        if has_rows:
+            source_view = f"_rt_sink_{product.entity}"
+            df.dropDuplicates(list(product.keys)).createOrReplaceTempView(source_view)
+            try:
+                spark.sql(upsert_merge_sql(table, source_view, df.columns, product.keys))
+            finally:
+                spark.catalog.dropTempView(source_view)
 
 
 def apply_rt_micro_batch(
@@ -197,14 +277,21 @@ def apply_rt_micro_batch(
     snapshots: dict[str, DataFrame],
     sink: RtSink,
 ) -> DataFrame:
-    """foreachBatch body: register CDF window + snapshots, run product SQL, MERGE sink."""
+    """foreachBatch body: register CDF window + snapshots, run product SQL, MERGE sink.
+
+    Products may also define `retract_sql`: SQL over the same registered views
+    selecting the natural keys of changed rows that no longer qualify for the
+    product filter. Those keys are deleted from the sink before the upsert
+    MERGE, so a row leaving the filter is retracted rather than left stale.
+    """
     assert_streaming_owned(product.name)
     changes_df.createOrReplaceTempView(CHANGES_VIEW)
     for logical, frame in snapshots.items():
         frame.createOrReplaceTempView(logical)
     try:
         result = spark.sql(product.sql)
-        sink.merge(product, result)
+        retract = spark.sql(product.retract_sql) if product.retract_sql else None
+        sink.merge(product, result, retract=retract)
         return result
     finally:
         spark.catalog.dropTempView(CHANGES_VIEW)

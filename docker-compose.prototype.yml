@@ -1,0 +1,70 @@
+# Thin BI visual-gate prototype stack (M4 #44, FR-20 / AC-29).
+#
+# Prototype-only: Metabase is NOT a permanent stack dependency, so both BI
+# tools live in this opt-in `bi-prototype` profile file rather than the default
+# docker-compose.yml. Combine with the base stack in one Compose project so the
+# BI containers reach the shared Cube SQL API (Postgres wire) as `cube:15432`:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prototype.yml \
+#     --profile bi-prototype up -d superset metabase
+#
+# Repeatable lifecycle/provisioning lives in `scripts/bi_prototype.sh`
+# (`make bi-prototype-up|provision|status|down|cleanup`). Both tools keep
+# disposable metadata inside their prototype container (Superset SQLite,
+# Metabase embedded H2); cleanup removes the containers so no prototype
+# state/volume survives, and Cube/gold/RT state stays untouched.
+services:
+  superset:
+    # Pinned governed-KPI candidate. Build adds the pinned psycopg2-binary
+    # driver needed for Cube's Postgres-wire SQL API (see conf/superset/Dockerfile).
+    build:
+      context: ./conf/superset
+      dockerfile: Dockerfile
+    profiles: ["bi-prototype"]
+    hostname: superset
+    ports:
+      - "${SUPERSET_PROTOTYPE_PORT:-18089}:8088"
+    volumes:
+      - ./conf/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    environment:
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+      # Local placeholder only; no real credential or secret is committed.
+      SUPERSET_SECRET_KEY: ${SUPERSET_PROTOTYPE_SECRET_KEY:-local_superset_prototype_secret}
+      SUPERSET_DATABASE_URI: sqlite:////app/superset_home/superset.db
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+      SUPERSET_LOAD_EXAMPLES: "false"
+      GUNICORN_TIMEOUT: "120"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        superset db upgrade
+        superset fab create-admin \
+          --username "$$SUPERSET_ADMIN_USERNAME" \
+          --firstname Prototype --lastname Admin \
+          --email "$$SUPERSET_ADMIN_EMAIL" \
+          --password "$$SUPERSET_ADMIN_PASSWORD" || true
+        superset init
+        exec /usr/bin/run-server.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  metabase:
+    # Pinned prototype-only fallback candidate; never in the permanent stack.
+    # Embedded H2 metadata lives in the disposable container (no extra DB).
+    image: metabase/metabase:v0.58.48
+    profiles: ["bi-prototype"]
+    hostname: metabase
+    ports:
+      - "${METABASE_PROTOTYPE_PORT:-18090}:3000"
+    environment:
+      MB_SITE_NAME: Vesper BI prototype
+      MB_ANON_TRACKING_ENABLED: "false"
+      MB_LOAD_SAMPLE_CONTENT: "false"

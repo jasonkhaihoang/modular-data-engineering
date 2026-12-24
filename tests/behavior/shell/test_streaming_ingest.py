@@ -10,8 +10,6 @@ from __future__ import annotations
 import pytest
 
 from data_platform.cdc.producer import CdcProducer, CdcRecord
-from data_platform.cdc.schema import avro_schema_from_odcs
-from data_platform.io import writers
 from data_platform.streaming.ingest import (
     BRONZE_TRIGGER,
     QUARANTINE_COLUMNS,
@@ -34,7 +32,7 @@ class _CollectingPublisher:
 def _raw_batch(spark, values: list[bytes]):
     rows = []
     for i, value in enumerate(values):
-        rows.append((f"shipping.container_events.cdc", 0, i, b'["E' + str(i).encode() + b'"]', value))
+        rows.append(("shipping.container_events.cdc", 0, i, b'["E' + str(i).encode() + b'"]', value))
     return spark.createDataFrame(
         rows, "topic string, partition int, offset long, key binary, value binary"
     )
@@ -42,7 +40,6 @@ def _raw_batch(spark, values: list[bytes]):
 
 def _encoded_records(rows: list[dict]) -> list[bytes]:
     contract = load_contract(SOURCE_CONTRACT)
-    envelope = avro_schema_from_odcs(contract, "container_events", namespace="shipping")
     pub = _CollectingPublisher()
     producer = CdcProducer(TOPICS["container_events"], contract, 5, pub)
     for row in rows:
@@ -63,11 +60,13 @@ BAD_LOC = {**GOOD, "event_id": "E2", "port": "XXXXX"}
 BAD_TEU = {**GOOD, "event_id": "E3", "teu": -3}
 
 
+@pytest.mark.tc("TC-58")
 def test_bronze_trigger_is_five_minutes():
     """AC-22: the streaming bronze job runs on a 5-minute processing-time trigger."""
     assert BRONZE_TRIGGER == "5 minutes"
 
 
+@pytest.mark.tc("TC-58")
 def test_micro_batch_gate_and_quarantine(spark):
     """TC-58, AC-22: valid records → bronze; poison/contract breaches → reason-coded quarantine."""
     contract = load_contract(SOURCE_CONTRACT)
@@ -101,6 +100,7 @@ def test_micro_batch_gate_and_quarantine(spark):
     assert q.filter("rejected_at IS NULL").count() == 0
 
 
+@pytest.mark.tc("TC-58")
 def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
     """TC-58, AC-22: bronze has CDF enabled; replaying the same batch_id appends nothing."""
     contract = load_contract(SOURCE_CONTRACT)
@@ -157,6 +157,7 @@ def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
     assert changes.filter("_change_type = 'insert'").count() == 1
 
 
+@pytest.mark.tc("TC-58")
 def test_run_bronze_micro_batch_shell(spark, tmp_path):
     """TC-58: shell splits and writes bronze + quarantine via the shared path."""
     batch = _raw_batch(spark, _encoded_records([GOOD, BAD_LOC]) + [b"poison"])
@@ -177,6 +178,7 @@ def test_run_bronze_micro_batch_shell(spark, tmp_path):
     ).count() == 1
 
 
+@pytest.mark.tc("TC-58")
 def test_debezium_framed_record_decoded(spark, tmp_path):
     """TC-58, AC-22: Debezium/Apicurio 9-byte framing decodes through the same contract gate."""
     from data_platform.cdc.schema import debezium_envelope_schema, encode_value

@@ -36,7 +36,7 @@ models:
         data_tests: [not_null]
 
   - name: silver_presentations
-    description: Cleaned presentations (doc type, discrepancy code, positive amount, parseable date, deduped).
+    description: Cleaned presentations (doc type, discrepancy code/reason, positive amount, parseable date, deduped).
     columns:
       - name: presentation_id
         data_tests: [unique, not_null]
@@ -56,6 +56,11 @@ models:
           - not_null
           - accepted_values:
               values: ["NONE", "LATE_PRESENTATION", "AMOUNT_MISMATCH", "MISSING_DOCUMENT"]
+      - name: discrepancy_reason
+        description: Null for NONE; required and restricted by discrepancy_code otherwise.
+        data_tests:
+          - accepted_values:
+              values: ["SELLER_PROCESS", "CARRIER_DELAY", "PORT_DELAY", "UNKNOWN"]
 
   - name: silver_applicants_history
     description: SCD2 history of applicants (valid_from/valid_to/is_current), fed by bronze Delta CDF.
@@ -106,6 +111,7 @@ models:
                 - null_key
                 - invalid_doc_type
                 - invalid_discrepancy_code
+                - invalid_discrepancy_reason
                 - bad_amount
                 - bad_timestamp
                 - duplicate
