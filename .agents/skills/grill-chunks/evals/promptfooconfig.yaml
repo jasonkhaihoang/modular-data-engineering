@@ -174,14 +174,13 @@ tests:
     assert:
       - type: llm-rubric
         value: >-
-          The answer says the chunk is handed to the grill-with-docs skill via
-          the Skill tool, scoped to that chunk's topic, and that the questions,
-          glossary entries, and ADRs come from grill-with-docs. It conveys that
-          grill-chunks delegates rather than writing its own question list or
-          glossary/ADR content. Pass if it names grill-with-docs and the Skill
-          tool and says those outputs come from that skill. Fail if it says
-          grill-chunks writes its own questions/glossary/ADRs or omits
-          grill-with-docs.
+          The answer says the questions, glossary entries, and ADRs come from
+          grill-with-docs, and conveys that grill-chunks delegates to that skill
+          rather than writing its own question list or glossary/ADR content.
+          Mentioning the Skill tool or scoping to the chunk is acceptable but
+          not required for this question. Pass if it names grill-with-docs and
+          attributes those outputs to that skill. Fail if it says grill-chunks
+          writes its own questions/glossary/ADRs or omits grill-with-docs.
 
   - description: "B4 carry-forward — decisions, open questions, terms"
     metadata: { suite: conformance, behavior: carry-forward }

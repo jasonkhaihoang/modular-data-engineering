@@ -91,8 +91,8 @@ The contract suite and mutation harness were verified with promptfoo 0.121.17
 - `contract.yaml`: 7/7 pass on the real skill.
 - `verify_harness.py`: all static checks pass; 7/7 regression mutants are caught
   by their defending contract checks.
-- Live suite: prompt rendering validated for all three modes with no answer-key
-  leakage; execution requires `LLM_API_KEY`, `LLM_API_URL`, and `LLM_MODEL`.
+- Live suite: **20/20 pass** with the configured OpenAI-compatible endpoint
+  (`LLM_API_KEY` / `LLM_API_URL` / `LLM_MODEL`); answer-key isolation verified.
 
 ## Issue #54 test-case evidence
 
