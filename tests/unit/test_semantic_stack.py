@@ -88,6 +88,14 @@ def test_ci_and_makefile_exercise_all_semantic_service_tests():
         assert service in semantic_starts[0], service
     assert "http://localhost:18088/health" in runs
     assert "http://localhost:3000/api/health" in runs
+    assert "Wait for Superset provisioning" in [str(step.get("name", "")) for step in steps]
+    provision_wait = next(
+        str(step.get("run", ""))
+        for step in steps
+        if step.get("name") == "Wait for Superset provisioning"
+    )
+    assert "superset-provision" in provision_wait
+    assert "State.ExitCode" in provision_wait
 
     makefile = (REPO / "Makefile").read_text()
     target_lines = makefile.split("semantic-service-test:", 1)[1].splitlines()[1:]

@@ -28,6 +28,7 @@ from data_platform.bi import (
     load_prototype_specs,
     rendered_queries,
 )
+from data_platform.bi.common import BiClientError
 from data_platform.bi.metabase import (
     metabase_card_payload,
     metabase_dashboard_cards_payload,
@@ -304,6 +305,44 @@ def test_superset_connection_targets_cube_sql_api_not_trino(monkeypatch):
     assert provisioner.cube_sqlalchemy_uri == "postgresql://cube:cube@cube:15432/postgres"
     assert "trino" not in provisioner.cube_sqlalchemy_uri.lower()
     assert superset_chart_params(load_dashboard_spec("shipping").charts[0], 1)["datasource"] == "1__table"
+
+
+@pytest.mark.tc("TC-73")
+def test_superset_provisioner_recovers_from_concurrent_create_conflicts():
+    """A concurrent provisioner winning a create race must not fail the loser with HTTP 422."""
+    provisioner = SupersetProvisioner(base_url="http://superset.test")
+    provisioner._token = "test-token"
+    existing_database = {"id": 11, "database_name": "Cube SQL API"}
+    existing_dataset = {
+        "id": 22,
+        "table_name": "finance_document_late_presentation_ops_rt",
+        "database": {"id": 11},
+    }
+    state = {"database": None, "dataset": None}
+    calls: list[tuple[str, str]] = []
+
+    def fake_request(method, path, body=None, *, expected=(200, 201)):
+        calls.append((method, path))
+        if method == "GET" and path.startswith("/api/v1/database/"):
+            return {"result": [state["database"]] if state["database"] else []}
+        if method == "GET" and path.startswith("/api/v1/dataset/"):
+            return {"result": [state["dataset"]] if state["dataset"] else []}
+        if method == "POST" and path == "/api/v1/database/":
+            state["database"] = existing_database
+            raise BiClientError("HTTP 422 POST /api/v1/database/: Database could not be created.", status=422)
+        if method == "POST" and path == "/api/v1/dataset/":
+            state["dataset"] = existing_dataset
+            raise BiClientError("HTTP 422 POST /api/v1/dataset/: Dataset could not be created.", status=422)
+        if method == "PUT":
+            return {}
+        raise AssertionError((method, path))
+
+    provisioner._request = fake_request
+    database_id = provisioner.ensure_database()
+    dataset_id = provisioner.ensure_dataset(existing_dataset["table_name"], database_id)
+    assert (database_id, dataset_id) == (11, 22)
+    assert ("PUT", "/api/v1/database/11") in calls
+    assert ("PUT", "/api/v1/dataset/22") in calls
 
 
 # --- Metabase provisioning payloads -------------------------------------------

@@ -340,6 +340,21 @@ class SupersetProvisioner:
                 return item
         return None
 
+    def _create_or_update_on_conflict(
+        self, resource: str, key: str, value: str, payload: dict[str, Any]
+    ) -> int:
+        try:
+            created = self._request("POST", f"/api/v1/{resource}/", payload)
+            return int(created["id"])
+        except BiClientError as exc:
+            if exc.status not in (409, 422):
+                raise
+            existing = self._find(resource, key, value)
+            if not existing:
+                raise
+            self._request("PUT", f"/api/v1/{resource}/{existing['id']}", payload)
+            return int(existing["id"])
+
     def ensure_database(self) -> int:
         existing = self._find("database", "database_name", self.database_name)
         payload = {
@@ -361,8 +376,9 @@ class SupersetProvisioner:
         if existing:
             self._request("PUT", f"/api/v1/database/{existing['id']}", payload)
             return int(existing["id"])
-        created = self._request("POST", "/api/v1/database/", payload)
-        return int(created["id"])
+        return self._create_or_update_on_conflict(
+            "database", "database_name", self.database_name, payload
+        )
 
     def ensure_dataset(self, view: str, database_id: int) -> int:
         existing = self._find("dataset", "table_name", view)
@@ -372,8 +388,7 @@ class SupersetProvisioner:
         if existing:
             self._request("PUT", f"/api/v1/dataset/{existing['id']}", payload)
             return int(existing["id"])
-        created = self._request("POST", "/api/v1/dataset/", payload)
-        return int(created["id"])
+        return self._create_or_update_on_conflict("dataset", "table_name", view, payload)
 
     def ensure_chart(
         self,
@@ -387,8 +402,7 @@ class SupersetProvisioner:
         if existing:
             self._request("PUT", f"/api/v1/chart/{existing['id']}", payload)
             return int(existing["id"])
-        created = self._request("POST", "/api/v1/chart/", payload)
-        return int(created["id"])
+        return self._create_or_update_on_conflict("chart", "slice_name", chart.title, payload)
 
     def ensure_dashboard(self, spec: DashboardSpec, chart_entries: list[dict[str, Any]]) -> int:
         payload = superset_dashboard_payload(spec, chart_entries)
@@ -397,8 +411,16 @@ class SupersetProvisioner:
             dashboard_id = int(existing["id"])
             self._request("PUT", f"/api/v1/dashboard/{dashboard_id}", payload)
             return dashboard_id
-        created = self._request("POST", "/api/v1/dashboard/", payload)
-        dashboard_id = int(created["id"])
+        try:
+            created = self._request("POST", "/api/v1/dashboard/", payload)
+            dashboard_id = int(created["id"])
+        except BiClientError as exc:
+            if exc.status not in (409, 422):
+                raise
+            existing = self._find("dashboard", "dashboard_title", spec.title)
+            if not existing:
+                raise
+            dashboard_id = int(existing["id"])
         # Create stores the payload but only the update path syncs the dashboard
         # slices from json_metadata["positions"].
         self._request("PUT", f"/api/v1/dashboard/{dashboard_id}", payload)

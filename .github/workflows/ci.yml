@@ -174,6 +174,26 @@ jobs:
           done
           docker compose logs cube superset superset-provision grafana trino unitycatalog
           exit 1
+      - name: Wait for Superset provisioning
+        if: matrix.services == 'semantic' || matrix.services == 'all'
+        run: |
+          for i in $(seq 1 90); do
+            container_id=$(docker compose ps -aq superset-provision)
+            if [ -n "$container_id" ]; then
+              status=$(docker inspect -f '{{.State.Status}}' "$container_id")
+              if [ "$status" = "exited" ]; then
+                exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$container_id")
+                if [ "$exit_code" = "0" ]; then
+                  exit 0
+                fi
+                docker compose logs superset-provision
+                exit 1
+              fi
+            fi
+            sleep 2
+          done
+          docker compose logs superset-provision
+          exit 1
       - name: Start Kafka and Apicurio
         if: matrix.services == 'streaming' || matrix.services == 'all'
         run: docker compose --profile streaming up -d kafka apicurio
