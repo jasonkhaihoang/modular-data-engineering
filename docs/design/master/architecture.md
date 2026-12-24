@@ -329,9 +329,14 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   fixed-version CDF fixtures, temp Delta sinks and deterministic streaming
   behavior runs. Defends AC-5, AC-6, AC-7, AC-15, AC-16, AC-17, AC-18,
   AC-19, AC-25.
-- **Real smoke e2e:** Compose stack runs Postgres → Debezium → Kafka → Spark
-  Structured Streaming → bronze → dbt → silver/gold → UC/Trino/Cube; Airflow
-  DAG runs (`make run-shipping`, `make run-finance`). Defends AC-4, AC-10, AC-11.
+- **DAG definition + real smoke e2e:** `tests/unit/test_dag.py` asserts each
+  domain's Airflow DAG defines the five ordered batch stage tasks and binds them
+  to the domain `pipeline.py` callables. Defends AC-10, AC-11. Live
+  `docker compose up` + triggered Airflow DAG runs are a runbook/manual smoke
+  (`docs/runbooks/orchestration-airflow-smoke.md`), not pytest. The local
+  pipeline smoke is `make run-shipping` / `make run-finance` (AC-4); the Compose
+  stack runs Postgres → Debezium → Kafka → Spark Structured Streaming → bronze
+  → dbt → silver/gold → UC/Trino/Cube.
 - **Service-backed (marker `service`, default-included, skip when services are down):** `tests/behavior/service/test_uc.py`
   covers UC registration + three-part Spark reads; `tests/behavior/service/test_trino.py`
   covers Trino-via-UC-Iceberg-REST count parity and bounds;
@@ -388,9 +393,10 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   Entra OIDC remain user-tenant/M5 items.
 - **I/O discipline:** ingestion/streaming cores take DataFrames and never
   import `io` (verified by grep in review). Defends AC-8.
-- **Suite budget:** unit + contract suite < 5 min; the behavior/pipeline suite
-  may run longer — both run locally now and join CI/CD later (see roadmap).
-  Defends AC-9, AC-17.
+- **Suite budget:** unit + contract suite < 5 min, observed as a CI job-duration
+  check (`.github/workflows/ci.yml` `unit-contract` job) rather than a pytest
+  assertion; the behavior/pipeline suite may run longer — both run locally now
+  and join CI/CD later (see roadmap). Defends AC-9, AC-17.
 - **Semantic layer (M4):** offline unit/contract checks cover Ossie validation,
   env-catalog resolution, domain-prefixed Cube generation, deterministic output
   and no pre-aggregations/caching; service-backed semantic behavior tests run

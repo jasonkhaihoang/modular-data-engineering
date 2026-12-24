@@ -1,4 +1,4 @@
-"""AC-23, AC-26, TC-59, TC-66: RT product configuration, trigger bounds, native Iceberg sink.
+"""AC-23, AC-26, TC-27, TC-59, TC-66: RT product configuration, trigger bounds, native Iceberg sink.
 
 Pure config/static checks — no Spark/Delta I/O and no external services.
 """
@@ -49,9 +49,9 @@ def test_trigger_config():
         validate_trigger_minutes(True)
 
 
-@pytest.mark.tc("TC-59")
+@pytest.mark.tc("TC-27", "TC-59")
 def test_native_iceberg_sink():
-    """TC-59, AC-23: RT gold sink is native Iceberg through UC Iceberg REST, not Delta/UniForm."""
+    """TC-27, TC-59, AC-23: RT gold sink is native Iceberg through UC Iceberg REST, not Delta/UniForm."""
     conf = catalog_conf(
         alias="uc_iceberg",
         rest_uri_value="http://localhost:8082/api/2.1/unity-catalog/iceberg",
@@ -110,9 +110,9 @@ def test_single_writer_ownership():
         assert product.layer == "gold"
 
 
-@pytest.mark.tc("TC-66")
+@pytest.mark.tc("TC-27", "TC-66")
 def test_rt_native_iceberg_no_uniform_lag():
-    """TC-66, AC-23: RT gold is native Iceberg (no UniForm conversion lag); standard gold stays UniForm."""
+    """TC-27, TC-66, AC-23: RT gold is native Iceberg (no UniForm conversion lag); standard gold stays UniForm."""
     repo = Path(__file__).resolve().parents[2]
     for product in (SHIPPING_PRODUCT, FINANCE_PRODUCT):
         assert product.sink_format == "iceberg"

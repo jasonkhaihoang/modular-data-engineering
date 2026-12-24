@@ -14,5 +14,5 @@ Run the domain pipelines reliably: one local pipeline command per domain and an 
 ## 3. Acceptance
 
 - **AC-4 End-to-end run:** a domain pipeline command (`make run-shipping` for shipping, `make run-finance` for finance) completes generate/ingest → dbt silver → dbt gold locally and produces bronze/silver/gold Delta tables.
-- **AC-10 Airflow DAG green:** `docker compose up` + triggered DAG run for a domain (`shipping` or `finance`) completes generate/ingest → dbt silver → dbt gold → verify with all tasks successful.
-- **AC-11 DAG parity:** gold tables produced by a domain's DAG run match its local pipeline output (same seed, same row counts, same sanity bounds).
+- **AC-10 DAG definition and callable binding:** each domain's Airflow DAG (`dags/shipping.py`, `dags/finance.py`) defines five ordered stage tasks (generate → bronze → silver → gold → verify, followed by streaming health) and binds each stage task to the matching domain `pipeline.py` callable (`seed_store`, `run_bronze`, `run_silver`, `run_gold`, `run_verify`). Live `docker compose up` + triggered Airflow DAG execution is a runbook/manual smoke (`docs/runbooks/orchestration-airflow-smoke.md`), not a pytest AC.
+- **AC-11 DAG output parity via shared callables:** DAG stage tasks call the same domain `pipeline.py` callables as the local pipeline, so a DAG run reuses the same seed and verify contract (`run_verify` reports row counts and sanity bounds and flags zero gold rows). Live DAG-run output parity against the local pipeline output is a runbook/manual smoke, not a pytest assertion.

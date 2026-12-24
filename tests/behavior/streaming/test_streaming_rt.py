@@ -153,9 +153,9 @@ def test_cdf_micro_batch_transform(spark, shipping_lake, tmp_path):
     assert stored.collect()[0]["total_teu"] == 7
 
 
-@pytest.mark.tc("TC-59")
+@pytest.mark.tc("TC-59", "TC-80")
 def test_standard_silver_and_gold_untouched(shipping_lake, tmp_path):
-    """TC-59, AC-23: streaming writes only *_rt sinks; standard silver/gold stay untouched."""
+    """TC-59, TC-80, AC-23: streaming writes only *_rt sinks; standard silver/gold stay untouched."""
     standard = [
         shipping_lake / "silver" / "container_events",
         shipping_lake / "silver" / "voyages",

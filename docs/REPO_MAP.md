@@ -129,7 +129,8 @@ docs/design/
   standard/                testing.md, cicd.md, plans.md (durable engineering practice)
 docs/adr/                architecture decision records (0001 catalog = domain × env … 0009 Entra ID OIDC fixture)
 docs/verification/      durable per-milestone verification evidence logs (commands, service state, observed results)
-docs/runbooks/          durable runbooks: m4-semantic-stack.md (local semantic stack + dashboards)
+docs/runbooks/          durable runbooks: m4-semantic-stack.md (local semantic stack + dashboards),
+                        orchestration-airflow-smoke.md (manual Airflow DAG smoke, not pytest)
 docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage tiering
 ```
 
@@ -159,6 +160,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 | What should the system do? | `docs/functional/domains/<spec>/README.md` (FR/AC) + `coverage/` (tests and other verification) and `docs/functional/platform/<spec>/` |
 | How do we test? | `docs/design/standard/testing.md` (layout, altitudes, real-temp-Delta rule, boundary, verification coverage/TC rules, fixtures, targeted selection) |
 | How do I run/verify the M4 semantic stack and dashboards? | `docs/runbooks/m4-semantic-stack.md` |
+| How do I manually smoke the Airflow DAGs? | `docs/runbooks/orchestration-airflow-smoke.md` |
 | How do we plan/land work? | `docs/design/standard/plans.md` (build plan, tickets, slices) |
 | How do we ship / CI? | `docs/design/standard/cicd.md` |
 | What are the review standards? | `CODING_STANDARDS.md` |
@@ -220,7 +222,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 - Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 4.0.5 + Delta 4.4.1 + Unity Catalog 0.8.0 (UC Spark connector `io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0`, UniForm converter `io.delta:delta-iceberg_2.13:4.4.1`), local pip + Java 17
 - dbt: optional `dbt` extra (`dbt-spark[pyhive]==1.11.1`, dbt-core 1.10+ — Spark 4 support); projects in `dbt/shipping/` and `dbt/finance/` (shared macros in `dbt/shared/macros/`)
-- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog`/streaming services while the batch DAG or streaming Spark jobs run, or raise VM memory
+- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog`/streaming services while the batch DAG or streaming Spark jobs run, or raise VM memory. Live DAG runs are a manual smoke documented in `docs/runbooks/orchestration-airflow-smoke.md`; pytest only checks our DAG definition/callable bindings (`tests/unit/test_dag.py`).
 - Spark streaming extra packages: `org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5` (Kafka source, resolved by the streaming CLI) and `org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0` (native Iceberg REST sink for `*_rt`); both are fetched from Maven via `spark.jars.packages` on first use
 - Streaming stack (Compose profile `streaming`): `kafka` (`apache/kafka:3.9.0` KRaft, port 9092), `apicurio` (`apicurio/apicurio-registry-mem:2.6.2.Final`, port 8088 → ccompat `/apis/ccompat/v7`), `debezium` (`debezium/connect:2.7.3.Final`, port 8083), `oltp-shipping` (5433), `oltp-finance` (5434); connector configs in `cdc/debezium/`, DDL in `cdc/oltp/`
 - Spark Thrift Server: `conf/spark-thriftserver.conf`; Compose service `spark-thriftserver` (`apache/spark:4.0.5-scala2.13-java17-python3-ubuntu`, port 10000); jars resolved into `.dbt_deps/ivy`

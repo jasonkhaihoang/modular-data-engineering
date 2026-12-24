@@ -9,7 +9,7 @@ checks) alongside them when applicable.
 
 | ID | Covers | Edge case / scenario | Expected | Test |
 |----|--------|----------------------|----------|------|
-| TC-14 | FR-4, AC-1 | dbt silver/gold models: SQL executes on tiny Delta fixtures, materialized as Delta, dbt tests pass | model rows match expectations; dbt tests pass | `tests/behavior/dbt/test_shipping_silver.py::test_silver_models_sql`, `tests/behavior/dbt/test_shipping_gold.py::test_gold_models_sql`, `tests/behavior/dbt/test_finance_silver.py::test_finance_dbt_schema_tests_pass`, `tests/behavior/dbt/test_finance_gold.py::test_run_lc_exposure` |
+| TC-14 | FR-4, AC-1 | dbt silver/gold models: SQL executes on tiny Delta fixtures, materialized as Delta, dbt tests pass | silver/gold Delta tables materialized on fixtures; model rows match expectations; dbt schema/singular tests pass | `tests/behavior/dbt/test_shipping_silver.py::test_silver_models_sql`, `tests/behavior/dbt/test_shipping_gold.py::test_gold_models_sql`, `tests/behavior/dbt/test_finance_silver.py::test_finance_dbt_schema_tests_pass`, `tests/behavior/dbt/test_finance_gold.py::test_run_lc_exposure` |
 | TC-15 | FR-8, AC-8 | parameterized SQL (`:arg`) binding | threshold filter returns expected rows | `tests/behavior/seam/test_io.py::test_parameterized_sql` |
 | TC-16 | FR-8, AC-8 | Delta writer/reader roundtrip primitive | rows match after roundtrip | `tests/behavior/seam/test_io.py::test_delta_roundtrip` |
 | TC-17 | FR-5, AC-3 | shipping's 5 ODCS contracts: apiVersion, required sections, unique IDs | 5 contracts pass; IDs unique | `tests/contract/test_contracts.py::test_contract_parses_with_required_sections`, `test_contract_ids_unique` |

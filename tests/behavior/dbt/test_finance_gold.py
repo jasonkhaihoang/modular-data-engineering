@@ -1,4 +1,4 @@
-"""AC-18, AC-19, TC-43, TC-44, TC-77: finance gold products on tiny silver seed and discrepancy fact edges."""
+"""AC-18, AC-19, TC-14, TC-43, TC-44, TC-77: finance gold products on tiny silver seed and discrepancy fact edges."""
 
 from __future__ import annotations
 import pytest
@@ -49,9 +49,9 @@ def _fact_cohorts(out):
     return cohorts
 
 
-@pytest.mark.tc("TC-43")
+@pytest.mark.tc("TC-14", "TC-43")
 def test_run_lc_exposure(spark, finance_dbt_lake):
-    """TC-43: gold_lc_exposure grain/metrics, non-negative amounts and bounded utilization."""
+    """TC-14, TC-43: gold_lc_exposure grain/metrics, non-negative amounts and bounded utilization."""
     out = read_table(spark, finance_dbt_lake["lake"], "finance", "gold", "lc_exposure")
     assert out.count() == 2
     assert out.filter("total_issued < 0 OR total_drawn < 0").count() == 0
