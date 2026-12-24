@@ -1,0 +1,49 @@
+# Isolated Compose override for ticket worktrees.
+#
+# Use this via scripts/worktree-compose.sh (or Makefile, which routes through
+# it). It provides alternate host ports so a worktree stack cannot collide with
+# the baseline stack or another worktree; the wrapper also sets a unique
+# COMPOSE_PROJECT_NAME and refuses concurrent stacks by default.
+#
+# `!override` replaces the base port list instead of appending to it (Compose
+# v2.24+). All defaults can be changed with the WORKTREE_* environment vars.
+services:
+  unitycatalog:
+    ports: !override
+      - "${WORKTREE_UC_PORT:-18082}:8080"
+  trino:
+    ports: !override
+      - "${WORKTREE_TRINO_PORT:-18081}:8080"
+  cube:
+    ports: !override
+      - "${WORKTREE_CUBE_PORT:-14000}:4000"
+      - "${WORKTREE_CUBE_SQL_PORT:-15433}:15432"
+  superset:
+    ports: !override
+      - "${WORKTREE_SUPERSET_PORT:-28088}:8088"
+  grafana:
+    ports: !override
+      - "${WORKTREE_GRAFANA_PORT:-13000}:3000"
+  spark-thriftserver:
+    ports: !override
+      - "${WORKTREE_THRIFT_PORT:-11000}:10000"
+  kafka:
+    ports: !override
+      - "${WORKTREE_KAFKA_PORT:-19092}:9092"
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:${WORKTREE_KAFKA_PORT:-19092}
+  apicurio:
+    ports: !override
+      - "${WORKTREE_APICURIO_PORT:-18084}:8080"
+  debezium:
+    ports: !override
+      - "${WORKTREE_DEBEZIUM_PORT:-18083}:8083"
+  oltp-shipping:
+    ports: !override
+      - "${WORKTREE_OLTP_SHIPPING_PORT:-15434}:5432"
+  oltp-finance:
+    ports: !override
+      - "${WORKTREE_OLTP_FINANCE_PORT:-15435}:5432"
+  airflow-webserver:
+    ports: !override
+      - "${WORKTREE_AIRFLOW_PORT:-18080}:8080"

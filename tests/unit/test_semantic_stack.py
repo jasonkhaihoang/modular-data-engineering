@@ -40,7 +40,7 @@ def test_semantic_stack_wiring_starts_cube_superset_and_grafana():
     for service in ("unitycatalog", "trino", "cube", "superset", "superset-provision", "grafana"):
         assert service in semantic_up_line, service
     assert "semantic-up: semantic-models bi-grafana-dashboards" in makefile
-    assert "docker compose stop cube superset grafana" in makefile
+    assert "scripts/worktree-compose.sh stop cube superset grafana" in makefile
     assert "bi-grafana-dashboards:" in makefile
     assert "bi-governed-provision:" in makefile
     assert "bi-prototype-cleanup:" in makefile

@@ -4,9 +4,9 @@
 # Prototype services (Superset + Metabase) are opt-in via the `bi-prototype`
 # Compose profile in docker-compose.prototype.yml; Metabase is never part of the
 # permanent stack. The base stack (unitycatalog, trino, cube) must be up first
-# (`make semantic-up` or `scripts/start_cube.sh`). Override COMPOSE_FILE to add
-# an isolation override (e.g. alternate host ports) or COMPOSE_PROJECT_NAME to
-# match the base stack's project.
+# (`make semantic-up` or `scripts/start_cube.sh`). Use
+# `scripts/worktree-compose.sh` (through this script) for isolation; it sets a
+# worktree-specific project name and alternate ports automatically.
 #
 # Usage:
 #   scripts/bi_prototype.sh up            # build + start Superset/Metabase prototype
@@ -24,16 +24,12 @@ if [ ! -x "$PYTHON_BIN" ]; then
 fi
 export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
-PROJECT="${COMPOSE_PROJECT_NAME:-$(basename "$REPO_ROOT")}"
+COMPOSE_HELPER="$REPO_ROOT/scripts/worktree-compose.sh"
+PROJECT="${COMPOSE_PROJECT_NAME:-$("$COMPOSE_HELPER" --project-name)}"
 COMPOSE_FILES="${COMPOSE_FILE:-docker-compose.yml:docker-compose.prototype.yml}"
-COMPOSE_ARGS=()
-IFS=':' read -ra _files <<< "$COMPOSE_FILES"
-for file in "${_files[@]}"; do
-  [ -n "$file" ] && COMPOSE_ARGS+=(-f "$file")
-done
 
 compose() {
-  (cd "$REPO_ROOT" && COMPOSE_PROJECT_NAME="$PROJECT" docker compose "${COMPOSE_ARGS[@]}" --profile bi-prototype "$@")
+  (cd "$REPO_ROOT" && COMPOSE_PROJECT_NAME="$PROJECT" COMPOSE_FILE="$COMPOSE_FILES" "$COMPOSE_HELPER" --profile bi-prototype "$@")
 }
 
 PROTOTYPE_SERVICES=(superset metabase)

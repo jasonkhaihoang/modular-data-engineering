@@ -192,4 +192,4 @@ def test_grafana_startup_provisioning_is_cube_sql_only():
     assert "bi-grafana-dashboards:" in makefile
     assert "semantic-up: semantic-models bi-grafana-dashboards" in makefile
     assert "grafana" in makefile.split("semantic-up:", 1)[1].splitlines()[1]
-    assert "docker compose stop cube superset grafana" in makefile
+    assert "scripts/worktree-compose.sh stop cube superset grafana" in makefile

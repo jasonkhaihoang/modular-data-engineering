@@ -1,7 +1,8 @@
-.PHONY: run-shipping run-finance static-check test test-container test-service test-live install install-hooks clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance static-check test test-container test-service test-live install install-hooks worktree-setup clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
-PY ?= .venv/bin/python
-RUFF ?= .venv/bin/ruff
+PY ?= $(CURDIR)/.venv/bin/python
+RUFF ?= $(CURDIR)/.venv/bin/ruff
+export PYTHONPATH := $(CURDIR)/src$(if $(PYTHONPATH),:$(PYTHONPATH))
 DOMAIN ?= shipping
 ENV ?= dev
 SCALE ?= tiny
@@ -32,6 +33,9 @@ test-container:
 
 install-hooks:
 	ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
+
+worktree-setup:
+	scripts/worktree-setup.sh
 
 test-service:
 	$(PY) -m pytest tests/behavior/service -m service -q
@@ -71,10 +75,10 @@ trino-register-finance:
 
 # --- CDC + streaming (M3) ----------------------------------------------------
 streaming-up:
-	docker compose --profile streaming up -d kafka apicurio debezium oltp-shipping oltp-finance
+	scripts/worktree-compose.sh --profile streaming up -d kafka apicurio debezium oltp-shipping oltp-finance
 
 streaming-down:
-	docker compose --profile streaming stop kafka apicurio debezium oltp-shipping oltp-finance
+	scripts/worktree-compose.sh --profile streaming stop kafka apicurio debezium oltp-shipping oltp-finance
 
 cdc-setup:
 	PYTHONPATH=src $(PY) -m data_platform.cdc.setup --domain $(DOMAIN) \
@@ -113,10 +117,10 @@ semantic-models:
 	done
 
 semantic-up: semantic-models bi-grafana-dashboards
-	docker compose up -d unitycatalog trino cube superset superset-provision grafana
+	scripts/worktree-compose.sh up -d unitycatalog trino cube superset superset-provision grafana
 
 semantic-down:
-	docker compose stop cube superset grafana
+	scripts/worktree-compose.sh stop cube superset grafana
 
 bi-grafana-dashboards:
 	PYTHONPATH=src $(PY) -m data_platform.bi render-grafana
