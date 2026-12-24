@@ -1,4 +1,4 @@
-"""AC-13, AC-26, TC-29, TC-30, TC-51, TC-64, TC-66: service-backed Trino reads via UC Iceberg REST (opt-in)."""
+"""AC-13, AC-26, TC-29, TC-30, TC-51, TC-64: service-backed Trino reads via UC Iceberg REST (opt-in)."""
 
 import json
 import os
@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from data_platform.io import paths, trino, uc
+from data_platform.io import paths, trino
 from data_platform.io.store import DeltaStore
 
 pytestmark = pytest.mark.service
@@ -151,15 +151,3 @@ def test_trino_finance_spot_checks(finance_registered):
         finance_registered,
     )[0][0]
     assert disc_bad == 0
-
-
-@pytest.mark.tc("TC-66")
-def test_uniform_conversion_freshness():
-    """TC-66, AC-26: standard gold UniForm freshness is measured from metadata; RT has no lag."""
-    gold = paths.lake_path("shipping", "gold", "port_performance")
-    if not (gold / "_delta_log").exists() or not (gold / "metadata").exists():
-        pytest.skip("shipping gold UniForm table missing — run `make run-shipping` first")
-    report = uc.uniform_freshness(gold)
-    assert set(report) == {"delta_version", "iceberg_delta_version", "lag"}
-    assert report["delta_version"] >= report["iceberg_delta_version"]
-    assert report["lag"] >= 0

@@ -34,6 +34,7 @@ def _governed_documents() -> dict[str, dict]:
     }
 
 
+@pytest.mark.tc("TC-73")
 def test_governed_specs_cover_every_domain_semantic_view_and_are_semantic_only():
     specs = load_governed_specs()
     assert specs, "no governed dashboard specs loaded"

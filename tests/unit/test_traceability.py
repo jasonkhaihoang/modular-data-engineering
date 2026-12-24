@@ -34,9 +34,9 @@ TC_RE = re.compile(r"\bTC-(\d+)\b")
 
 # Approved but not yet implemented IDs. M4 semantic-layer & visualization spec
 # draft (docs/functional/platform/semantic-layer/README.md) is pending design/tests.
-# All M4 semantic-layer AC/TC IDs are implemented and covered. Serving-auth
-# service-backed tests (TC-65, AC-26) live under tests/behavior/service; MinIO
-# credential vending and Entra ID OIDC token propagation remain M5/user-tenant
+# All M4 semantic-layer AC/TC IDs are implemented and covered. Serving auth and
+# catalog config (TC-65, AC-26) is covered at unit altitude; MinIO credential
+# vending, UC token denial and Entra ID OIDC token propagation remain M5/user-tenant
 # items (ADR 0008/0009).
 _PENDING_AC: set[str] = set()
 _PENDING_TC: set[str] = set()

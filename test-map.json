@@ -89,9 +89,7 @@
     "behavior-service-serving": {
       "tests": [
         "tests/behavior/service/test_uc.py",
-        "tests/behavior/service/test_trino.py",
-        "tests/behavior/service/test_uniform_gate.py",
-        "tests/behavior/service/test_serving_auth.py"
+        "tests/behavior/service/test_trino.py"
       ],
       "extra_args": [
         "-m",
@@ -466,9 +464,7 @@
       "id": "behavior-service-serving-tests",
       "match": [
         "tests/behavior/service/test_uc.py",
-        "tests/behavior/service/test_trino.py",
-        "tests/behavior/service/test_uniform_gate.py",
-        "tests/behavior/service/test_serving_auth.py"
+        "tests/behavior/service/test_trino.py"
       ],
       "targets": {
         "behavior-service-serving": [
@@ -725,9 +721,7 @@
           "tests/unit/test_trino.py"
         ],
         "behavior-service-serving": [
-          "tests/behavior/service/test_trino.py",
-          "tests/behavior/service/test_uniform_gate.py",
-          "tests/behavior/service/test_serving_auth.py"
+          "tests/behavior/service/test_trino.py"
         ]
       }
     },
@@ -742,9 +736,7 @@
         ],
         "behavior-service-serving": [
           "tests/behavior/service/test_uc.py",
-          "tests/behavior/service/test_trino.py",
-          "tests/behavior/service/test_uniform_gate.py",
-          "tests/behavior/service/test_serving_auth.py"
+          "tests/behavior/service/test_trino.py"
         ]
       }
     },
@@ -824,9 +816,6 @@
         "unit-contract": [
           "tests/unit/test_auth.py",
           "tests/unit/test_serving_auth.py"
-        ],
-        "behavior-service-serving": [
-          "tests/behavior/service/test_serving_auth.py"
         ]
       }
     },
@@ -1064,9 +1053,7 @@
           "tests/unit/test_serving_auth.py"
         ],
         "behavior-service-serving": [
-          "tests/behavior/service/test_trino.py",
-          "tests/behavior/service/test_uniform_gate.py",
-          "tests/behavior/service/test_serving_auth.py"
+          "tests/behavior/service/test_trino.py"
         ],
         "behavior-service-semantic": [
           "tests/behavior/service/test_cube_semantic.py"

@@ -126,4 +126,4 @@ def test_pipeline_gold_sane(spark, tmp_path):
 - **AC-14 Thin-interface/shell tests:** ingestion shell tests + dbt model tests per domain green, asserting routing/contract behaviour only.
 - **AC-15 `run_synthetic` e2e:** per domain — gold non-empty, invariants hold, no production lake files touched.
 - **AC-16 Determinism:** determinism check passes (same seed, equal frames).
-- **AC-17 Suite budget:** unit + contract suite still < 5 min (AC-9); behavior suite may run longer locally and joins CI/CD later.
+- **AC-17 Suite budget:** unit + contract suite still < 5 min (AC-9), observed as a CI job-duration check rather than a pytest assertion; behavior suite may run longer locally and joins CI/CD later.

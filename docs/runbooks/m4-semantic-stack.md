@@ -137,9 +137,21 @@ GRAFANA_URL=http://localhost:9 TRINO_URL=http://localhost:9
 UNITY_CATALOG_URL=http://localhost:9 ...`; every service test reports a skip
 with the unreachable endpoint and exits quickly.
 
-The RT service fixtures seed only missing native Iceberg `*_rt` probe tables and
-drop them in teardown; the batch gold/Delta lake tables are read-only. Evidence
-for the current run is recorded in `docs/verification/m4/README.md`.
+Service fixtures require seeded pipeline gold and native Iceberg `*_rt` tables and
+skip with an explicit message when data is missing; they never create or drop
+tables. Seed them before the service tests (the finance small scale is needed so
+the RT queue has `BILL_OF_LADING` + `LATE_PRESENTATION` rows):
+
+```bash
+make run-shipping
+make run-finance SCALE=small
+make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
+make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
+```
+
+The Cube no-cache check inserts and deletes only an isolated `ZZPRB` probe row
+in `shipping_dev.gold.port_performance_rt`, leaving seeded rows untouched.
+Evidence for the current run is recorded in `docs/verification/m4/README.md`.
 
 ## 5. Visual-gate reproduction and cleanup
 
@@ -177,7 +189,9 @@ Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
   credentials, and Grafana local admin credentials. Entra ID U2M/M2M and token
   propagation through Cube → Trino → UC are env-driven fixture code only
   (ADR 0009) and are not wired into the local stack; no real tenant secrets are
-  committed.
+  committed. UC token denial and Trino write rejection are UC/Trino service
+  behavior, documented as M5 limitations rather than asserted by local service
+  tests (our auth contract is the secret-free env config in `tests/unit/test_auth.py`).
 - **MinIO credential vending:** Trino reads the mounted `file://` lake through
   Unity Catalog Iceberg REST with no standing object-store keys (ADR 0007/0008).
   Vended MinIO/S3 credentials and bucket lifecycle policy require the M5 MinIO
@@ -187,4 +201,7 @@ Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
   plane are M5 work.
 - **Data freshness:** `*_rt` views reflect the seeded/streamed native Iceberg
   tables; the stack does not start Kafka/Spark streaming jobs. Run the
-  streaming jobs separately when exercising live RT updates.
+  streaming jobs separately when exercising live RT updates. Standard gold
+  conversion freshness is reported by `uc.uniform_freshness` (Delta-vs-sidecar
+  metadata lag); live Trino conversion freshness remains an M5/ADR limitation
+  (ADR 0008).

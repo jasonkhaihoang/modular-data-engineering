@@ -1,4 +1,4 @@
-"""AC-1, AC-2, AC-5, AC-6, AC-14, TC-6, TC-14, TC-55.
+"""AC-1, AC-2, AC-5, AC-6, AC-14, TC-6, TC-14, TC-32, TC-55.
 
 Shipping dbt gold models on tiny real Delta fixtures: gold products satisfy
 sane bounds and expected grain; schema/singular dbt tests pass and fail on
@@ -59,9 +59,9 @@ def test_gold_container_journeys(spark, base_lake):
     assert float(c1["total_dwell_hrs"]) == 624.0
 
 
-@pytest.mark.tc("TC-14")
+@pytest.mark.tc("TC-14", "TC-32")
 def test_gold_models_sql(spark, base_lake):
-    """TC-14: gold models execute on silver Delta tables and materialize as Delta."""
+    """TC-14, TC-32: gold models execute on silver Delta tables and materialize as Delta."""
     for entity in ("port_performance", "voyage_economics", "container_journeys"):
         path = base_lake["lake"] / "shipping" / "gold" / entity
         assert (path / "_delta_log").exists()
