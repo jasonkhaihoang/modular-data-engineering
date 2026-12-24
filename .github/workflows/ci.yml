@@ -138,7 +138,7 @@ jobs:
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
           make run-shipping
-          make run-finance
+          make run-finance SCALE=small
       - name: Seed near-real-time Iceberg tables
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: |

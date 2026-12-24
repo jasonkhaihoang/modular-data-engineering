@@ -4,6 +4,7 @@ PY ?= .venv/bin/python
 RUFF ?= .venv/bin/ruff
 DOMAIN ?= shipping
 ENV ?= dev
+SCALE ?= tiny
 ENTITY ?= container_events
 PRODUCT ?= gold_port_performance_rt
 UNITY_CATALOG_URL ?= http://localhost:8082
@@ -39,10 +40,10 @@ test-live:
 	$(PY) -m pytest -m live -q
 
 run-shipping:
-	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny
+	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale $(SCALE)
 
 run-finance:
-	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --scale tiny
+	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --scale $(SCALE)
 
 thriftserver:
 	PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh
