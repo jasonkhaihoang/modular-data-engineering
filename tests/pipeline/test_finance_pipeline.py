@@ -73,9 +73,9 @@ def _comparable(df):
     )
 
 
-@pytest.mark.tc("TC-48")
+@pytest.mark.tc("TC-47", "TC-48")
 def test_pipeline_deterministic(spark, tmp_path):
-    """TC-48: two same-seed runs are equal and touch zero production lake files."""
+    """TC-47, TC-48: two same-seed runs are equal and touch zero production lake files."""
     before = _lake_files()
     one = {
         k: _comparable(v)

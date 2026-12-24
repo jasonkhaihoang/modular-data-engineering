@@ -1,4 +1,4 @@
-"""AC-1, AC-2, TC-39..TC-42, TC-76, TC-81: finance dbt silver models, quarantine reasons, SCD2 history."""
+"""AC-1, AC-2, TC-14, TC-39..TC-42, TC-76, TC-81: finance dbt silver models, quarantine reasons, SCD2 history."""
 
 from __future__ import annotations
 import pytest
@@ -71,9 +71,9 @@ def test_clean_stage_routes_via_store(spark, finance_dbt_lake):
         assert not (lake / "shipping").exists()
 
 
-@pytest.mark.tc("TC-39", "TC-40", "TC-41", "TC-76")
+@pytest.mark.tc("TC-14", "TC-39", "TC-40", "TC-41", "TC-76")
 def test_finance_dbt_schema_tests_pass(finance_dbt_lake):
-    """TC-39..TC-41, TC-76: dbt schema/singular tests pass on the finance fixture."""
+    """TC-14, TC-39..TC-41, TC-76: dbt schema/singular tests pass on the finance fixture."""
     proc = batch.run_dbt(
         "test",
         select="tag:silver tag:gold",

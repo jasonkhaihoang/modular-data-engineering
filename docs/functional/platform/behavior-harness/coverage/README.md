@@ -14,4 +14,8 @@ checks) alongside them when applicable.
 | TC-33 | FH-3, FH-4, AC-7, AC-15 | full `run_synthetic` e2e | 3 gold frames non-empty; invariants hold; zero production lake files touched | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_end_to_end`, `test_pipeline_gold_invariants` |
 | TC-34 | FH-3, FH-4, AC-15 | stage wiring edge cases | bronze/silver/gold columns line up across stages | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_wiring_schemas_line_up` |
 | TC-35 | FH-5, AC-16 | determinism edge: two runs with same seed | frames equal across both runs; production lake unchanged | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_deterministic` |
-| TC-36 | FH-6, AC-17, AC-9 | suite budget + fixture isolation | session spark + temp Delta fixtures; unit/contract suite < 5 min; behavior may run longer | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_deterministic` |
+| TC-36 | FH-6, AC-9, AC-17 | fixture and production-lake isolation | session Spark + temp Delta fixtures; two explicit temp-lake pipeline runs leave production `data/lake/` files untouched | `tests/pipeline/test_shipping_pipeline.py::test_pipeline_deterministic` |
+
+## Non-test verification
+
+- **Suite timing (CI observation):** the unit + contract `< 5 min` budget (AC-9, AC-17) is observed from the CI `unit-contract` job duration in `.github/workflows/ci.yml`; it is not asserted by a pytest test. The behavior/pipeline suite may run longer.

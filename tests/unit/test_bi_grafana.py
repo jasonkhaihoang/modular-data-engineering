@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 OPS_DIR = REPO / "dashboards"
 
 
+@pytest.mark.tc("TC-74")
 def test_rt_dashboard_specs_cover_rt_semantic_views_with_semantic_sql_only():
     specs = load_rt_dashboard_specs()
     assert {spec.domain for spec in specs} == {"shipping", "finance"}
