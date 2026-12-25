@@ -21,6 +21,26 @@ def test_different_seeds_differ():
     assert generate_all(7, "tiny")["applicants"] != generate_all(8, "tiny")["applicants"]
 
 
+@pytest.mark.tc("TC-37")
+def test_generated_presentations_include_deterministic_rt_queue_row():
+    """TC-37: every generated seed/scale includes a clean B/L late-presentation row."""
+    for scale in ("tiny", "small"):
+        for seed in (7, 8, 42):
+            data = generate_all(seed, scale)
+            assert data == generate_all(seed, scale)
+            qualifying = [
+                row
+                for row in data["presentations"]
+                if row["doc_type"] == "BILL_OF_LADING"
+                and row["discrepancy_code"] == "LATE_PRESENTATION"
+                and row["discrepancy_reason"]
+                in DISCREPANCY_REASONS_BY_CODE["LATE_PRESENTATION"]
+                and row["amount"] > 0
+                and row["presented_date"] != "not-a-timestamp"
+            ]
+            assert qualifying, (seed, scale)
+
+
 @pytest.mark.tc("TC-38")
 def test_faults_injected():
     """TC-38: dirty-data manifest counts injected faults; dirty rows present."""
