@@ -4,7 +4,7 @@
 
 Local development runs on Docker Compose today; the target state must isolate domains and shared platform services as the data mesh grows and the repo splits into shipping and finance repos.
 
-**Decision:** Docker Compose remains the local runtime for M2–M4; the target deployment is Kubernetes (Docker Desktop Kubernetes locally, kind/k3s where Docker-in-Docker is needed in CI) with namespaces:
+**Decision:** Docker Compose remains the local runtime for M2–M5; the target deployment for M6 is Kubernetes with namespaces:
 - `platform-data` — Kafka, Schema Registry, Debezium/Kafka Connect, MinIO (no Spark execution)
 - `platform-orchestration` — Airflow scheduler/webserver + metadata DB
 - `platform-serving` — Unity Catalog, Trino (+ per-catalog file-metastore PVC), Cube
@@ -18,4 +18,4 @@ Environments use namespace suffixes or separate clusters (`-dev`, `-test`, `-pro
 
 **Considered options:** keep Compose only — rejected: no namespace isolation or scaling story; platform-repo vs domain-repo split — rejected: the split is by domain, each domain repo follows the same platform practice.
 
-**Consequences:** each domain namespace owns its database, Spark compute (Thrift Server + streaming jobs), checkpoints/config and dbt runner — so execution, quotas and credentials are domain-scoped rather than sharing a multi-tenant Spark service; shared messaging/storage live once per environment; Trino metadata/data-path separation (local metastore + direct MinIO reads) is explicit; migrations to K8s happen in M5.
+**Consequences:** each domain namespace owns its database, Spark compute (Thrift Server + streaming jobs), checkpoints/config and dbt runner — so execution, quotas and credentials are domain-scoped rather than sharing a multi-tenant Spark service; shared messaging/storage live once per environment; Trino metadata/data-path separation (local metastore + direct MinIO reads) is explicit; migrations to K8s happen in M6. GitHub-hosted CI and service-backed tests stay on Docker Compose and do not run Kubernetes.

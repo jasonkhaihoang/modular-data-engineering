@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · living system-level platform architecture (current target M2–M5). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M6). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
@@ -98,7 +98,7 @@ _Diagram source: [`diagrams/system-overview.mmd`](diagrams/system-overview.mmd)_
 - **Batch (default):** Airflow → **dbt** (`dbt-spark` against a Spark Thrift Server) → incremental silver + gold Delta models driven by Delta CDF.
 - **Streaming (selective):** Postgres OLTP → **Debezium** → **Kafka** (Avro + Schema Registry, one topic per table, partitions by key) → **Spark Structured Streaming** micro-batch → bronze append-only (CDF) → Delta CDF → selected near-real-time silver/gold `*_rt` products.
 - **Serving:** Unity Catalog (catalog + governance + credential vending; Entra ID OIDC U2M/M2M) → **Trino** (read-only Iceberg REST catalog: standard gold read as Iceberg over Delta **UniForm**, `*_rt` gold as **native Iceberg**) → **Cube** semantic layer (shared, domain-prefixed views, pushdown, no caching) → **Superset** / **Grafana** / **DBeaver**. Domain-owned Ossie models generate Cube models at build/start through the pinned Apache Ossie Cube converter.
-- **Deployment:** Docker Compose now; Kubernetes with namespace topology as the target; MinIO (S3-compatible) as the lakehouse object-storage target. Stack target: Spark 4.x + Delta 4.x + Unity Catalog 0.8 + UC Spark connector 0.8 + dbt-spark with Spark 4 support.
+- **Deployment:** Docker Compose now and for M5; Kubernetes with namespace topology moves to M6 for dev/QA/prod environment deployment. MinIO (S3-compatible) is the M5 lakehouse object-storage target. GitHub-hosted CI and service-backed tests stay on Docker Compose. Stack target: Spark 4.x + Delta 4.x + Unity Catalog 0.8 + UC Spark connector 0.8 + dbt-spark with Spark 4 support.
 
 ## 3. Sources and CDC (Kafka)
 
@@ -417,11 +417,11 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 
 ## 10. Deployment and storage
 
-**Storage:** local filesystem under `data/lake/` for local dev and unit/behavior tests now; **MinIO** (S3-compatible object storage) as the lakehouse storage layer for the Compose/K8s target — Delta tables, checkpoints, streaming/dbt artefacts — behind a configurable storage root (`file://data/lake` locally, `s3://lake/<domain>/...` on MinIO) so Spark, dbt, UC and Trino read the same lake; cloud object storage later. Hot/cold data tiering is planned in the [roadmap](../../roadmap/roadmap.md).
+**Storage:** local filesystem under `data/lake/` for local dev and unit/behavior tests now; **MinIO** (S3-compatible object storage) as the lakehouse storage layer for the Compose target (M5) and Kubernetes target (M6) — Delta tables, checkpoints, streaming/dbt artefacts — behind a configurable storage root (`file://data/lake` locally, `s3://lake/<domain>/...` on MinIO) so Spark, dbt, UC and Trino read the same lake; cloud object storage later. Hot/cold data tiering is planned in the [roadmap](../../roadmap/roadmap.md).
 
 **Now (local-first):** Docker Compose brings up Postgres (OLTP + Airflow metadata), Kafka KRaft, Schema Registry, Debezium/Kafka Connect, Spark Thrift Server (`spark-thriftserver`), MinIO (target storage path), Airflow, Unity Catalog, Trino, Cube, Superset, Grafana; streaming jobs and dbt run locally or as containers; checkpoints on a host volume or MinIO.
 
-**Target:** Kubernetes (Docker Desktop Kubernetes locally, kind/k3s where DinD is needed in CI). Environments are namespace suffixes on a cluster (or separate clusters for test/prod):
+**Target (M6):** Kubernetes (Docker Desktop Kubernetes locally; cluster/kind/k3s only for environment deployment, not GitHub-hosted CI or service-backed tests). M5 remains Docker Compose while adding MinIO, credential vending and Entra ID governance. Environments are namespace suffixes on a cluster (or separate clusters for test/prod):
 
 ```mermaid
 flowchart TB
@@ -496,7 +496,7 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 | Batch transforms | dbt per domain on `dbt-spark` + Spark Thrift Server; incremental on Delta CDF ([ADR 0002](../../adr/0002-dbt-batch-spark.md)) | declarative SQL, lineage, tests, CDF-optimized incremental loads |
 | Streaming | Spark Structured Streaming + Kafka CDC (Postgres/Debezium, Avro + Registry) + Delta CDF; RT gold native Iceberg via UC Iceberg REST; no Flink ([ADR 0003](../../adr/0003-spark-structured-streaming-kafka-cdc.md)) | one engine (Spark), selective `*_rt` products, single writer per table; validated live in M3 |
 | Semantics | Ossie canonical model → Cube execution; Trino pushdown; Superset/Grafana ([ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)) | vendor-neutral single source of truth for metrics; BI flexibility |
-| Deployment | Compose now → Kubernetes namespaces ([ADR 0005](../../adr/0005-kubernetes-namespaces.md)) | domain/platform isolation; matches data mesh and repo split |
+| Deployment | Compose (M5) → Kubernetes namespaces (M6, [ADR 0005](../../adr/0005-kubernetes-namespaces.md)) | domain/platform isolation; matches data mesh and repo split; CI/tests remain Compose |
 | Storage | local FS dev/tests; MinIO S3-compatible target ([ADR 0006](../../adr/0006-minio-object-storage.md)) | same lake for Spark/dbt/UC/Trino; tiering planned |
 | Serving governance | Trino read-only Iceberg REST via UC; standard gold Delta UniForm, `*_rt` native Iceberg ([ADR 0007](../../adr/0007-trino-uc-iceberg-uniform.md)) | UC governs Trino metadata/privileges/credentials; no UniForm lag for RT |
 | Stack upgrade | Spark 4.x + Delta 4.x + UC 0.8 + UC Spark connector 0.8 + `delta-iceberg`; no-HMS gate **passed with catalog-managed UniForm `IcebergCompatV3`** (V2 catalog-managed blocked), HMS fallback not needed locally ([ADR 0008](../../adr/0008-spark4-delta4-uc08-upgrade.md)) | catalog-managed UniForm drops HMS; newest supported pairing |
@@ -510,4 +510,4 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 
 ## 12. Roadmap
 
-See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 Kubernetes namespaces + MinIO → later dbt Mesh/Loom and additional domains. Serving catalog/auth config unit tests and the UC Iceberg REST read cover TC-64/TC-65/TC-66/AC-26; MinIO credential vending, UC token denial and Entra OIDC token propagation remain M5/user-tenant items.
+See [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md) for milestone status, tickets, CI/CD test integration and hot/cold storage tiering. Milestones: M1 docs/traceability (done) → M2a platform/domain split + catalogs → M2b dbt batch engine + shipping migration → M2c finance mart on dbt + serving → M3 CDC/streaming (done: #30) → M4 semantic layer + visualization → M5 MinIO + credential vending + Entra ID governance (Docker Compose) → M6 Kubernetes namespaces → later dbt Mesh/Loom and additional domains. Serving catalog/auth config unit tests and the UC Iceberg REST read cover TC-64/TC-65/TC-66/AC-26; MinIO credential vending, UC token denial and Entra OIDC token propagation remain M5/user-tenant items.

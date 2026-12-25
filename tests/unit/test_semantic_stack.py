@@ -123,7 +123,7 @@ def test_ci_and_makefile_exercise_all_semantic_service_tests():
 
 @pytest.mark.tc("TC-75")
 def test_m4_runbook_covers_generation_stack_dashboards_and_m5_limits():
-    """TC-75, AC-30: runbook covers generation, startup, provisioning, gate and M5 limits."""
+    """TC-75, AC-30: runbook covers generation, startup, provisioning, gate and M5/M6 limits."""
     assert RUNBOOK.is_file()
     text = RUNBOOK.read_text()
     for heading in (
@@ -133,7 +133,7 @@ def test_m4_runbook_covers_generation_stack_dashboards_and_m5_limits():
         "## 4. Verify the semantic path",
         "## 5. Visual-gate reproduction and cleanup",
         "## 6. Stop / clean up",
-        "## 7. Known M5 limits (not faked locally)",
+        "## 7. Known M5/M6 limits (not faked locally)",
     ):
         assert heading in text, heading
     for command in (
