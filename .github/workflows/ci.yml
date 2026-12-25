@@ -88,7 +88,7 @@ jobs:
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
-        run: python scripts/run_selected_tests.py unit-contract
+        run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py unit-contract
       - run: git diff --check
 
   test-behavior:
@@ -137,13 +137,13 @@ jobs:
       - name: Seed shipping and finance gold
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
-          make run-shipping
-          make run-finance
+          python scripts/retry_transient.py -- make run-shipping
+          python scripts/retry_transient.py -- make run-finance
       - name: Seed near-real-time Iceberg tables
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: |
-          make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
-          make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
+          python scripts/retry_transient.py -- make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
+          python scripts/retry_transient.py -- make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
       - name: Generate Cube models from Ossie inputs
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: make semantic-models ENV=dev
@@ -218,7 +218,7 @@ jobs:
           JOB_NAME: ${{ matrix.name }}
           TEST_TARGETS: ${{ toJSON(matrix.tests) }}
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
-        run: python scripts/run_selected_tests.py "$JOB_NAME"
+        run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
       - name: Stop serving services
         if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all')
         run: docker compose down -v
@@ -256,4 +256,4 @@ jobs:
           JOB_NAME: ${{ matrix.name }}
           TEST_TARGETS: ${{ toJSON(matrix.tests) }}
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
-        run: python scripts/run_selected_tests.py "$JOB_NAME"
+        run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
