@@ -40,8 +40,8 @@ content. Business context is upstream in
 
 - Cube pre-aggregations, caching or scheduled metric snapshots.
 - Power BI/Fabric semantic-model export (later milestone).
-- Entra ID token propagation, MinIO credential vending and Kubernetes deployment
-  (M5).
+- Entra ID token propagation and MinIO credential vending (M5);
+  Kubernetes deployment (M6).
 - Alerting, on-call routing or domain-specific dashboard design beyond the
   governed KPI products.
 
@@ -94,7 +94,7 @@ flowchart LR
   cover model loading, pushdown/no-cache, KPI parity and dashboard queries, and
   skip cleanly when services are absent. The [M4 semantic stack runbook](../../../runbooks/m4-semantic-stack.md)
   documents local generation, stack start, dashboard provisioning, visual-gate
-  reproduction/cleanup and known M5 limits.
+  reproduction/cleanup and known M5/M6 limits.
 
 ## 3. Acceptance
 
