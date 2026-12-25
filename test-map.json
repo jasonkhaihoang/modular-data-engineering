@@ -181,6 +181,7 @@
         "docker-compose.yml",
         "scripts/start_cube.sh",
         "scripts/static_check.py",
+        "scripts/retry_transient.py",
         "requirements-airflow.txt"
       ],
       "targets": "all"

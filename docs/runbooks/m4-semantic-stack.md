@@ -139,12 +139,12 @@ with the unreachable endpoint and exits quickly.
 
 Service fixtures require seeded pipeline gold and native Iceberg `*_rt` tables and
 skip with an explicit message when data is missing; they never create or drop
-tables. Seed them before the service tests (the finance small scale is needed so
-the RT queue has `BILL_OF_LADING` + `LATE_PRESENTATION` rows):
+tables. Seed them before the service tests (the tiny finance seed includes a
+deterministic `BILL_OF_LADING` + `LATE_PRESENTATION` row for the RT queue):
 
 ```bash
 make run-shipping
-make run-finance SCALE=small
+make run-finance
 make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
 make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
 ```

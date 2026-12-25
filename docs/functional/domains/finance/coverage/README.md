@@ -9,7 +9,7 @@ checks) alongside them when applicable.
 
 | ID | Covers | Edge case / scenario | Expected | Test |
 |----|--------|----------------------|----------|------|
-| TC-37 | FR-11, AC-1 | same seed twice vs next seed (finance generator) | raw frames equal for same seed; differ for seed+1 | `tests/unit/test_finance_generate.py::test_deterministic_same_seed`, `test_different_seeds_differ` |
+| TC-37 | FR-11, AC-1 | same seed twice vs next seed; deterministic RT queue row at every scale (finance generator) | raw frames equal for same seed and differ for seed+1; every seed/scale includes a clean `BILL_OF_LADING` + `LATE_PRESENTATION` row | `tests/unit/test_finance_generate.py::test_deterministic_same_seed`, `test_different_seeds_differ`, `test_generated_presentations_include_deterministic_rt_queue_row` |
 | TC-38 | FR-11, AC-1 | finance dirty-data manifest + CLI artifacts | manifest counts injected faults (null_key, invalid_currency, bad_amount, bad_timestamp, expiry_before_issue, invalid_doc_type); Parquet + manifest written | `tests/unit/test_finance_generate.py::test_faults_injected`, `tests/behavior/shell/test_finance_generate.py::test_cli_writes_parquet_and_manifest` |
 | TC-39 | FR-12, AC-2 | applicants: null key, invalid credit rating, duplicate PK | reason-coded quarantine (`null_key`, `invalid_rating`, `duplicate`); valid rows kept | `tests/behavior/dbt/test_finance_silver.py::test_clean_applicants_rejects_and_dedupes` |
 | TC-40 | FR-12, AC-2 | letters of credit edge cases: null keys, invalid currency, bad amount, bad timestamp, expiry before issue, duplicate | reason-coded quarantine; valid rows kept | `tests/behavior/dbt/test_finance_silver.py::test_clean_lcs_rejects_all_faults` |

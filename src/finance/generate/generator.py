@@ -85,6 +85,76 @@ def generate_presentations(
     return presentations
 
 
+def _valid_timestamp(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_rt_queue_row(row: dict) -> bool:
+    amount = row.get("amount")
+    return (
+        row.get("presentation_id") is not None
+        and row.get("lc_id") is not None
+        and row.get("doc_type") == "BILL_OF_LADING"
+        and row.get("discrepancy_code") == "LATE_PRESENTATION"
+        and row.get("discrepancy_reason")
+        in DISCREPANCY_REASONS_BY_CODE["LATE_PRESENTATION"]
+        and isinstance(amount, (int, float))
+        and not isinstance(amount, bool)
+        and amount > 0
+        and _valid_timestamp(row.get("presented_date"))
+    )
+
+
+def _clean_lc_id(lcs: list[dict]) -> str:
+    for lc in lcs:
+        amount = lc.get("amount")
+        try:
+            if (
+                lc.get("lc_id")
+                and lc.get("currency") in CURRENCIES
+                and isinstance(amount, (int, float))
+                and not isinstance(amount, bool)
+                and amount > 0
+                and datetime.fromisoformat(lc["issue_date"])
+                <= datetime.fromisoformat(lc["expiry_date"])
+            ):
+                return lc["lc_id"]
+        except (TypeError, ValueError):
+            continue
+    return "L000000"
+
+
+def _next_presentation_id(presentations: list[dict]) -> str:
+    numeric_ids = []
+    for row in presentations:
+        pid = row.get("presentation_id")
+        if isinstance(pid, str) and pid.startswith("P") and pid[1:].isdigit():
+            numeric_ids.append(int(pid[1:]))
+    return f"P{max(numeric_ids, default=-1) + 1:07d}"
+
+
+def _ensure_rt_queue_row(lcs: list[dict], presentations: list[dict]) -> None:
+    if any(_is_rt_queue_row(row) for row in presentations):
+        return
+    presentations.append(
+        {
+            "presentation_id": _next_presentation_id(presentations),
+            "lc_id": _clean_lc_id(lcs),
+            "doc_type": "BILL_OF_LADING",
+            "amount": 100.0,
+            "presented_date": _iso(_EPOCH + timedelta(days=30)),
+            "discrepancy_code": "LATE_PRESENTATION",
+            "discrepancy_reason": "CARRIER_DELAY",
+        }
+    )
+
+
 def inject_faults(
     rng: random.Random,
     applicants: list[dict],
@@ -159,6 +229,7 @@ def generate_all(seed: int, scale: str) -> dict[str, list[dict] | dict[str, int]
     lcs = generate_letters_of_credit(rng, applicants, cfg["lcs_per_applicant"])
     presentations = generate_presentations(rng, lcs, cfg["presentations_per_lc"])
     manifest = inject_faults(rng, applicants, lcs, presentations)
+    _ensure_rt_queue_row(lcs, presentations)
     return {
         "applicants": applicants,
         "letters_of_credit": lcs,
