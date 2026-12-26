@@ -15,16 +15,38 @@
   {%- set schema_name = this.schema -%}
   {%- set identifier = this.identifier -%}
   {%- set dest_path = lake_path(schema_name, identifier) -%}
+  {%- set dest = schema_name ~ "." ~ identifier -%}
+  {%- set catalog_managed = (env_var('DBT_CATALOG_MANAGED', 'false') | lower) == 'true' -%}
+  {%- set props = config.get('table_properties', {}) -%}
+  {%- set uniform_keys = ['delta.enableIcebergCompatV2', 'delta.enableIcebergCompatV3', 'delta.universalFormat.enabledFormats', 'delta.columnMapping.mode'] -%}
+  {%- set base_props = {} -%}
+  {%- set uniform_props = {} -%}
+  {%- for key, value in props.items() -%}
+    {%- if key in uniform_keys -%}
+      {%- if catalog_managed and key == 'delta.enableIcebergCompatV2' -%}
+        {%- do uniform_props.update({'delta.enableIcebergCompatV3': 'true'}) -%}
+      {%- else -%}
+        {%- do uniform_props.update({key: value}) -%}
+      {%- endif -%}
+    {%- else -%}
+      {%- do base_props.update({key: value}) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set all_props = {} -%}
+  {%- for key, value in base_props.items() -%}{%- do all_props.update({key: value}) -%}{%- endfor -%}
+  {%- for key, value in uniform_props.items() -%}{%- do all_props.update({key: value}) -%}{%- endfor -%}
   {%- set keys = config.get('keys', []) -%}
   {%- set attrs = config.get('attributes', []) -%}
   {%- set upstream = config.get('upstream') -%}
   {%- set control = control_relation() -%}
   {%- set last = control_get(control, model_name, upstream) -%}
-  {%- set rebuild = should_full_refresh() or last is none -%}
+  {%- set rebuild = should_full_refresh() or last is none or (catalog_managed and not relation_exists(dest)) -%}
   {%- set parts = upstream.split('.') -%}
   {%- set layer = parts[0] -%}
   {%- set entity = parts[1] -%}
-  {%- do refresh_external_delta(layer, entity, lake_path(layer, entity)) -%}
+  {%- if not catalog_managed -%}
+    {%- do refresh_external_delta(layer, entity, lake_path(layer, entity)) -%}
+  {%- endif -%}
   {%- set latest = latest_version(upstream) -%}
   {%- set view = cdf_changes(upstream) -%}
   {%- if rebuild -%}
@@ -35,11 +57,12 @@
     {%- set source_sql = "SELECT * FROM " ~ upstream ~ " WHERE false" -%}
   {%- endif -%}
   {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ view ~ " AS " ~ source_sql) -%}
-  {%- set dest = schema_name ~ "." ~ identifier -%}
   {%- if not rebuild and latest < (last + 1) -%}
-    {%- do run_query(
-        "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
-    ) -%}
+    {%- if not catalog_managed -%}
+      {%- do run_query(
+          "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
+      ) -%}
+    {%- endif -%}
     {%- call statement('main') -%}SELECT 1{%- endcall -%}
     {{ return({'relations': [this]}) }}
   {%- endif -%}
@@ -54,12 +77,25 @@
   {%- endif -%}
 
   {%- if rebuild -%}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' AS SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
+    {%- if catalog_managed -%}
+      {%- if relation_exists(dest) -%}
+        {%- set main_sql = "INSERT OVERWRITE TABLE " ~ dest ~ " SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
+      {%- else -%}
+        {%- set main_sql = "CREATE TABLE " ~ dest ~ " USING DELTA " ~ properties_clause(all_props) ~ " AS SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
+      {%- endif -%}
+    {%- else -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' " ~ properties_clause(base_props) ~ " AS SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
+    {%- endif -%}
     {%- call statement('main') -%}{{ main_sql }}{%- endcall -%}
+    {%- if not catalog_managed and uniform_props | length > 0 -%}
+      {%- do run_query("ALTER TABLE " ~ dest ~ " SET " ~ properties_clause(uniform_props)) -%}
+    {%- endif -%}
   {%- else -%}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- if not catalog_managed -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- endif -%}
     {%- set key_match = [] -%}
     {%- for key in keys -%}
       {%- do key_match.append("t." ~ key ~ " = c." ~ key) -%}

@@ -12,8 +12,10 @@
 
 {%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
   {%- if (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
+    {#- A new temp lake root must rebind stale catalog entries for bronze/upstream tables. -#}
+    {%- do run_query("DROP TABLE IF EXISTS " ~ schema_name ~ "." ~ identifier) -%}
     {%- do run_query(
-        "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
+        "CREATE TABLE " ~ schema_name ~ "." ~ identifier
         ~ " USING DELTA LOCATION '" ~ path ~ "' " ~ properties_clause(properties)
     ) -%}
   {%- endif -%}
