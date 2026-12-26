@@ -159,7 +159,7 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
         for key, value in auth_conf.items():
             builder = builder.config(key, value)
     spark = builder.getOrCreate()
-    for schema in ("bronze", "silver", "gold", "control"):
+    for schema in ("bronze", "silver", "gold", "control", "default"):
         spark.sql(f"CREATE SCHEMA IF NOT EXISTS {schema}")
     return spark
 
