@@ -20,9 +20,9 @@ Local evidence is recorded below; service/live items that require Docker/Unity C
 
 ## Pending (prerequisites absent in this environment)
 
-- **Docker unavailable**: service-backed UC/Trino catalog-managed UniForm V3 gate, Trino-via-UC-Iceberg-REST test, and Compose streaming-service smoke are pending.
+- **Local Docker unavailable**: reproduced/verified service-backed gates in CI instead (see Passed in CI); local Compose streaming smoke remains unrun locally.
 - **Entra tenant not supplied**: live U2M BI → Cube → Trino JWT → UC authorization/denial gate is pending; unit role-matrix/config/secret-hygiene tests cover the local contract.
 - **MinIO/UC credential vending**: pending until MinIO stack/credentials are configured.
-- **Full behavior/pipeline suite**: the combined long-running dbt/behavior bundle exceeded the local 10-minute command window; units/contracts/static and targeted behavior/parity tests above are the observed local evidence.
+- **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.
 
 No skipped or unrun live service test is counted as passed.
