@@ -1,7 +1,7 @@
 # M5 governance, serving, orchestration and operations — verification evidence
 
 Scope: tickets #67/#68 and M5 ACs AC-12, AC-26, AC-31, AC-32, AC-33 (plus AC-1/AC-10 bronze/DAG boundaries).
-Local evidence is recorded below; service/live items that require Docker/Unity Catalog/Trino/MinIO or a user-supplied Entra tenant are explicitly **pending**, never marked passed.
+Local and CI evidence is recorded below; skipped or unrun checks are never marked passed.
 
 ## Passed locally
 
@@ -11,18 +11,18 @@ Local evidence is recorded below; service/live items that require Docker/Unity C
 - Batch/RT parity (TC-84): `tests/pipeline/test_batch_rt_parity.py` shipping and finance parity tests passed on real temp Delta; shared rules equality + mutation tests passed.
 - Shipping dbt V2 temp-Delta materialization regression: `tests/behavior/dbt/test_shipping_gold.py::test_dbt_schema_tests_fail_on_mutation` passed after catalog-managed/V2 split changes.
 - Bronze shell behavior: `tests/behavior/shell/test_bronze.py` 4 passed.
+- **Live governance gate (TC-86/AC-26/AC-33):** `GOVERNANCE_LIVE=1 .venv/bin/python -m pytest tests/behavior/service/test_governance_live.py -q -m service` — **5 passed** against the local Compose stack (`docker-compose.governance.yml`): OIDC user token exchange and UC grant/denial on gold/clean-silver vs bronze/quarantine/other-domain, Trino JWT principal and unauthenticated rejection, Cube U2M SQL auth passing two distinct user tokens through to Trino `current_user`, Superset/Grafana OIDC login redirects, and UC `s3_compatible_access_key` credential vending to the local S3-compatible store (RustFS) with Trino S3 catalog config using vended credentials and no static keys.
+- **Real Entra tenant check:** app registration `mde-shipping-mart-u2m` and service principal created in tenant `5345c9ed-64bc-45c5-935c-b448f63302dd`; a delegated user token (`api://<app-id>/access_as_user`) exchanged at UC `/api/1.0/unity-control/auth/tokens` and returned HTTP 200 for UC catalogs with the user principal. App credentials remain env-driven, never committed.
 
 ## Passed in CI
 
 - CI run `51936779732` on commit `f66f3c8` — **all 31 checks passed**:
   - `unit-contract`, `static-check`, all dbt behavior matrices, streaming behavior, pipeline parity, and Compose-backed UC/Trino/Cube/Superset/Grafana service matrices.
   - Proves catalog-managed V3 demo seeding (shipping/finance), UC/Trino serving, streaming RT reading UC-managed silver, semantic dashboards, and service-backed ticket gates.
+- CI job `test-governance-live` runs the committed OIDC + S3-compatible live gate on every PR (see latest PR run).
 
 ## Pending (prerequisites absent in this environment)
 
-- **Local Docker unavailable**: reproduced/verified service-backed gates in CI instead (see Passed in CI); local Compose streaming smoke remains unrun locally.
-- **Entra tenant not supplied**: live U2M BI → Cube → Trino JWT → UC authorization/denial gate is pending; unit role-matrix/config/secret-hygiene tests cover the local contract.
-- **MinIO/UC credential vending**: pending until MinIO stack/credentials are configured.
 - **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.
 
 No skipped or unrun live service test is counted as passed.
