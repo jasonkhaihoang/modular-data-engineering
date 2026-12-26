@@ -246,6 +246,7 @@ jobs:
       - name: Start governance live stack
         run: |
           mkdir -p data/rustfs data/rustfs-logs
+          sudo chown -R 10001:10001 data/rustfs data/rustfs-logs
           docker compose -f docker-compose.yml -f docker-compose.governance.yml up -d --build \
             oidc minio minio-init unitycatalog trino cube superset grafana
       - name: Wait for governance stack
