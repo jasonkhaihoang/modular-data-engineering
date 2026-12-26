@@ -85,7 +85,7 @@ def _http_status(url: str, token: str | None = None) -> tuple[int, dict | str]:
 
 def _compose_exec(service: str, command: str) -> str:
     result = subprocess.run(
-        [*COMPOSE, "exec", "-T", "-u", "0:0", service, "sh", "-lc", command],
+        [*COMPOSE, "exec", "-T", "-u", "0:0", service, "sh", "-c", command],
         capture_output=True,
         text=True,
         check=True,
