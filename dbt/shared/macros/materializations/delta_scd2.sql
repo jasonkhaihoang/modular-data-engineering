@@ -81,7 +81,12 @@
       {%- if relation_exists(dest) -%}
         {%- set main_sql = "INSERT OVERWRITE TABLE " ~ dest ~ " SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
       {%- else -%}
-        {%- set main_sql = "CREATE TABLE " ~ dest ~ " USING DELTA " ~ properties_clause(all_props) ~ " AS SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
+        {%- do run_query(
+            "CREATE TABLE " ~ dest ~ " (" ~ describe_columns_ddl(result_view)
+            ~ ", `valid_from` TIMESTAMP, `valid_to` TIMESTAMP, `is_current` BOOLEAN) "
+            ~ "USING DELTA " ~ properties_clause(all_props)
+        ) -%}
+        {%- set main_sql = "INSERT INTO " ~ dest ~ " SELECT q.*, current_timestamp() AS valid_from, cast(null as timestamp) AS valid_to, true AS is_current FROM " ~ result_view ~ " q" -%}
       {%- endif -%}
     {%- else -%}
       {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
