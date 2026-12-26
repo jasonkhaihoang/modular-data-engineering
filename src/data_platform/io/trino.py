@@ -57,13 +57,24 @@ def register_gold_tables(
     uc_url = catalog_url or os.environ.get("UNITY_CATALOG_URL")
     if uc_url:
         for table in tables:
-            uc.publish_uniform_table(
-                uc_url,
-                catalog=catalog,
-                schema="gold",
-                table=table,
-                table_path=paths.lake_path(domain, "gold", table),
+            full_name = f"{catalog}.gold.{table}"
+            try:
+                info = uc.get_table(uc_url, full_name)
+            except Exception:
+                info = None
+            properties = (info or {}).get("properties", {})
+            is_catalog_managed = bool(info) and (
+                info.get("table_type") == "MANAGED"
+                or str(properties.get("delta.feature.catalogManaged", "")).lower() == "supported"
             )
+            if not is_catalog_managed:
+                uc.publish_uniform_table(
+                    uc_url,
+                    catalog=catalog,
+                    schema="gold",
+                    table=table,
+                    table_path=paths.lake_path(domain, "gold", table),
+                )
     counts: dict[str, int] = {}
     for table in tables:
         try:

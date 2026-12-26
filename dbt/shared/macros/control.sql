@@ -2,8 +2,16 @@
   control.{{ var('control_table', 'dbt_model_versions') }}
 {%- endmacro -%}
 
+{%- macro relation_exists(relation) -%}
+  {%- set parts = relation.split('.') -%}
+  {%- set schema_name = parts[-2] -%}
+  {%- set identifier = parts[-1] -%}
+  {%- set res = run_query("SHOW TABLES IN " ~ schema_name ~ " LIKE '" ~ identifier ~ "'") -%}
+  {{ return((res.rows | length) > 0) }}
+{%- endmacro -%}
+
 {%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
-  {%- if (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
+  {%- if (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
     {%- do run_query(
         "CREATE TABLE IF NOT EXISTS " ~ schema_name ~ "." ~ identifier
         ~ " USING DELTA LOCATION '" ~ path ~ "' " ~ properties_clause(properties)
@@ -47,8 +55,16 @@
 {#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
 {%- macro prepare_lake_tables() -%}
   {%- do run_query("SET spark.sql.session.timeZone=UTC") -%}
-  {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'true') | lower) == 'true' -%}
-    {%- for layer, entity in var('prepare_tables', []) -%}
+  {%- set prepare_tables = var('prepare_tables', []) -%}
+  {%- for layer, entity in prepare_tables -%}
+    {%- if layer == 'bronze' -%}
+      {%- do exceptions.raise_compiler_error(
+          "prepare_tables must not include bronze tables: bronze is owned by CDC/reference ingestion, not dbt reset"
+      ) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
+    {%- for layer, entity in prepare_tables -%}
       {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
     {%- endfor -%}
     {%- do ensure_control_table() -%}
@@ -112,6 +128,19 @@
     {%- endif -%}
   {%- endfor -%}
   {{ return(cols) }}
+{%- endmacro -%}
+
+{%- macro describe_columns_ddl(relation) -%}
+  {%- set res = run_query("DESCRIBE TABLE " ~ relation) -%}
+  {%- set cols = [] -%}
+  {%- for row in res.rows -%}
+    {%- set col_name = row[0] | string -%}
+    {%- set col_type = row[1] | string -%}
+    {%- if col_name and not col_name.startswith('#') and col_type -%}
+      {%- do cols.append("`" ~ col_name ~ "` " ~ col_type) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ return(cols | join(', ')) }}
 {%- endmacro -%}
 
 {%- macro properties_clause(props) -%}

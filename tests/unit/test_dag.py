@@ -1,59 +1,69 @@
-"""AC-10, TC-22, TC-23: the shipping DAG exists with the five ordered stage tasks."""
-import pytest
-
+"""AC-10, TC-22, TC-23, TC-49: per-domain batch DAG topology and callable binding."""
 import ast
 from pathlib import Path
 
+import pytest
 
-def _dag_source():
-    return (Path(__file__).parent.parent.parent / "dags" / "shipping.py").read_text()
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _source(name: str) -> str:
+    return (REPO / "dags" / name).read_text()
+
+
+def _imported(source: str, module: str) -> set[str]:
+    tree = ast.parse(source)
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == module:
+            imported.update(alias.asname or alias.name for alias in node.names)
+    return imported
 
 
 @pytest.mark.tc("TC-22")
-def test_dag_defines_five_ordered_tasks():
-    """AC-10: generate -> bronze -> silver -> gold -> verify tasks exist in order."""
-    src = _dag_source()
-    for task in ("generate", "bronze", "silver", "gold", "verify"):
-        assert f'task_id="{task}"' in src
-    chain = src[src.index("generate >>"):]
-    order = ["generate", "bronze", "silver", "gold", "verify"]
-    positions = [chain.index(t) for t in order]
-    assert positions == sorted(positions)
+def test_shipping_batch_dags_topology():
+    ingest = _source("shipping_batch_ingest.py")
+    transform = _source("shipping_batch_transform.py")
+    assert 'dag_id="shipping_batch_ingest"' in ingest
+    assert 'task_id="batch_ingest"' in ingest
+    for forbidden in ("seed_store", "run_bronze", "run_streaming_health", "task_seed"):
+        assert forbidden not in ingest
+    assert 'dag_id="shipping_batch_transform"' in transform
+    for task in ("silver", "gold", "verify"):
+        assert f'task_id="{task}"' in transform
+    chain = transform[transform.index("silver >>"):]
+    assert [chain.index(t) for t in ("silver", "gold", "verify")] == sorted(
+        chain.index(t) for t in ("silver", "gold", "verify")
+    )
+    for forbidden in ("seed_store", "run_bronze", "run_streaming_health", "streaming"):
+        assert forbidden not in transform
 
 
 @pytest.mark.tc("TC-23")
-def test_dag_tasks_map_to_pipeline_callables():
-    """AC-10: each task invokes the matching pipeline.py stage callable."""
-    tree = ast.parse(_dag_source())
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "shipping.pipeline":
-            imported.update(a.asname or a.name for a in node.names)
-    assert {"run_bronze", "run_silver", "run_gold", "run_verify", "seed_store"} <= imported
-
-
-def _finance_dag_source():
-    return (Path(__file__).parent.parent.parent / "dags" / "finance.py").read_text()
+def test_shipping_batch_dags_bind_pipeline_callables():
+    assert "run_batch_ingest" in _imported(_source("shipping_batch_ingest.py"), "shipping.pipeline")
+    transform_imports = _imported(_source("shipping_batch_transform.py"), "shipping.pipeline")
+    assert {"run_silver", "run_gold", "run_verify"} <= transform_imports
+    assert "seed_store" not in transform_imports
 
 
 @pytest.mark.tc("TC-49")
-def test_finance_dag_defines_five_ordered_tasks():
-    """TC-49, AC-10: finance DAG has five ordered tasks."""
-    src = _finance_dag_source()
-    for task in ("generate", "bronze", "silver", "gold", "verify"):
-        assert f'task_id="{task}"' in src
-    chain = src[src.index("generate >>"):]
-    order = ["generate", "bronze", "silver", "gold", "verify"]
-    positions = [chain.index(t) for t in order]
-    assert positions == sorted(positions)
+def test_finance_batch_dags_topology_and_bindings():
+    ingest = _source("finance_batch_ingest.py")
+    transform = _source("finance_batch_transform.py")
+    assert 'dag_id="finance_batch_ingest"' in ingest
+    assert 'task_id="validate_batch_sources"' in ingest
+    assert "validate_batch_sources" in _imported(ingest, "finance.pipeline")
+    for forbidden in ("seed_store", "run_bronze", "run_streaming_health"):
+        assert forbidden not in ingest
+    assert 'dag_id="finance_batch_transform"' in transform
+    for task in ("silver", "gold", "verify"):
+        assert f'task_id="{task}"' in transform
+    assert {"run_silver", "run_gold", "run_verify"} <= _imported(
+        transform, "finance.pipeline"
+    )
 
 
-@pytest.mark.tc("TC-49")
-def test_finance_dag_tasks_map_to_pipeline_callables():
-    """TC-49, AC-10: finance DAG tasks map to finance.pipeline callables."""
-    tree = ast.parse(_finance_dag_source())
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "finance.pipeline":
-            imported.update(a.asname or a.name for a in node.names)
-    assert {"run_bronze", "run_silver", "run_gold", "run_verify", "seed_store"} <= imported
+def test_legacy_domain_monolith_dags_removed():
+    assert not (REPO / "dags" / "shipping.py").exists()
+    assert not (REPO / "dags" / "finance.py").exists()

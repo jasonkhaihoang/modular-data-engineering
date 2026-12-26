@@ -136,6 +136,17 @@ def project_dir(project: str | Path = "shipping") -> Path:
     return path
 
 
+def _is_temp_lake(root: Path) -> bool:
+    """Catalog reset is only safe for disposable temp lakes or explicit opt-in."""
+    if os.environ.get("DBT_ALLOW_CATALOG_RESET", "").lower() == "true":
+        return True
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    try:
+        return root.resolve().is_relative_to(temp_root)
+    except ValueError:
+        return False
+
+
 def run_dbt(
     command: str = "build",
     select: str | None = None,
@@ -161,7 +172,12 @@ def run_dbt(
             "DBT_LOG_PATH": str(work / "logs"),
             "DBT_TARGET_PATH": str(work / "target"),
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
-            "DBT_RESET_CATALOG": "true" if reset_catalog else "false",
+            "DBT_RESET_CATALOG": "true"
+            if (reset_catalog and _is_temp_lake(root))
+            else "false",
+            "DBT_CATALOG_MANAGED": "true"
+            if (os.environ.get("UNITY_CATALOG_URL") and not _is_temp_lake(root))
+            else "false",
         }
     )
     args = [
@@ -193,10 +209,31 @@ def run_dbt(
         _prepared_lakes.discard(str(root))
         _active_lake = None
         output = (proc.stdout + "\n" + proc.stderr).strip()
+        error_lines = [
+            line
+            for line in output.splitlines()
+            if any(
+                marker in line
+                for marker in (
+                    "ERROR",
+                    "Error",
+                    "Exception",
+                    "Caused by",
+                    "unsupported",
+                    "Unsupported",
+                    "not supported",
+                    "must",
+                    "Invalid",
+                    "invalid",
+                )
+            )
+        ]
         shutil.rmtree(work, ignore_errors=True)
         raise RuntimeError(
             f"dbt {command} failed ({proc.returncode}):\n"
-            f"{output[:2500]}\n...\n{output[-4000:]}"
+            f"{output[:2500]}\n...\n"
+            + "\n".join(error_lines[:80])
+            + f"\n...\n{output[-4000:]}"
         )
     if command in ("run", "build"):
         _prepared_lakes.add(str(root))

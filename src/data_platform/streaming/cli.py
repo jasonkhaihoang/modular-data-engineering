@@ -25,6 +25,7 @@ from pathlib import Path
 from data_platform.io import paths
 from data_platform.io.spark import KAFKA_SPARK_PACKAGE, get_spark
 from data_platform.io.store import DeltaStore
+from data_platform.streaming import health
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
 from data_platform.streaming.ingest import BRONZE_TRIGGER, stream_bronze
 from data_platform.streaming.rt import IcebergRtSink, stream_rt
@@ -145,6 +146,7 @@ def run_rt_job(args) -> dict:
             available_now=args.available_now,
             starting_version=args.starting_version,
             trigger_minutes=args.trigger_minutes,
+            source_catalog=args.source_catalog,
         )
         query.awaitTermination(args.timeout)
         table = sink.table_name(product)
@@ -159,6 +161,147 @@ def run_rt_job(args) -> dict:
             "checkpoint": str(checkpoint),
             "rows": spark.table(table).count(),
         }
+    finally:
+        spark.stop()
+
+
+def _service_job_name(domain: str, mode: str) -> str:
+    return f"{domain}_stream_{mode}"
+
+
+def _default_checkpoint_root(domain: str) -> Path:
+    return Path(paths.LAKE_ROOT) / domain / "_streaming" / "checkpoints"
+
+
+def _await_service_queries(spark, queries) -> None:
+    spark.streams.awaitAnyTermination()
+    failed = [q.name for q in queries if q.isActive is False and q.exception() is not None]
+    if failed:
+        raise RuntimeError(f"streaming queries failed: {failed}")
+    stopped = [q.name for q in queries if not q.isActive]
+    if stopped:
+        raise RuntimeError(f"streaming queries stopped unexpectedly: {stopped}")
+
+
+def run_ingest_service(args) -> dict:
+    """Long-running `<domain>_stream_ingest` service: all domain CDC entities → bronze."""
+    contract_name, topics, gate, load_contract, _products = _bindings(args.domain)
+    job = _service_job_name(args.domain, "ingest")
+    spark = get_spark(
+        f"mde-{job}",
+        extra_packages=[KAFKA_SPARK_PACKAGE],
+        extra_conf={
+            "spark.sql.session.timeZone": "UTC",
+            "spark.sql.streaming.stopGracefullyOnShutdown": "true",
+        },
+    )
+    heartbeat = health.Heartbeat(
+        job, domain=args.domain, mode="ingest", interval=args.heartbeat_interval
+    ).start()
+    checkpoint_root = Path(args.checkpoint_root or _default_checkpoint_root(args.domain))
+    queries = []
+    try:
+        for entity in sorted(topics):
+            checkpoint = checkpoint_root / f"{entity}-bronze"
+            queries.append(
+                stream_bronze(
+                    spark,
+                    domain=args.domain,
+                    entity=entity,
+                    contract=load_contract(contract_name),
+                    contract_name=contract_name,
+                    gate=gate,
+                    checkpoint_dir=checkpoint,
+                    lake_root=args.lake_root,
+                    bootstrap=args.bootstrap,
+                    trigger=args.trigger,
+                    available_now=args.available_now,
+                    starting_offsets=args.starting_offsets,
+                )
+            )
+        names = [query.name for query in queries]
+        heartbeat.update(queries=names, checkpoint_root=str(checkpoint_root))
+        if args.available_now:
+            for query in queries:
+                query.awaitTermination(args.timeout)
+        else:
+            _await_service_queries(spark, queries)
+        heartbeat.stop(status="stopped")
+        return {
+            "job": job,
+            "domain": args.domain,
+            "mode": "ingest",
+            "queries": names,
+            "checkpoint_root": str(checkpoint_root),
+        }
+    except Exception as exc:
+        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
+        raise
+    finally:
+        spark.stop()
+
+
+def run_transform_service(args) -> dict:
+    """Long-running `<domain>_stream_transform` service: all domain CDF → *_rt products."""
+    _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
+    job = _service_job_name(args.domain, "transform")
+    warehouse = args.warehouse or f"{args.domain}_{os.environ.get('ENV', 'dev')}"
+    conf = catalog_conf(
+        alias=args.catalog,
+        rest_uri_value=args.rest_uri,
+        warehouse=warehouse,
+        catalog_url=args.catalog_url,
+    )
+    conf["spark.sql.session.timeZone"] = "UTC"
+    conf["spark.sql.streaming.stopGracefullyOnShutdown"] = "true"
+    spark = get_spark(
+        f"mde-{job}",
+        extra_packages=[ICEBERG_SPARK_PACKAGE],
+        extra_conf=conf,
+    )
+    heartbeat = health.Heartbeat(
+        job, domain=args.domain, mode="transform", interval=args.heartbeat_interval
+    ).start()
+    checkpoint_root = Path(args.checkpoint_root or _default_checkpoint_root(args.domain))
+    store = DeltaStore(spark, domain=args.domain)
+    sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
+    queries = []
+    try:
+        for name in sorted(products):
+            product = products[name]
+            checkpoint = checkpoint_root / f"{product.entity}-rt"
+            queries.append(
+                stream_rt(
+                    spark,
+                    product,
+                    store=store,
+                    sink=sink,
+                    checkpoint_dir=checkpoint,
+                    available_now=args.available_now,
+                    starting_version=args.starting_version,
+                    trigger_minutes=args.trigger_minutes,
+                    source_catalog=args.source_catalog or warehouse,
+                )
+            )
+        names = [query.name for query in queries]
+        heartbeat.update(queries=names, checkpoint_root=str(checkpoint_root))
+        if args.available_now:
+            for query in queries:
+                query.awaitTermination(args.timeout)
+        else:
+            _await_service_queries(spark, queries)
+        heartbeat.stop(status="stopped")
+        return {
+            "job": job,
+            "domain": args.domain,
+            "mode": "transform",
+            "queries": names,
+            "checkpoint_root": str(checkpoint_root),
+            "products": sorted(products),
+        }
+    except Exception as exc:
+        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
+        raise
     finally:
         spark.stop()
 
@@ -194,11 +337,50 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rt.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     rt.add_argument("--warehouse", default=None)
+    rt.add_argument("--source-catalog", default=os.environ.get("UC_CATALOG"))
     rt.add_argument("--trigger-minutes", type=int, default=None)
     rt.add_argument("--starting-version", type=int, default=None)
     rt.add_argument("--available-now", action="store_true")
     rt.add_argument("--timeout", type=float, default=600.0)
     rt.set_defaults(func=run_rt_job)
+
+    ingest = sub.add_parser(
+        "ingest", help="continuous/one-shot <domain>_stream_ingest service (all CDC entities)"
+    )
+    ingest.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    ingest.add_argument("--bootstrap", default=os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
+    ingest.add_argument("--checkpoint-root", default=None)
+    ingest.add_argument("--lake-root", default=None)
+    ingest.add_argument("--trigger", default=BRONZE_TRIGGER)
+    ingest.add_argument("--available-now", action="store_true")
+    ingest.add_argument("--starting-offsets", default="earliest")
+    ingest.add_argument("--timeout", type=float, default=600.0)
+    ingest.add_argument("--heartbeat-interval", type=float, default=15.0)
+    ingest.set_defaults(func=run_ingest_service)
+
+    transform = sub.add_parser(
+        "transform", help="continuous/one-shot <domain>_stream_transform service (all RT products)"
+    )
+    transform.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    transform.add_argument("--lake-root", default=None)
+    transform.add_argument("--checkpoint-root", default=None)
+    transform.add_argument("--catalog", default="uc_iceberg")
+    transform.add_argument(
+        "--rest-uri",
+        default=os.environ.get(
+            "UC_ICEBERG_REST_URI",
+            "http://localhost:8082/api/2.1/unity-catalog/iceberg",
+        ),
+    )
+    transform.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
+    transform.add_argument("--warehouse", default=None)
+    transform.add_argument("--source-catalog", default=None)
+    transform.add_argument("--trigger-minutes", type=int, default=None)
+    transform.add_argument("--starting-version", type=int, default=None)
+    transform.add_argument("--available-now", action="store_true")
+    transform.add_argument("--timeout", type=float, default=600.0)
+    transform.add_argument("--heartbeat-interval", type=float, default=15.0)
+    transform.set_defaults(func=run_transform_service)
     return parser
 
 

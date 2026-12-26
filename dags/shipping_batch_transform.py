@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime
+
+from airflow import DAG
+from airflow.operators.python import PythonOperator
+
+from data_platform.io.spark import get_spark
+from data_platform.io.store import DeltaStore
+from shipping.pipeline import run_gold, run_silver, run_verify
+
+ENV = os.environ.get("ENV", "dev")
+
+
+def _store():
+    return DeltaStore(get_spark("shipping-batch-transform-airflow"), domain="shipping", env=ENV)
+
+
+def task_silver():
+    run_silver()
+
+
+def task_gold():
+    run_gold(store=_store())
+
+
+def task_verify():
+    result = run_verify(_store())
+    failed = [k for k, v in result.items() if v is False or (k.endswith("_rows") and v == 0)]
+    if failed:
+        raise ValueError(f"verify failed: {failed} :: {result}")
+    return result
+
+
+with DAG(
+    dag_id="shipping_batch_transform",
+    start_date=datetime(2026, 1, 1),
+    schedule=None,
+    catchup=False,
+    tags=["shipping-mart", "batch", "transform"],
+) as dag:
+    silver = PythonOperator(task_id="silver", python_callable=task_silver)
+    gold = PythonOperator(task_id="gold", python_callable=task_gold)
+    verify = PythonOperator(task_id="verify", python_callable=task_verify)
+
+    silver >> gold >> verify

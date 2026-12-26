@@ -137,8 +137,8 @@ jobs:
       - name: Seed shipping and finance gold
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
-          python scripts/retry_transient.py -- make run-shipping
-          python scripts/retry_transient.py -- make run-finance
+          python scripts/retry_transient.py -- make demo-shipping
+          python scripts/retry_transient.py -- make demo-finance
       - name: Seed near-real-time Iceberg tables
         if: matrix.services == 'semantic' || matrix.services == 'all'
         run: |

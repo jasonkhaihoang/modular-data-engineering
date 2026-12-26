@@ -101,8 +101,8 @@ raise SystemExit(1)
 def test_ci_wraps_spark_seed_and_test_steps_with_retry():
     workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     for command in (
-        "python scripts/retry_transient.py -- make run-shipping",
-        "python scripts/retry_transient.py -- make run-finance",
+        "python scripts/retry_transient.py -- make demo-shipping",
+        "python scripts/retry_transient.py -- make demo-finance",
         "python scripts/retry_transient.py -- make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt",
         "python scripts/retry_transient.py -- make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt",
         "python scripts/retry_transient.py -- python scripts/run_selected_tests.py unit-contract",
