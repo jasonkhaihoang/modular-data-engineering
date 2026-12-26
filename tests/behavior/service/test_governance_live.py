@@ -343,3 +343,13 @@ def test_minio_uc_credential_vending(admin):
     assert "http://minio:9000" in rendered
     assert vended.get("external_location_settings", {}).get("endpoint") == "http://minio:9000"
     assert vended.get("expiration_time")
+    trino_s3_config = (
+        __import__("pathlib").Path(__file__).resolve().parents[3]
+        / "trino"
+        / "catalog-s3"
+        / "minio_shipping_dev.properties"
+    ).read_text()
+    assert "iceberg.rest-catalog.vended-credentials-enabled=true" in trino_s3_config
+    assert "fs.s3.enabled=true" in trino_s3_config
+    assert "s3.endpoint=http://minio:9000" in trino_s3_config
+    assert "access-key" not in trino_s3_config and "secret-key" not in trino_s3_config

@@ -17,7 +17,7 @@ services:
       retries: 12
 
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     hostname: minio
     command: server /data --console-address ":9001"
     ports:
@@ -33,7 +33,7 @@ services:
       retries: 18
 
   minio-init:
-    image: minio/mc:latest
+    image: quay.io/minio/mc:latest
     depends_on:
       minio:
         condition: service_healthy
@@ -43,7 +43,6 @@ services:
       - |
         mc alias set local http://minio:9000 minioadmin minioadmin
         mc mb --ignore-existing local/lake
-        mc anonymous set none local/lake
 
   unitycatalog:
     depends_on:
