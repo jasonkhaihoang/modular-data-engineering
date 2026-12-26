@@ -39,13 +39,13 @@ domains:
     bronze/ingest.py    shared shell: read raw → enforce_source → append bronze + quarantine
     contracts/          check.py (enforce/assert gates) + specs/*.yaml (ODCS)
     streaming/          gold_port_performance_rt RtProduct (Delta CDF SQL + native Iceberg sink schema)
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_synthetic/run_real
+    pipeline.py         orchestrator: seed_store/run_bronze (demo/test)/run_batch_ingest/run_silver/run_gold/run_verify/run_synthetic/run_real
   src/finance/          finance (trade-finance) domain — same platform seams, no shipping imports
     generate/           applicants, letters_of_credit, presentations generator + dirty-data manifest
     bronze/ingest.py    finance ingest shell (source_trade_finance contract gate → bronze + quarantine)
     contracts/          check.py + specs/ (source_trade_finance + 3 gold ODCS contracts)
     streaming/          gold_document_late_presentation_ops_rt RtProduct
-    pipeline.py         orchestrator: seed/run_bronze/run_silver/run_gold/run_verify/run_streaming_health/run_synthetic/run_real
+    pipeline.py         orchestrator: seed_store/run_bronze (demo/test)/run_batch_ingest/run_silver/run_gold/run_verify/run_synthetic/run_real
 cdc/oltp/               Postgres OLTP DDL per domain (shipping_schema.sql, finance_schema.sql; wal_level=logical)
 cdc/debezium/           Debezium Postgres connector configs per domain (topic routing <domain>.<entity>.cdc,
                         Avro + Apicurio converter, natural-key key)
@@ -77,8 +77,10 @@ scripts/run_selected_tests.py  runs one CI job's selected test targets from TEST
 test-map.json                  changed-path -> targeted job/test map (first-match rules; trivial docs select none)
 trino/catalog/          shipping_dev.properties + finance_dev.properties (read-only UC Iceberg REST catalogs, local fs)
                         + uniform_gate.properties (ADR 0008 no-HMS validation gate) + gitignored metastore/
-dags/shipping.py        Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
-dags/finance.py         Airflow DAG: generate → bronze → silver (dbt) → gold (dbt) → verify → streaming (health)
+dags/shipping_batch_ingest.py   Airflow DAG: shipping_batch_ingest (reference/watermark bronze only)
+dags/shipping_batch_transform.py Airflow DAG: shipping_batch_transform (dbt silver → gold → verify)
+dags/finance_batch_ingest.py    Airflow DAG: finance_batch_ingest (CDC-only preflight guard)
+dags/finance_batch_transform.py Airflow DAG: finance_batch_transform (dbt silver → gold → verify)
 tests/
   unit/                 pure Python/SQL logic + static checks (fast, no Delta I/O):
                         test_auth.py, test_dag.py, test_domain_isolation.py, test_paths.py,
@@ -175,8 +177,9 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast logic/static/contract suite
 - `.venv/bin/python -m pytest tests/behavior -q` / `pytest tests/pipeline -q` — real temp Delta behavior / composed e2e
 - `.venv/bin/python -m pytest tests/behavior/service -m service -q` (`make test-service`) — service-backed checks (UC/Trino/UniForm gate/Kafka/Apicurio/Entra-Docker); services must be up/seeded
-- `make run-shipping` — shipping real run (`python -m shipping.pipeline --scale tiny`); bronze ingest → dbt silver → dbt gold → verify; registers UC tables under catalog `<domain>_<env>` (default `shipping_dev`) at `UNITY_CATALOG_URL` (default `http://localhost:8082` — start `docker compose up -d unitycatalog` first, or set `UNITY_CATALOG_URL=` to skip) and publishes gold UniForm metadata for Trino
-- `make run-finance` — finance real run (`python -m finance.pipeline --scale tiny`); same stages and serving path under `finance_dev` / `data/lake/finance/`
+- `make run-shipping` — production-shaped batch run (`python -m shipping.pipeline --env <env>`); batch reference ingest (CPPI) → dbt silver → dbt gold → verify; no synthetic seed/CDC batch ingest.
+- `make run-finance` — production-shaped finance batch run (`python -m finance.pipeline --env <env>`); finance is CDC-only today, so no batch reference ingest.
+- `make demo-shipping` / `make demo-finance` — explicit test/demo seeded paths (`--demo --scale tiny`) for local UI/service smoke; never production ingestion.
 - `make thriftserver` — foreground local Spark Thrift Server on `localhost:10000` (Compose also provides `spark-thriftserver`; `make run-shipping`/`run-finance`/dbt auto-starts one locally if absent)
 - `make dbt-build` / `make dbt-silver` / `make dbt-gold` / `make dbt-test` — run dbt (`build`/`run`/`test`) against the Thrift Server for `data/lake` (`DOMAIN=finance` selects the finance project; `lake-root` override: `LAKE_ROOT=...`)
 - `make trino-register` / `make trino-register-finance` — after a run, re-publish UC UniForm gold pointers and verify `shipping_dev.gold.*` / `finance_dev.gold.*` counts through Trino
@@ -226,7 +229,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
 
 - Python 3.11 (`requires-python = ">=3.11,<3.12"`), Spark 4.0.5 + Delta 4.4.1 + Unity Catalog 0.8.0 (UC Spark connector `io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0`, UniForm converter `io.delta:delta-iceberg_2.13:4.4.1`), local pip + Java 17
 - dbt: optional `dbt` extra (`dbt-spark[pyhive]==1.11.1`, dbt-core 1.10+ — Spark 4 support); projects in `dbt/shipping/` and `dbt/finance/` (shared macros in `dbt/shared/macros/`)
-- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/finance.py` and `dags/shipping.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog`/streaming services while the batch DAG or streaming Spark jobs run, or raise VM memory. Live DAG runs are a manual smoke documented in `docs/runbooks/orchestration-airflow-smoke.md`; pytest only checks our DAG definition/callable bindings (`tests/unit/test_dag.py`).
+- Airflow (Compose): image carries Spark 4.0.5 + Delta 4.4.1 + dbt (`requirements-airflow.txt`) and mounts `dags/`, `src/`, `dbt/`, `conf/`, `.dbt_deps/ivy` and `./data` at the same host path so `dags/<domain>_batch_ingest.py` and `dags/<domain>_batch_transform.py` run the shared pipeline/dbt shells; on a memory-constrained Docker Desktop VM (≈4 GB) stop `trino`/`unitycatalog`/streaming services while the batch DAG or streaming Spark jobs run, or raise VM memory. Live DAG runs are a manual smoke documented in `docs/runbooks/orchestration-airflow-smoke.md`; pytest only checks our DAG definition/callable bindings (`tests/unit/test_dag.py`).
 - Spark streaming extra packages: `org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5` (Kafka source, resolved by the streaming CLI) and `org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0` (native Iceberg REST sink for `*_rt`); both are fetched from Maven via `spark.jars.packages` on first use
 - Streaming stack (Compose profile `streaming`): `kafka` (`apache/kafka:3.9.0` KRaft, port 9092), `apicurio` (`apicurio/apicurio-registry-mem:2.6.2.Final`, port 8088 → ccompat `/apis/ccompat/v7`), `debezium` (`debezium/connect:2.7.3.Final`, port 8083), `oltp-shipping` (5433), `oltp-finance` (5434); connector configs in `cdc/debezium/`, DDL in `cdc/oltp/`
 - Spark Thrift Server: `conf/spark-thriftserver.conf`; Compose service `spark-thriftserver` (`apache/spark:4.0.5-scala2.13-java17-python3-ubuntu`, port 10000); jars resolved into `.dbt_deps/ivy`

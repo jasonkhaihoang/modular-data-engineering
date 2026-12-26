@@ -17,12 +17,24 @@ def _url(url: str | None) -> str:
     return (url or os.environ.get("TRINO_URL", DEFAULT_URL)).rstrip("/")
 
 
-def query(sql: str, url: str | None = None) -> list[list[object]]:
+def query(
+    sql: str, url: str | None = None, *, token: str | None = None
+) -> list[list[object]]:
     base = _url(url)
+    if token:
+        import base64
+
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        user = claims.get("email") or claims.get("preferred_username") or claims.get("sub")
+        headers = {"X-Trino-User": user, "Authorization": f"Bearer {token}"}
+    else:
+        headers = {"X-Trino-User": "shipping-mart"}
     request = urllib.request.Request(
         f"{base}/v1/statement",
         data=sql.encode(),
-        headers={"X-Trino-User": "shipping-mart"},
+        headers={**headers, "Content-Type": "text/plain"},
         method="POST",
     )
     payload = json.loads(urllib.request.urlopen(request, timeout=30).read())
@@ -57,13 +69,24 @@ def register_gold_tables(
     uc_url = catalog_url or os.environ.get("UNITY_CATALOG_URL")
     if uc_url:
         for table in tables:
-            uc.publish_uniform_table(
-                uc_url,
-                catalog=catalog,
-                schema="gold",
-                table=table,
-                table_path=paths.lake_path(domain, "gold", table),
+            full_name = f"{catalog}.gold.{table}"
+            try:
+                info = uc.get_table(uc_url, full_name)
+            except Exception:
+                info = None
+            properties = (info or {}).get("properties", {})
+            is_catalog_managed = bool(info) and (
+                info.get("table_type") == "MANAGED"
+                or str(properties.get("delta.feature.catalogManaged", "")).lower() == "supported"
             )
+            if not is_catalog_managed:
+                uc.publish_uniform_table(
+                    uc_url,
+                    catalog=catalog,
+                    schema="gold",
+                    table=table,
+                    table_path=paths.lake_path(domain, "gold", table),
+                )
     counts: dict[str, int] = {}
     for table in tables:
         try:

@@ -13,13 +13,23 @@ def catalog_name(domain: str = DEFAULT_DOMAIN, env: str = DEFAULT_ENV, catalog: 
     return catalog or f"{domain}_{env}"
 
 
-def _req(base_url: str, method: str, path: str, body: dict | None = None) -> dict:
+def _req(
+    base_url: str,
+    method: str,
+    path: str,
+    body: dict | None = None,
+    *,
+    token: str | None = None,
+) -> dict:
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
         base_url.rstrip("/") + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -40,19 +50,24 @@ def ensure_catalog(
     base_url: str,
     name: str = CATALOG,
     storage_root: str | None = None,
+    *,
+    token: str | None = None,
 ) -> None:
     body: dict = {"name": name}
     if storage_root:
         body["storage_root"] = storage_root
-    _req(base_url, "POST", "/api/2.1/unity-catalog/catalogs", body)
+    _req(base_url, "POST", "/api/2.1/unity-catalog/catalogs", body, token=token)
 
 
-def ensure_schema(base_url: str, schema: str, catalog: str = CATALOG) -> None:
+def ensure_schema(
+    base_url: str, schema: str, catalog: str = CATALOG, *, token: str | None = None
+) -> None:
     _req(
         base_url,
         "POST",
         "/api/2.1/unity-catalog/schemas",
         {"name": schema, "catalog_name": catalog},
+        token=token,
     )
 
 
@@ -81,9 +96,11 @@ def column_def(name: str, spark_type_name: str, position: int) -> dict:
     }
 
 
-def ensure_table_exists(base_url: str, full_name: str) -> bool:
+def ensure_table_exists(
+    base_url: str, full_name: str, *, token: str | None = None
+) -> bool:
     try:
-        _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}")
+        _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}", token=token)
         return True
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -91,8 +108,8 @@ def ensure_table_exists(base_url: str, full_name: str) -> bool:
         raise
 
 
-def get_table(base_url: str, full_name: str) -> dict:
-    return _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}")
+def get_table(base_url: str, full_name: str, *, token: str | None = None) -> dict:
+    return _req(base_url, "GET", f"/api/2.1/unity-catalog/tables/{full_name}", token=token)
 
 
 def register_external(
@@ -102,9 +119,11 @@ def register_external(
     columns: list[dict],
     location: str,
     catalog: str = CATALOG,
+    *,
+    token: str | None = None,
 ) -> None:
     full_name = f"{catalog}.{schema}.{table}"
-    if ensure_table_exists(base_url, full_name):
+    if ensure_table_exists(base_url, full_name, token=token):
         return
     _req(
         base_url,
@@ -119,17 +138,23 @@ def register_external(
             "storage_location": location,
             "columns": columns,
         },
+        token=token,
     )
 
 
-def list_tables(base_url: str, catalog: str = "shipping_dev", schema: str = "") -> list[str]:
+def list_tables(
+    base_url: str, catalog: str = "shipping_dev", schema: str = "", *, token: str | None = None
+) -> list[str]:
     if schema:
         paths = [f"/api/2.1/unity-catalog/tables?catalog_name={catalog}&schema_name={schema}"]
     else:
         schemas = [
             s["name"]
             for s in _req(
-                base_url, "GET", f"/api/2.1/unity-catalog/schemas?catalog_name={catalog}"
+                base_url,
+                "GET",
+                f"/api/2.1/unity-catalog/schemas?catalog_name={catalog}",
+                token=token,
             ).get("schemas", [])
         ]
         paths = [
@@ -140,7 +165,7 @@ def list_tables(base_url: str, catalog: str = "shipping_dev", schema: str = "") 
     for path in paths:
         names += [
             f"{catalog}.{t['schema_name']}.{t['name']}"
-            for t in _req(base_url, "GET", path).get("tables", [])
+            for t in _req(base_url, "GET", path, token=token).get("tables", [])
         ]
     return names
 

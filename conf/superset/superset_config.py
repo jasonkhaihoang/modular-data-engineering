@@ -28,3 +28,25 @@ SUPERSET_WEBSERVER_TIMEOUT = 120
 # No BI-side caching of Cube SQL results: Cube already enforces no-cache
 # pushdown and our dashboards are thin live KPI views over Cube (FR-19).
 DATA_CACHE_CONFIG = {"CACHE_TYPE": "NullCache"}
+
+if os.environ.get("SUPERSET_OIDC_ISSUER"):
+    from flask_appbuilder.security.manager import AUTH_OAUTH
+
+    AUTH_TYPE = AUTH_OAUTH
+    AUTH_USER_REGISTRATION = True
+    AUTH_USER_REGISTRATION_ROLE = "Admin"
+    OAUTH_PROVIDERS = [
+        {
+            "name": "entra",
+            "token_key": "access_token",
+            "icon": "fa-key",
+            "remote_app": {
+                "client_id": os.environ.get("SUPERSET_OIDC_CLIENT_ID", "gate-client"),
+                "client_secret": os.environ.get("SUPERSET_OIDC_CLIENT_SECRET", "gate-secret"),
+                "authorize_url": os.environ.get("SUPERSET_OIDC_AUTHORIZE_URL", ""),
+                "access_token_url": os.environ.get("SUPERSET_OIDC_TOKEN_URL", ""),
+                "api_base_url": os.environ.get("SUPERSET_OIDC_API_BASE_URL", ""),
+                "client_kwargs": {"scope": "openid email profile"},
+            },
+        }
+    ]

@@ -433,6 +433,187 @@ services:
       - "8080:8080"
     command: webserver
 
+  # --- Streaming services (M5 topology naming; opt-in streaming profile) -----
+  shipping_stream_ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile.streaming
+    hostname: shipping_stream_ingest
+    profiles: ["streaming"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      oltp-shipping:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1500m
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./conf:/app/conf:ro
+      - ./data:${PWD}/data
+    environment:
+      PYTHONPATH: /app/src
+      LAKE_ROOT: ${PWD}/data/lake
+      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      KAFKA_BOOTSTRAP: kafka:29092
+    command:
+      - python
+      - -m
+      - data_platform.streaming.cli
+      - ingest
+      - --domain
+      - shipping
+      - --bootstrap
+      - kafka:29092
+      - --lake-root
+      - ${PWD}/data/lake
+      - --checkpoint-root
+      - ${PWD}/data/lake/shipping/_streaming/checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'shipping_stream_ingest.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 45s
+
+  finance_stream_ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile.streaming
+    hostname: finance_stream_ingest
+    profiles: ["streaming"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      oltp-finance:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1500m
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./conf:/app/conf:ro
+      - ./data:${PWD}/data
+    environment:
+      PYTHONPATH: /app/src
+      LAKE_ROOT: ${PWD}/data/lake
+      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      KAFKA_BOOTSTRAP: kafka:29092
+    command:
+      - python
+      - -m
+      - data_platform.streaming.cli
+      - ingest
+      - --domain
+      - finance
+      - --bootstrap
+      - kafka:29092
+      - --lake-root
+      - ${PWD}/data/lake
+      - --checkpoint-root
+      - ${PWD}/data/lake/finance/_streaming/checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'finance_stream_ingest.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 45s
+
+  shipping_stream_transform:
+    build:
+      context: .
+      dockerfile: Dockerfile.streaming
+    hostname: shipping_stream_transform
+    profiles: ["streaming"]
+    depends_on:
+      unitycatalog:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1500m
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./conf:/app/conf:ro
+      - ./data:${PWD}/data
+    environment:
+      PYTHONPATH: /app/src
+      LAKE_ROOT: ${PWD}/data/lake
+      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      UNITY_CATALOG_URL: http://unitycatalog:8080
+      UC_ICEBERG_REST_URI: http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
+      ENV: dev
+    command:
+      - python
+      - -m
+      - data_platform.streaming.cli
+      - transform
+      - --domain
+      - shipping
+      - --warehouse
+      - shipping_dev
+      - --catalog-url
+      - http://unitycatalog:8080
+      - --rest-uri
+      - http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
+      - --lake-root
+      - ${PWD}/data/lake
+      - --checkpoint-root
+      - ${PWD}/data/lake/shipping/_streaming/checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'shipping_stream_transform.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 45s
+
+  finance_stream_transform:
+    build:
+      context: .
+      dockerfile: Dockerfile.streaming
+    hostname: finance_stream_transform
+    profiles: ["streaming"]
+    depends_on:
+      unitycatalog:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1500m
+    working_dir: /app
+    volumes:
+      - ./src:/app/src:ro
+      - ./conf:/app/conf:ro
+      - ./data:${PWD}/data
+    environment:
+      PYTHONPATH: /app/src
+      LAKE_ROOT: ${PWD}/data/lake
+      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      UNITY_CATALOG_URL: http://unitycatalog:8080
+      UC_ICEBERG_REST_URI: http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
+      ENV: dev
+    command:
+      - python
+      - -m
+      - data_platform.streaming.cli
+      - transform
+      - --domain
+      - finance
+      - --warehouse
+      - finance_dev
+      - --catalog-url
+      - http://unitycatalog:8080
+      - --rest-uri
+      - http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
+      - --lake-root
+      - ${PWD}/data/lake
+      - --checkpoint-root
+      - ${PWD}/data/lake/finance/_streaming/checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'finance_stream_transform.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 45s
+
 volumes:
   pgdata:
   ucdb:

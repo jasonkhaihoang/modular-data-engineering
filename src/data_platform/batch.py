@@ -29,6 +29,7 @@ _local_base: Path | None = None
 _log_handle = None
 _prepared_lakes: set[str] = set()
 _active_lake: str | None = None
+_active_catalog: str | None = None
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -52,7 +53,7 @@ def _tail(path: Path, lines: int = 40) -> str:
 
 def ensure_thrift_server(timeout: float = 120.0) -> str:
     """Return 'external' if a server is already up, else start a local one."""
-    global _local_proc, _local_base, _log_handle
+    global _local_proc, _local_base, _log_handle, _active_catalog
     if thrift_is_up():
         return "external"
     if _local_proc is not None and _local_proc.poll() is None:
@@ -83,6 +84,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
                 f"Spark Thrift Server exited early ({proc.returncode}):\n{_tail(log_path)}"
             )
         if thrift_is_up():
+            _active_catalog = env.get("UC_CATALOG")
             return "local"
         time.sleep(0.5)
     stop_thrift_server()
@@ -90,7 +92,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
 
 
 def stop_thrift_server(timeout: float = 20.0) -> None:
-    global _local_proc, _local_base, _log_handle, _active_lake
+    global _local_proc, _local_base, _log_handle, _active_lake, _active_catalog
     if _local_proc is not None and _local_proc.poll() is None:
         _local_proc.terminate()
         try:
@@ -115,6 +117,7 @@ def stop_thrift_server(timeout: float = 20.0) -> None:
     _log_handle = None
     _prepared_lakes.clear()
     _active_lake = None
+    _active_catalog = None
 
 
 def _dbt_executable() -> str:
@@ -136,6 +139,17 @@ def project_dir(project: str | Path = "shipping") -> Path:
     return path
 
 
+def _is_temp_lake(root: Path) -> bool:
+    """Catalog reset is only safe for disposable temp lakes or explicit opt-in."""
+    if os.environ.get("DBT_ALLOW_CATALOG_RESET", "").lower() == "true":
+        return True
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    try:
+        return root.resolve().is_relative_to(temp_root)
+    except ValueError:
+        return False
+
+
 def run_dbt(
     command: str = "build",
     select: str | None = None,
@@ -144,9 +158,14 @@ def run_dbt(
     extra_args: list[str] | None = None,
     project: str | Path = "shipping",
 ) -> subprocess.CompletedProcess:
-    global _active_lake
-    ensure_thrift_server()
+    global _active_lake, _active_catalog
     project_path = project_dir(project)
+    if os.environ.get("UNITY_CATALOG_URL"):
+        project_catalog = f"{project_path.name}_{os.environ.get('ENV', 'dev')}"
+        if _active_catalog and _active_catalog != project_catalog:
+            stop_thrift_server()
+        os.environ["UC_CATALOG"] = project_catalog
+    ensure_thrift_server()
     root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
     root = root.resolve()
     reset_catalog = str(root) not in _prepared_lakes or _active_lake != str(root)
@@ -161,7 +180,12 @@ def run_dbt(
             "DBT_LOG_PATH": str(work / "logs"),
             "DBT_TARGET_PATH": str(work / "target"),
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
-            "DBT_RESET_CATALOG": "true" if reset_catalog else "false",
+            "DBT_RESET_CATALOG": "true"
+            if (reset_catalog and _is_temp_lake(root))
+            else "false",
+            "DBT_CATALOG_MANAGED": "true"
+            if (os.environ.get("UNITY_CATALOG_URL") and not _is_temp_lake(root))
+            else "false",
         }
     )
     args = [
@@ -193,10 +217,31 @@ def run_dbt(
         _prepared_lakes.discard(str(root))
         _active_lake = None
         output = (proc.stdout + "\n" + proc.stderr).strip()
+        error_lines = [
+            line
+            for line in output.splitlines()
+            if any(
+                marker in line
+                for marker in (
+                    "ERROR",
+                    "Error",
+                    "Exception",
+                    "Caused by",
+                    "unsupported",
+                    "Unsupported",
+                    "not supported",
+                    "must",
+                    "Invalid",
+                    "invalid",
+                )
+            )
+        ]
         shutil.rmtree(work, ignore_errors=True)
         raise RuntimeError(
             f"dbt {command} failed ({proc.returncode}):\n"
-            f"{output[:2500]}\n...\n{output[-4000:]}"
+            f"{output[:2500]}\n...\n"
+            + "\n".join(error_lines[:80])
+            + f"\n...\n{output[-4000:]}"
         )
     if command in ("run", "build"):
         _prepared_lakes.add(str(root))

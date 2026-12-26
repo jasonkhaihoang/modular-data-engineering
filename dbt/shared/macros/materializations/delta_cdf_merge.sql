@@ -23,19 +23,26 @@
   {%- set identifier = this.identifier -%}
   {%- set dest_path = lake_path(schema_name, identifier) -%}
   {%- set props = config.get('table_properties', {}) -%}
-  {%- set uniform_keys = ['delta.enableIcebergCompatV2', 'delta.universalFormat.enabledFormats'] -%}
+  {%- set uniform_keys = ['delta.enableIcebergCompatV2', 'delta.enableIcebergCompatV3', 'delta.universalFormat.enabledFormats', 'delta.columnMapping.mode'] -%}
   {%- set base_props = {} -%}
   {%- set uniform_props = {} -%}
+  {%- set is_quarantine = config.get('quarantine', false) -%}
+  {%- set catalog_managed = (env_var('DBT_CATALOG_MANAGED', 'false') | lower) == 'true' -%}
   {%- for key, value in props.items() -%}
     {%- if key in uniform_keys -%}
-      {%- do uniform_props.update({key: value}) -%}
+      {%- if not is_quarantine -%}
+        {%- if catalog_managed and key == 'delta.enableIcebergCompatV2' -%}
+          {%- do uniform_props.update({'delta.enableIcebergCompatV3': 'true'}) -%}
+        {%- else -%}
+          {%- do uniform_props.update({key: value}) -%}
+        {%- endif -%}
+      {%- endif -%}
     {%- else -%}
       {%- do base_props.update({key: value}) -%}
     {%- endif -%}
   {%- endfor -%}
   {%- set keys = config.get('keys', []) -%}
   {%- set append = config.get('append', false) -%}
-  {%- set is_quarantine = config.get('quarantine', false) -%}
   {%- set quarantine_source = config.get('quarantine_source', schema_name ~ '_' ~ identifier) -%}
   {%- set upstreams = config.get('upstreams') -%}
   {%- if upstreams is none -%}
@@ -68,7 +75,9 @@
     {%- set parts = upstream.split('.') -%}
     {%- set layer = parts[0] -%}
     {%- set entity = parts[1] -%}
-    {%- do refresh_external_delta(layer, entity, lake_path(layer, entity)) -%}
+    {%- if not catalog_managed -%}
+      {%- do refresh_external_delta(layer, entity, lake_path(layer, entity)) -%}
+    {%- endif -%}
     {%- set latest = latest_version(upstream) -%}
     {%- set view_name = cdf_changes(upstream) -%}
     {%- if rebuild -%}
@@ -102,8 +111,10 @@
   {%- if not rebuild -%}
     {#- Additive model-schema changes require a rebuild from the full upstream;
         this keeps positional quarantine inserts and MERGE column mapping safe. -#}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- if not catalog_managed -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+    {%- endif -%}
     {%- if is_quarantine -%}
       {%- do run_query(
           "CREATE OR REPLACE TEMP VIEW " ~ result_view ~ " AS "
@@ -116,6 +127,7 @@
           ~ "SELECT DISTINCT * FROM (" ~ compiled_code ~ ") q"
       ) -%}
     {%- endif -%}
+    {%- if not catalog_managed or relation_exists(dest) -%}
     {%- set dest_cols = describe_columns(dest) -%}
     {%- set result_cols = describe_columns(result_view) -%}
     {%- set missing_cols = [] -%}
@@ -131,7 +143,9 @@
       {%- for entry in history -%}
         {%- set upstream = entry[0] -%}
         {%- set parts = upstream.split('.') -%}
-        {%- do refresh_external_delta(parts[0], parts[1], lake_path(parts[0], parts[1])) -%}
+        {%- if not catalog_managed -%}
+          {%- do refresh_external_delta(parts[0], parts[1], lake_path(parts[0], parts[1])) -%}
+        {%- endif -%}
         {%- set source_sql = "SELECT *, cast(-1 as bigint) AS _commit_version, current_timestamp() AS _commit_timestamp FROM " ~ upstream -%}
         {%- do run_query("CREATE OR REPLACE TEMP VIEW " ~ cdf_changes(upstream) ~ " AS " ~ source_sql) -%}
       {%- endfor -%}
@@ -148,14 +162,17 @@
         ) -%}
       {%- endif -%}
     {%- endif -%}
+    {%- endif -%}
   {%- endif -%}
 
   {%- if not steps.any_changes -%}
     {#- The lake catalog is branded per invocation; ensure the destination
         relation still resolves for dbt tests even when there are no changes. -#}
-    {%- do run_query(
-        "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
-    ) -%}
+    {%- if not catalog_managed -%}
+      {%- do run_query(
+          "CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'"
+      ) -%}
+    {%- endif -%}
     {#- dbt requires the `main` statement to be called even on a no-op run. -#}
     {%- call statement('main') -%}SELECT 1{%- endcall -%}
     {{ return({'relations': [this]}) }}
@@ -179,25 +196,68 @@
 
   {%- set main_sql = "" -%}
   {%- set alter_sql = "" -%}
+  {%- set catalog_props = {} -%}
+  {%- for key, value in base_props.items() -%}
+    {%- do catalog_props.update({key: value}) -%}
+  {%- endfor -%}
+  {%- for key, value in uniform_props.items() -%}
+    {%- do catalog_props.update({key: value}) -%}
+  {%- endfor -%}
   {%- if rebuild -%}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' " ~ properties_clause(base_props) ~ " AS SELECT * FROM " ~ result_view -%}
-    {%- if uniform_props | length > 0 -%}
-      {#- Enabling UniForm after the table/data exist triggers Iceberg metadata conversion. -#}
-      {%- set alter_sql = "ALTER TABLE " ~ dest ~ " SET " ~ properties_clause(uniform_props) -%}
+    {%- if catalog_managed -%}
+      {%- if relation_exists(dest) -%}
+        {%- set main_sql = "INSERT OVERWRITE TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
+      {%- else -%}
+        {%- do run_query(
+            "CREATE TABLE " ~ dest ~ " (" ~ describe_columns_ddl(result_view) ~ ") USING DELTA "
+            ~ properties_clause(catalog_props)
+        ) -%}
+        {%- set main_sql = "INSERT INTO TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
+      {%- endif -%}
+    {%- else -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' " ~ properties_clause(base_props) ~ " AS SELECT * FROM " ~ result_view -%}
+      {%- if uniform_props | length > 0 -%}
+        {#- Enabling UniForm after the table/data exist triggers Iceberg metadata conversion. -#}
+        {%- set alter_sql = "ALTER TABLE " ~ dest ~ " SET " ~ properties_clause(uniform_props) -%}
+      {%- endif -%}
     {%- endif -%}
   {%- elif append -%}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
-    {%- set main_sql = "INSERT INTO TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
+    {%- if catalog_managed -%}
+      {%- if not relation_exists(dest) -%}
+        {%- do run_query(
+            "CREATE TABLE " ~ dest ~ " (" ~ describe_columns_ddl(result_view) ~ ") USING DELTA "
+            ~ properties_clause(catalog_props)
+        ) -%}
+      {%- endif -%}
+      {%- set main_sql = "INSERT INTO TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
+    {%- else -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+      {%- set main_sql = "INSERT INTO TABLE " ~ dest ~ " SELECT * FROM " ~ result_view -%}
+    {%- endif -%}
   {%- else -%}
-    {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-    {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
-    {%- set conditions = [] -%}
-    {%- for key in keys -%}
-      {%- do conditions.append("t." ~ key ~ " = s." ~ key) -%}
-    {%- endfor -%}
-    {%- set main_sql = "MERGE INTO " ~ dest ~ " t USING " ~ result_view ~ " s ON " ~ (conditions | join(' AND ')) ~ " WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *" -%}
+    {%- if catalog_managed -%}
+      {%- if not relation_exists(dest) -%}
+        {%- do run_query(
+            "CREATE TABLE " ~ dest ~ " (" ~ describe_columns_ddl(result_view) ~ ") USING DELTA "
+            ~ properties_clause(catalog_props)
+        ) -%}
+      {%- endif -%}
+      {%- set conditions = [] -%}
+      {%- for key in keys -%}
+        {%- do conditions.append("t." ~ key ~ " = s." ~ key) -%}
+      {%- endfor -%}
+      {%- set main_sql = "MERGE INTO " ~ dest ~ " t USING " ~ result_view ~ " s ON " ~ (conditions | join(' AND ')) ~ " WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *" -%}
+    {%- else -%}
+      {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
+      {%- do run_query("CREATE TABLE IF NOT EXISTS " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "'") -%}
+      {%- set conditions = [] -%}
+      {%- for key in keys -%}
+        {%- do conditions.append("t." ~ key ~ " = s." ~ key) -%}
+      {%- endfor -%}
+      {%- set main_sql = "MERGE INTO " ~ dest ~ " t USING " ~ result_view ~ " s ON " ~ (conditions | join(' AND ')) ~ " WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *" -%}
+    {%- endif -%}
   {%- endif -%}
   {%- call statement('main') -%}{{ main_sql }}{%- endcall -%}
   {%- if alter_sql != "" -%}

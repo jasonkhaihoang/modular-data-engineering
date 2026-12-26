@@ -49,19 +49,35 @@ class DeltaStore:
     def path(self, table: str):
         return delta_path(table, self._domain, self._lake_root)
 
+    @property
+    def spark(self) -> SparkSession:
+        return self._spark
+
     def _path(self, table: str):
         return self.path(table)
+
+    def _catalog_active(self) -> bool:
+        return bool(
+            self._catalog_url
+            and self._spark.conf.get("spark.sql.defaultCatalog", "") == self._catalog
+        )
 
     def read(self, table: str) -> DataFrame:
         path = self._path(table)
         if table.startswith("raw_"):
             return readers.read_parquet(self._spark, path)
+        layer, _, entity = table.partition("_")
+        if self._catalog_active() and layer in ("silver", "gold") and not entity.endswith("_rt"):
+            return self._spark.table(f"{self._catalog}.{layer}.{entity}")
         return readers.read_delta(self._spark, path)
 
     def exists(self, table: str) -> bool:
         path = self._path(table)
         if table.startswith("raw_"):
             return path.exists()
+        layer, _, entity = table.partition("_")
+        if self._catalog_active() and layer in ("silver", "gold") and not entity.endswith("_rt"):
+            return self._spark.catalog.tableExists(f"{self._catalog}.{layer}.{entity}")
         return (path / "_delta_log").exists()
 
     def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:

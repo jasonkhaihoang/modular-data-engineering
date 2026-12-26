@@ -9,5 +9,5 @@
 FROM apache/superset:4.1.2
 
 USER root
-RUN pip install --no-cache-dir psycopg2-binary==2.9.10
+RUN pip install --no-cache-dir psycopg2-binary==2.9.10 authlib==1.3.1
 USER superset

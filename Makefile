@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance static-check test test-container test-service test-live install install-hooks worktree-setup clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance demo-shipping demo-finance static-check test test-container test-service test-live install install-hooks worktree-setup clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down streaming-jobs-up streaming-jobs-down stream-restart stream-status cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 PY ?= $(CURDIR)/.venv/bin/python
 RUFF ?= $(CURDIR)/.venv/bin/ruff
@@ -43,10 +43,16 @@ test-live:
 	$(PY) -m pytest -m live -q
 
 run-shipping:
-	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --scale tiny
+	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --env $(ENV)
 
 run-finance:
-	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --scale tiny
+	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --env $(ENV)
+
+demo-shipping:
+	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --demo --scale tiny --env $(ENV)
+
+demo-finance:
+	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --demo --scale tiny --env $(ENV)
 
 thriftserver:
 	PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh
@@ -79,6 +85,20 @@ streaming-up:
 streaming-down:
 	scripts/worktree-compose.sh --profile streaming stop kafka apicurio debezium oltp-shipping oltp-finance
 
+streaming-jobs-up:
+	scripts/worktree-compose.sh --profile streaming up -d shipping_stream_ingest finance_stream_ingest shipping_stream_transform finance_stream_transform
+
+streaming-jobs-down:
+	scripts/worktree-compose.sh --profile streaming stop shipping_stream_ingest finance_stream_ingest shipping_stream_transform finance_stream_transform
+
+MODE ?= ingest
+stream-restart:
+	scripts/worktree-compose.sh --profile streaming restart $(DOMAIN)_stream_$(MODE)
+
+stream-status:
+	$(PY) -m data_platform.streaming.cli --help >/dev/null
+	find data/ops/streaming -maxdepth 1 -name '*.json' -print -exec cat {} \; 2>/dev/null || true
+
 cdc-setup:
 	PYTHONPATH=src $(PY) -m data_platform.cdc.setup --domain $(DOMAIN) \
 		--bootstrap $(KAFKA_BOOTSTRAP) --registry-url $(SCHEMA_REGISTRY_URL) \
@@ -93,6 +113,7 @@ streaming-rt:
 	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
 		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
 		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
+		--catalog-url $(UNITY_CATALOG_URL) --source-catalog $(DOMAIN)_$(ENV) \
 		--lake-root $(LAKE_ROOT) --available-now
 
 test-streaming:

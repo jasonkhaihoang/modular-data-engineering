@@ -1,0 +1,28 @@
+# M5 governance, serving, orchestration and operations — verification evidence
+
+Scope: tickets #67/#68 and M5 ACs AC-12, AC-26, AC-31, AC-32, AC-33 (plus AC-1/AC-10 bronze/DAG boundaries).
+Local and CI evidence is recorded below; skipped or unrun checks are never marked passed.
+
+## Passed locally
+
+- `make static-check` (static_check.py + ruff): passed.
+- `.venv/bin/python -m pytest tests/unit tests/contract -q`: **248 passed**.
+  - Includes TC-82 bronze ownership/dbt reset safety, TC-22/23/49 batch DAG topology/bindings, TC-83 streaming services/health, TC-84 shared domain rules, TC-85 minimal ops/secret hygiene, TC-86 U2M role matrix/config, traceability/docs-reference/test-map checks.
+- Batch/RT parity (TC-84): `tests/pipeline/test_batch_rt_parity.py` shipping and finance parity tests passed on real temp Delta; shared rules equality + mutation tests passed.
+- Shipping dbt V2 temp-Delta materialization regression: `tests/behavior/dbt/test_shipping_gold.py::test_dbt_schema_tests_fail_on_mutation` passed after catalog-managed/V2 split changes.
+- Bronze shell behavior: `tests/behavior/shell/test_bronze.py` 4 passed.
+- **Live governance gate (TC-86/AC-26/AC-33):** `GOVERNANCE_LIVE=1 .venv/bin/python -m pytest tests/behavior/service/test_governance_live.py -q -m service` — **5 passed** against the local Compose stack (`docker-compose.governance.yml`): OIDC user token exchange and UC grant/denial on gold/clean-silver vs bronze/quarantine/other-domain, Trino JWT principal and unauthenticated rejection, Cube U2M SQL auth passing two distinct user tokens through to Trino `current_user`, Superset/Grafana OIDC login redirects, and UC `s3_compatible_access_key` credential vending to the local S3-compatible store (RustFS) with Trino S3 catalog config using vended credentials and no static keys.
+- **Real Entra tenant check:** app registration `mde-governance-u2m` and service principal created in tenant `5345c9ed-64bc-45c5-935c-b448f63302dd`; a delegated user token (`api://<app-id>/access_as_user`) exchanged at UC `/api/1.0/unity-control/auth/tokens` and returned HTTP 200 for UC catalogs with the user principal. App credentials remain env-driven, never committed.
+
+## Passed in CI
+
+- CI run `51936779732` on commit `f66f3c8` — **all 31 checks passed**:
+  - `unit-contract`, `static-check`, all dbt behavior matrices, streaming behavior, pipeline parity, and Compose-backed UC/Trino/Cube/Superset/Grafana service matrices.
+  - Proves catalog-managed V3 demo seeding (shipping/finance), UC/Trino serving, streaming RT reading UC-managed silver, semantic dashboards, and service-backed ticket gates.
+- CI job `test-governance-live` runs the committed OIDC + S3-compatible live gate on every PR (see latest PR run).
+
+## Pending (prerequisites absent in this environment)
+
+- **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.
+
+No skipped or unrun live service test is counted as passed.

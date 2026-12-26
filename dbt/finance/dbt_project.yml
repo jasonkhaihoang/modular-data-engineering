@@ -20,9 +20,6 @@ vars:
   domain: finance
   control_table: dbt_model_versions_finance
   prepare_tables:
-    - [bronze, applicants]
-    - [bronze, letters_of_credit]
-    - [bronze, presentations]
     - [silver, applicants]
     - [silver, letters_of_credit]
     - [silver, presentations]
@@ -42,6 +39,9 @@ models:
       +tags: [silver]
       +table_properties:
         "delta.enableChangeDataFeed": "true"
+        "delta.enableIcebergCompatV2": "true"
+        "delta.universalFormat.enabledFormats": "iceberg"
+        "delta.columnMapping.mode": "name"
     gold:
       +schema: gold
       +materialized: delta_cdf_merge

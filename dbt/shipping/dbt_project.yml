@@ -20,10 +20,6 @@ vars:
   domain: shipping
   control_table: dbt_model_versions
   prepare_tables:
-    - [bronze, vessels]
-    - [bronze, voyages]
-    - [bronze, container_events]
-    - [bronze, cppi]
     - [silver, vessels]
     - [silver, voyages]
     - [silver, container_events]
@@ -54,6 +50,9 @@ models:
       +tags: [silver]
       +table_properties:
         "delta.enableChangeDataFeed": "true"
+        "delta.enableIcebergCompatV2": "true"
+        "delta.universalFormat.enabledFormats": "iceberg"
+        "delta.columnMapping.mode": "name"
     gold:
       +schema: gold
       +materialized: delta_cdf_merge
