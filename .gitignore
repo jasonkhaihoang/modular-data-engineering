@@ -22,3 +22,6 @@ trino/metastore/*
 llm.api.key.env
 
 .venv
+
+data/rustfs/
+data/rustfs-logs/

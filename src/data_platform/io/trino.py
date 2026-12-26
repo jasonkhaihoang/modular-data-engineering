@@ -21,9 +21,16 @@ def query(
     sql: str, url: str | None = None, *, token: str | None = None
 ) -> list[list[object]]:
     base = _url(url)
-    headers = {"X-Trino-User": "shipping-mart"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        import base64
+
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        user = claims.get("email") or claims.get("preferred_username") or claims.get("sub")
+        headers = {"X-Trino-User": user, "Authorization": f"Bearer {token}"}
+    else:
+        headers = {"X-Trino-User": "shipping-mart"}
     request = urllib.request.Request(
         f"{base}/v1/statement",
         data=sql.encode(),

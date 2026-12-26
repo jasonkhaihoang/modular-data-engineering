@@ -1,22 +1,15 @@
-// Platform Cube serving configuration (M4, FR-19 / AC-28).
-//
-// Cube executes the generated domain-prefixed models in /cube/conf/model and
-// pushes every query down to the read-only Trino catalogs. The semantic layer
-// keeps no cache and no pre-aggregations: force `cache: 'no-cache'` on every
-// rewritten query (REST, GraphQL and the SQL API all pass through
-// `queryRewrite`), and disable background cache renewal. Local auth is a
-// placeholder API secret in docker-compose.yml; Entra ID token propagation
-// Cube -> Trino -> Unity Catalog stays M5 (ADR 0009).
-const u2mEnabled = process.env.CUBE_U2M_ENABLED === 'true';
-
+// Platform Cube serving configuration (FR-19 / AC-28 / AC-33).
 const crypto = require('crypto');
 
+const u2mEnabled = process.env.CUBE_U2M_ENABLED === 'true';
 let jwksCache = null;
 
 async function loadJwks() {
   if (jwksCache) return jwksCache;
-  const response = await fetch(process.env.CUBE_OIDC_JWKS_URI || 'http://oidc:8080/jwks');
-  if (!response.ok) throw new Error('OIDC JWKS fetch failed');
+  const uri = process.env.CUBE_OIDC_JWKS_URI;
+  if (!uri) throw new Error('CUBE_OIDC_JWKS_URI is required for U2M');
+  const response = await fetch(uri);
+  if (!response.ok) throw new Error(`OIDC JWKS fetch failed: ${response.status}`);
   jwksCache = await response.json();
   return jwksCache;
 }
@@ -41,25 +34,25 @@ async function verifyToken(token) {
   }
   const now = Math.floor(Date.now() / 1000);
   if (payload.exp && payload.exp < now) throw new Error('U2M token expired');
-  const issuer = process.env.CUBE_OIDC_ISSUER || 'http://oidc:8080/gate/v2.0';
-  if (payload.iss !== issuer) throw new Error('U2M token issuer mismatch');
-  const audience = process.env.CUBE_OIDC_AUDIENCE || 'unity-catalog-local';
+  const issuer = process.env.CUBE_OIDC_ISSUER;
+  const audience = process.env.CUBE_OIDC_AUDIENCE;
+  if (!issuer || payload.iss !== issuer) throw new Error('U2M token issuer mismatch');
   const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!aud.includes(audience)) throw new Error('U2M token audience mismatch');
+  if (!audience || !aud.includes(audience)) throw new Error('U2M token audience mismatch');
   return payload;
 }
 
 const u2mConfig = u2mEnabled
   ? {
-      // U2M mode: each BI/user SQL connection must carry that user's OIDC token.
       checkSqlAuth: async (req, username, password) => {
         if (!password) {
           throw new Error('CUBE_U2M_ENABLED requires a per-user U2M token credential');
         }
         const claims = await verifyToken(password);
-        const email = String(claims.email || claims.sub || username);
+        const email = String(claims.email || claims.preferred_username || claims.sub || username);
         return {
-          username: email,
+          password,
+          superuser: false,
           securityContext: {
             sub: String(claims.sub || email),
             email,

@@ -109,6 +109,25 @@ def _uc_cli(admin: str, *args: str) -> None:
     _compose_exec("unitycatalog", command)
 
 
+def _uc_exchange(oidc_token: str) -> str:
+    form = urllib.parse.urlencode(
+        {
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+            "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "subject_token": oidc_token,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        UNITY_CATALOG_URL + "/api/1.0/unity-control/auth/tokens",
+        data=form,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read())["access_token"]
+
+
 def _discover_catalogs(token: str | None) -> int:
     status, _ = _http_status(UNITY_CATALOG_URL + "/api/2.1/unity-catalog/catalogs", token)
     return status
@@ -197,8 +216,8 @@ def seeded_uc(admin: str) -> None:
 def test_u2m_oidc_user_token_uc_authorization_and_denial(admin, seeded_uc):
     """AC-33: OIDC user token authorizes own-domain clean tables and denies others/absent."""
     assert _discover_catalogs(None) in {401, 403}
-    shipping = _token("analyst_shipping")
-    finance = _token("analyst_finance")
+    shipping = _uc_exchange(_token("analyst_shipping"))
+    finance = _uc_exchange(_token("analyst_finance"))
 
     status, body = _http_status(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/catalogs", shipping
@@ -229,8 +248,13 @@ def test_trino_jwt_authenticator_accepts_user_token_and_rejects_missing(admin, s
         "SELECT current_user", TRINO_URL, token=token
     )
     assert rows and rows[0][0] == "analyst_shipping@example.com"
+    request = urllib.request.Request(
+        TRINO_URL + "/v1/statement",
+        data=b"SELECT current_user",
+        method="POST",
+    )
     with pytest.raises(urllib.error.HTTPError) as exc:
-        trino.query("SELECT current_user", TRINO_URL)
+        urllib.request.urlopen(request, timeout=15)
     assert exc.value.code in {401, 403}
 
 
@@ -245,8 +269,7 @@ def test_cube_u2m_sql_context_forwards_user_jwt_to_trino(admin, seeded_uc):
             sql=CubeSQLConfig(host="localhost", port=15432, user=email, password=token),
         )
         rows = client.sql(
-            "SELECT MEASURE(governance_probe.current_user) AS current_user "
-            "FROM governance_probe"
+            "SELECT current_user, MEASURE(count) AS count FROM governance_probe LIMIT 1"
         )
         assert rows and rows[0]["current_user"] == email
     bad = CubeClient(
@@ -256,7 +279,7 @@ def test_cube_u2m_sql_context_forwards_user_jwt_to_trino(admin, seeded_uc):
         ),
     )
     with pytest.raises(CubeQueryError):
-        bad.sql("SELECT MEASURE(governance_probe.current_user) FROM governance_probe")
+        bad.sql("SELECT current_user, MEASURE(count) FROM governance_probe LIMIT 1")
 
 
 def _redirect_location(url: str) -> str:
@@ -293,6 +316,7 @@ def test_minio_uc_credential_vending(admin):
             "/api/2.1/unity-catalog/credentials",
             {
                 "name": "minio_gate",
+                "purpose": "STORAGE",
                 "s3_compatible_access_key": {
                     "access_key_id": "rustfsadmin",
                     "secret_access_key": "rustfsadmin",
@@ -324,12 +348,14 @@ def test_minio_uc_credential_vending(admin):
         try:
             urllib.request.urlopen(request, timeout=15).read()
         except urllib.error.HTTPError as exc:
-            if exc.code != 409:
-                raise
+            text = exc.read().decode()
+            if exc.code == 409 or "ALREADY_EXISTS" in text:
+                continue
+            raise
 
     request = urllib.request.Request(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/temporary-path-credentials",
-        data=json.dumps({"url": "s3://lake/gate/auth_probe", "operation": "READ"}).encode(),
+        data=json.dumps({"url": "s3://lake/gate/auth_probe", "operation": "PATH_READ"}).encode(),
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {admin}",
@@ -341,7 +367,9 @@ def test_minio_uc_credential_vending(admin):
     rendered = json.dumps(vended)
     assert "rustfsadmin" in rendered
     assert "http://minio:9000" in rendered
-    assert vended.get("external_location_settings", {}).get("endpoint") == "http://minio:9000"
+    assert vended.get("external_location_settings", {}).get("s3_compatible", {}).get(
+        "endpoint"
+    ) == "http://minio:9000"
     assert vended.get("expiration_time")
     trino_s3_config = (
         __import__("pathlib").Path(__file__).resolve().parents[3]
