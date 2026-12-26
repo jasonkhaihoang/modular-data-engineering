@@ -29,6 +29,7 @@ _local_base: Path | None = None
 _log_handle = None
 _prepared_lakes: set[str] = set()
 _active_lake: str | None = None
+_active_catalog: str | None = None
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -52,7 +53,7 @@ def _tail(path: Path, lines: int = 40) -> str:
 
 def ensure_thrift_server(timeout: float = 120.0) -> str:
     """Return 'external' if a server is already up, else start a local one."""
-    global _local_proc, _local_base, _log_handle
+    global _local_proc, _local_base, _log_handle, _active_catalog
     if thrift_is_up():
         return "external"
     if _local_proc is not None and _local_proc.poll() is None:
@@ -83,6 +84,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
                 f"Spark Thrift Server exited early ({proc.returncode}):\n{_tail(log_path)}"
             )
         if thrift_is_up():
+            _active_catalog = env.get("UC_CATALOG")
             return "local"
         time.sleep(0.5)
     stop_thrift_server()
@@ -90,7 +92,7 @@ def ensure_thrift_server(timeout: float = 120.0) -> str:
 
 
 def stop_thrift_server(timeout: float = 20.0) -> None:
-    global _local_proc, _local_base, _log_handle, _active_lake
+    global _local_proc, _local_base, _log_handle, _active_lake, _active_catalog
     if _local_proc is not None and _local_proc.poll() is None:
         _local_proc.terminate()
         try:
@@ -115,6 +117,7 @@ def stop_thrift_server(timeout: float = 20.0) -> None:
     _log_handle = None
     _prepared_lakes.clear()
     _active_lake = None
+    _active_catalog = None
 
 
 def _dbt_executable() -> str:
@@ -155,9 +158,14 @@ def run_dbt(
     extra_args: list[str] | None = None,
     project: str | Path = "shipping",
 ) -> subprocess.CompletedProcess:
-    global _active_lake
-    ensure_thrift_server()
+    global _active_lake, _active_catalog
     project_path = project_dir(project)
+    if os.environ.get("UNITY_CATALOG_URL"):
+        project_catalog = f"{project_path.name}_{os.environ.get('ENV', 'dev')}"
+        if _active_catalog and _active_catalog != project_catalog:
+            stop_thrift_server()
+        os.environ["UC_CATALOG"] = project_catalog
+    ensure_thrift_server()
     root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
     root = root.resolve()
     reset_catalog = str(root) not in _prepared_lakes or _active_lake != str(root)
