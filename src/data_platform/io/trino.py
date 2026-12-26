@@ -17,12 +17,17 @@ def _url(url: str | None) -> str:
     return (url or os.environ.get("TRINO_URL", DEFAULT_URL)).rstrip("/")
 
 
-def query(sql: str, url: str | None = None) -> list[list[object]]:
+def query(
+    sql: str, url: str | None = None, *, token: str | None = None
+) -> list[list[object]]:
     base = _url(url)
+    headers = {"X-Trino-User": "shipping-mart"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(
         f"{base}/v1/statement",
         data=sql.encode(),
-        headers={"X-Trino-User": "shipping-mart"},
+        headers={**headers, "Content-Type": "text/plain"},
         method="POST",
     )
     payload = json.loads(urllib.request.urlopen(request, timeout=30).read())
