@@ -85,7 +85,7 @@ def _http_status(url: str, token: str | None = None) -> tuple[int, dict | str]:
 
 def _compose_exec(service: str, command: str) -> str:
     result = subprocess.run(
-        [*COMPOSE, "exec", "-T", service, "sh", "-lc", command],
+        [*COMPOSE, "exec", "-T", "-u", "0:0", service, "sh", "-lc", command],
         capture_output=True,
         text=True,
         check=True,
@@ -120,7 +120,7 @@ def admin() -> str:
     try:
         token = _admin_token()
     except Exception as exc:  # pragma: no cover - diagnostic when stack is down
-        pytest.skip(f"governance Unity Catalog stack not reachable: {exc}")
+        pytest.fail(f"governance Unity Catalog admin token unavailable: {exc}")
     assert token
     return token
 

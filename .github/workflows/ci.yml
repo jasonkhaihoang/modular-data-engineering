@@ -268,7 +268,7 @@ jobs:
       - name: Run live governance gate
         env:
           GOVERNANCE_LIVE: "1"
-        run: python scripts/retry_transient.py -- .venv/bin/python -m pytest tests/behavior/service/test_governance_live.py -q -m service
+        run: python scripts/retry_transient.py -- .venv/bin/python -m pytest tests/behavior/service/test_governance_live.py -q -rs -m service
       - name: Stop governance stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.governance.yml down -v
