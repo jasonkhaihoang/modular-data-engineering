@@ -220,7 +220,7 @@ docs/roadmap/roadmap.md  milestones, tickets, CI/CD test integration, storage ti
   schema registration/alignment; checkpoints live under `data/lake/<domain>/_streaming/checkpoints` (or `--checkpoint`).
 - Semantic layer (M4): `make semantic-models` / `make semantic-up` generates and mounts both domains' Cube
   models and starts Cube + Superset + Grafana (governed KPI and RT operations dashboards); full local flow and
-  M5 limits live in `docs/runbooks/m4-semantic-stack.md`. Cube REST/GraphQL at `http://localhost:4000/cubejs-api/...` (local placeholder Bearer JWT signed
+  M5/M6 limits live in `docs/runbooks/m4-semantic-stack.md`. Cube REST/GraphQL at `http://localhost:4000/cubejs-api/...` (local placeholder Bearer JWT signed
   with `CUBEJS_API_SECRET`, default `local_cube_dev_secret`) and SQL API (Postgres wire) at `localhost:15432`
   (user/password `cube`/`cube`). Queries push down to read-only Trino with `cache=no-cache` (`conf/cube.js`)
   and no pre-aggregations; Cube writes nothing to Trino, UC or the lake.

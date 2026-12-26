@@ -13,4 +13,4 @@
 
 **Considered options:** Apache Flink (dropped to keep one engine/test seam); Kafka Connect exactly-once source transactions (optional complexity on idempotent sinks).
 
-**Consequences:** Kafka, Schema Registry, Debezium and Spark Structured Streaming enter the stack; checkpoints/CDF retention must be managed; only selected products are streamed. Implementation details and validation evidence live in `docs/functional/platform/streaming/README.md` §4, `docs/functional/platform/ingestion/README.md` §4.1 and `docs/roadmap/roadmap.md`.
+**Consequences:** Kafka, Schema Registry, Debezium and Spark Structured Streaming enter the stack; checkpoints/CDF retention must be managed (local volume / MinIO / PVC); only selected products are streamed. Implementation details and validation evidence live in `docs/functional/platform/streaming/README.md` §4, `docs/functional/platform/ingestion/README.md` §4.1 and `docs/roadmap/roadmap.md`.

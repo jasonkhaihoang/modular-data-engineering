@@ -182,7 +182,7 @@ docker compose down            # stop/remove the remaining local stack container
 `make clean` removes local build/test scratch directories, not `data/lake/`.
 Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
 
-## 7. Known M5 limits (not faked locally)
+## 7. Known M5/M6 limits (not faked locally)
 
 - **Entra ID OIDC / token propagation:** local auth uses placeholder Cube JWTs
   (`CUBEJS_API_SECRET`, default `local_cube_dev_secret`), Superset local admin
@@ -198,7 +198,8 @@ Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
   target; nothing local fabricates vending.
 - **Governance / isolation:** local Compose is a single-host development stack;
   Kubernetes namespace isolation, per-domain quotas and a production identity
-  plane are M5 work.
+  plane are M6 work. M5 keeps Docker Compose orchestration and focuses on
+  MinIO/credential vending/Entra ID governance.
 - **Data freshness:** `*_rt` views reflect the seeded/streamed native Iceberg
   tables; the stack does not start Kafka/Spark streaming jobs. Run the
   streaming jobs separately when exercising live RT updates. Standard gold
