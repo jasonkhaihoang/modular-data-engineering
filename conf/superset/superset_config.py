@@ -40,11 +40,13 @@ if os.environ.get("SUPERSET_OIDC_ISSUER"):
             "name": "entra",
             "token_key": "access_token",
             "icon": "fa-key",
-            "client_id": os.environ.get("SUPERSET_OIDC_CLIENT_ID", "gate-client"),
-            "client_secret": os.environ.get("SUPERSET_OIDC_CLIENT_SECRET", "gate-secret"),
-            "authorize_url": os.environ.get("SUPERSET_OIDC_AUTHORIZE_URL", ""),
-            "token_url": os.environ.get("SUPERSET_OIDC_TOKEN_URL", ""),
-            "api_base_url": os.environ.get("SUPERSET_OIDC_API_BASE_URL", ""),
-            "client_kwargs": {"scope": "openid email profile"},
+            "remote_app": {
+                "client_id": os.environ.get("SUPERSET_OIDC_CLIENT_ID", "gate-client"),
+                "client_secret": os.environ.get("SUPERSET_OIDC_CLIENT_SECRET", "gate-secret"),
+                "authorize_url": os.environ.get("SUPERSET_OIDC_AUTHORIZE_URL", ""),
+                "access_token_url": os.environ.get("SUPERSET_OIDC_TOKEN_URL", ""),
+                "api_base_url": os.environ.get("SUPERSET_OIDC_API_BASE_URL", ""),
+                "client_kwargs": {"scope": "openid email profile"},
+            },
         }
     ]
