@@ -294,8 +294,8 @@ def test_minio_uc_credential_vending(admin):
             {
                 "name": "minio_gate",
                 "s3_compatible_access_key": {
-                    "access_key_id": "minioadmin",
-                    "secret_access_key": "minioadmin",
+                    "access_key_id": "rustfsadmin",
+                    "secret_access_key": "rustfsadmin",
                 },
             },
         ),
@@ -339,7 +339,7 @@ def test_minio_uc_credential_vending(admin):
     with urllib.request.urlopen(request, timeout=15) as response:
         vended = json.loads(response.read())
     rendered = json.dumps(vended)
-    assert "minioadmin" in rendered
+    assert "rustfsadmin" in rendered
     assert "http://minio:9000" in rendered
     assert vended.get("external_location_settings", {}).get("endpoint") == "http://minio:9000"
     assert vended.get("expiration_time")

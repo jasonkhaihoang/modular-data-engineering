@@ -17,32 +17,37 @@ services:
       retries: 12
 
   minio:
-    image: quay.io/minio/minio:latest
+    image: rustfs/rustfs:latest
     hostname: minio
-    command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
       - "9001:9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+    volumes:
+      - ./data/rustfs:/data
+      - ./data/rustfs-logs:/logs
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/health || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 18
 
   minio-init:
-    image: quay.io/minio/mc:latest
+    image: amazon/aws-cli:latest
     depends_on:
       minio:
         condition: service_healthy
     restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin
+      AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        mc alias set local http://minio:9000 minioadmin minioadmin
-        mc mb --ignore-existing local/lake
+        until aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
 
   unitycatalog:
     depends_on:

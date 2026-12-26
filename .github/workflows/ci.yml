@@ -245,7 +245,8 @@ jobs:
         run: mkdir -p data/lake
       - name: Start governance live stack
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.governance.yml up -d \
+          mkdir -p data/rustfs data/rustfs-logs
+          docker compose -f docker-compose.yml -f docker-compose.governance.yml up -d --build \
             oidc minio minio-init unitycatalog trino cube superset grafana
       - name: Wait for governance stack
         run: |
