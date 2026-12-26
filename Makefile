@@ -113,6 +113,7 @@ streaming-rt:
 	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
 		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
 		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
+		--catalog-url $(UNITY_CATALOG_URL) --source-catalog $(DOMAIN)_$(ENV) \
 		--lake-root $(LAKE_ROOT) --available-now
 
 test-streaming:

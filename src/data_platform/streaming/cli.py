@@ -124,6 +124,8 @@ def run_rt_job(args) -> dict:
     conf["spark.sql.session.timeZone"] = "UTC"
     spark = get_spark(
         f"mde-streaming-rt-{args.domain}-{product.entity}",
+        catalog_url=args.catalog_url,
+        catalog=warehouse,
         extra_packages=[ICEBERG_SPARK_PACKAGE],
         extra_conf=conf,
     )
@@ -146,7 +148,7 @@ def run_rt_job(args) -> dict:
             available_now=args.available_now,
             starting_version=args.starting_version,
             trigger_minutes=args.trigger_minutes,
-            source_catalog=args.source_catalog,
+            source_catalog=args.source_catalog or (warehouse if args.catalog_url else None),
         )
         query.awaitTermination(args.timeout)
         table = sink.table_name(product)
@@ -256,6 +258,8 @@ def run_transform_service(args) -> dict:
     conf["spark.sql.streaming.stopGracefullyOnShutdown"] = "true"
     spark = get_spark(
         f"mde-{job}",
+        catalog_url=args.catalog_url,
+        catalog=warehouse,
         extra_packages=[ICEBERG_SPARK_PACKAGE],
         extra_conf=conf,
     )
