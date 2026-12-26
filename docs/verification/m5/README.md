@@ -12,6 +12,12 @@ Local evidence is recorded below; service/live items that require Docker/Unity C
 - Shipping dbt V2 temp-Delta materialization regression: `tests/behavior/dbt/test_shipping_gold.py::test_dbt_schema_tests_fail_on_mutation` passed after catalog-managed/V2 split changes.
 - Bronze shell behavior: `tests/behavior/shell/test_bronze.py` 4 passed.
 
+## Passed in CI
+
+- CI run `51936779732` on commit `f66f3c8` — **all 31 checks passed**:
+  - `unit-contract`, `static-check`, all dbt behavior matrices, streaming behavior, pipeline parity, and Compose-backed UC/Trino/Cube/Superset/Grafana service matrices.
+  - Proves catalog-managed V3 demo seeding (shipping/finance), UC/Trino serving, streaming RT reading UC-managed silver, semantic dashboards, and service-backed ticket gates.
+
 ## Pending (prerequisites absent in this environment)
 
 - **Docker unavailable**: service-backed UC/Trino catalog-managed UniForm V3 gate, Trino-via-UC-Iceberg-REST test, and Compose streaming-service smoke are pending.
