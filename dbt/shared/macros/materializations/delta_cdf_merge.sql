@@ -216,7 +216,7 @@
       {%- endif -%}
     {%- else -%}
       {%- do run_query("DROP TABLE IF EXISTS " ~ dest) -%}
-      {%- set main_sql = "CREATE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' " ~ properties_clause(base_props) ~ " AS SELECT * FROM " ~ result_view -%}
+      {%- set main_sql = "CREATE OR REPLACE TABLE " ~ dest ~ " USING DELTA LOCATION '" ~ dest_path ~ "' " ~ properties_clause(base_props) ~ " AS SELECT * FROM " ~ result_view -%}
       {%- if uniform_props | length > 0 -%}
         {#- Enabling UniForm after the table/data exist triggers Iceberg metadata conversion. -#}
         {%- set alter_sql = "ALTER TABLE " ~ dest ~ " SET " ~ properties_clause(uniform_props) -%}

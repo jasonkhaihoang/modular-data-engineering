@@ -42,13 +42,22 @@
 {%- macro ensure_control_table() -%}
   {%- set relation = control_relation() -%}
   {%- set path = lake_path('control', 'dbt_model_versions') -%}
+  {%- set catalog_managed = (env_var('DBT_CATALOG_MANAGED', 'false') | lower) == 'true' -%}
   {%- do run_query("CREATE SCHEMA IF NOT EXISTS control") -%}
-  {%- do run_query("DROP TABLE IF EXISTS " ~ relation) -%}
-  {%- do run_query(
-      "CREATE TABLE IF NOT EXISTS " ~ relation ~ " "
-      ~ "(model STRING, upstream STRING, last_version BIGINT, updated_at TIMESTAMP) "
-      ~ "USING DELTA LOCATION '" ~ path ~ "'"
-  ) -%}
+  {%- if catalog_managed -%}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ relation ~ " "
+        ~ "(model STRING, upstream STRING, last_version BIGINT, updated_at TIMESTAMP) "
+        ~ "USING DELTA"
+    ) -%}
+  {%- else -%}
+    {%- do run_query("DROP TABLE IF EXISTS " ~ relation) -%}
+    {%- do run_query(
+        "CREATE TABLE IF NOT EXISTS " ~ relation ~ " "
+        ~ "(model STRING, upstream STRING, last_version BIGINT, updated_at TIMESTAMP) "
+        ~ "USING DELTA LOCATION '" ~ path ~ "'"
+    ) -%}
+  {%- endif -%}
   {{ return(relation) }}
 {%- endmacro -%}
 
@@ -56,6 +65,7 @@
 {%- macro prepare_lake_tables() -%}
   {%- do run_query("SET spark.sql.session.timeZone=UTC") -%}
   {%- set prepare_tables = var('prepare_tables', []) -%}
+  {%- set catalog_managed = (env_var('DBT_CATALOG_MANAGED', 'false') | lower) == 'true' -%}
   {%- for layer, entity in prepare_tables -%}
     {%- if layer == 'bronze' -%}
       {%- do exceptions.raise_compiler_error(
@@ -63,11 +73,15 @@
       ) -%}
     {%- endif -%}
   {%- endfor -%}
-  {%- if flags.WHICH != 'test' and (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
-    {%- for layer, entity in prepare_tables -%}
-      {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
-    {%- endfor -%}
-    {%- do ensure_control_table() -%}
+  {%- if flags.WHICH != 'test' -%}
+    {%- if catalog_managed -%}
+      {%- do ensure_control_table() -%}
+    {%- elif (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
+      {%- for layer, entity in prepare_tables -%}
+        {%- do run_query("DROP TABLE IF EXISTS " ~ layer ~ "." ~ entity) -%}
+      {%- endfor -%}
+      {%- do ensure_control_table() -%}
+    {%- endif -%}
   {%- endif -%}
   {{ return('') }}
 {%- endmacro -%}
