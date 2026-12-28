@@ -1,4 +1,10 @@
-.PHONY: run-shipping run-finance demo-shipping demo-finance static-check test test-container test-service test-live install install-hooks worktree-setup clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down streaming-jobs-up streaming-jobs-down stream-restart stream-status cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance demo-shipping demo-finance static-check test test-container test-service test-live install install-hooks worktree-setup platform-up platform-down clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down streaming-jobs-up streaming-jobs-down stream-restart stream-status cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+
+platform-up:
+	scripts/start-platform.sh
+
+platform-down:
+	docker compose down
 
 PY ?= $(CURDIR)/.venv/bin/python
 RUFF ?= $(CURDIR)/.venv/bin/ruff
