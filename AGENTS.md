@@ -1,76 +1,28 @@
 # AGENTS.md — modular-data-engineering
 
-Start here: `docs/REPO_MAP.md` (layout, which doc first, commands).
+Start here: `docs/REPO_MAP.md` — task routes, module boundaries, commands, and doc map.
 
-## Testing doctrine
+## Repository rules
 
-Full rules: `docs/design/standard/testing.md`. Test our Python logic, shells,
-dbt SQL/macros/materializations, contracts, configuration, and table/control/
-checkpoint semantics. Stop at our integration boundary: do not test dbt Core
-CLI output, dbt-spark adapter internals, or Spark/Delta/UC/Trino/Kafka internals
-beyond an ADR or `TC-N`.
+- Keep platform mechanics in `src/data_platform/`, `dbt/shared/`, `scripts/`, `.github/`, and `docs/functional/platform/`. Keep domain rules, models, products, and KPIs in `src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/`, `docs/functional/domains/`, and `docs/design/domains/`. Platform never imports domains; domains never import each other (`test_domain_isolation.py`).
+- Use the plain-ETL mental model: `TableStore.read/write` seams; pure transform cores (`DataFrame in → DataFrame out`; dbt SQL for gold); orchestrator shells (`pipeline.py`, per-layer shells, Airflow DAG) read → transform → check → write. Keep business rules out of shells.
+- Writes: bronze is immutable append-only batch history; silver is merge-after-audit; gold is merge-on-keys; RT gold is natural-key MERGE. Full rules: `docs/design/master/architecture.md` §6.1.
+- Contracts and semantics: ODCS source/product contracts per domain; Avro + Schema Registry for the CDC wire; business rules are enforced by dbt data tests and unit tests at silver/gold, with quarantine as the safety net. Ossie is the canonical semantic model executed by Cube.
+- Module vocabulary: `CONTEXT.md` (module, seam, core, shell, ETL).
 
-- **Cheapest altitude first:** unit + contract (`tests/unit`, `tests/contract`) →
-  behavior (`tests/behavior`) → composed pipeline (`tests/pipeline`) →
-  service-backed (`tests/behavior/service`, marker `service`) → reserved
-  external (`live`). If unit/contract proves it, do not add a shell/behavior test.
-- **Real temporary Delta:** behavior and pipeline tests use temp Delta lakes;
-  `MemoryStore` only as the explicit `TableStore` seam adapter (TC-20/TC-31),
-  never in behavior/pipeline paths; never modify `data/lake/`.
-- **Service-backed vs live:** `service` tests run our code against real pinned
-  internal services (UC, Trino, UniForm gate, Kafka/Apicurio, Schema Registry,
-  Entra/Docker auth) and skip cleanly when services are down; `live` is reserved
-  for external third-party/production services.
-- **Verification coverage:** functional specs live at
-  `docs/functional/<area>/<spec>/README.md` (`<area>` = `domains`, `platform`,
-  or `skill`) with `AC-N` and sibling `coverage/` (`TC-N` + non-test checks).
-  Every `AC-N` has explicit coverage; cheap/local checks run before a PR,
-  heavier behavior/service checks may run in PR CI, and merge waits for every
-  required item to pass. Skipped or unrun checks do not count.
-- **Blind skill/prompt evals:** generation inputs contain only the skill
-  body/inputs and user query; specs, ACs, expected outputs, rubrics, and answer
-  keys live only in assertions/grading.
-- **Invariants:** gold sanity bounds, deterministic seeds, AC/TC traceability,
-  and docs test-reference checks.
+## Testing
 
-## Documentation authority
+Full rules: `docs/design/standard/testing.md`.
 
-Canonical sources of truth: `CONTEXT.md`, `docs/business/` (business strategy,
-context and ontology, upstream of functional specs), `docs/functional/`,
-`docs/design/`, and `docs/adr/`. `docs/explainers/` is ephemeral orientation,
-not authoritative. Plans are ephemeral dated files under `docs/plans/`;
-verification evidence lives under `docs/verification/`.
+- Cheapest altitude first: unit + contract (`tests/unit`, `tests/contract`) → behavior (`tests/behavior`) → pipeline (`tests/pipeline`) → service-backed (`tests/behavior/service`, marker `service`) → external (`live`). If a cheaper test proves the behavior, do not add a shell or behavior test.
+- Test our Python logic, shells, dbt SQL/macros/materializations, contracts, configuration, and table/control/checkpoint semantics. Stop at our integration boundary: do not test dbt Core CLI output, dbt-spark adapter internals, or Spark/Delta/UC/Trino/Kafka internals beyond an ADR or `TC-N`.
+- Behavior and pipeline tests use real temporary Delta lakes. `MemoryStore` is only the explicit `TableStore` seam adapter (TC-20/TC-31); never use it in behavior/pipeline paths, and never modify `data/lake/`.
+- `service` tests run our code against real pinned internal services and skip cleanly when services are down. `live` is reserved for external third-party or production services.
+- Every AC has explicit coverage: specs live at `docs/functional/<area>/<spec>/README.md` (`domains`, `platform`, or `skill`) with sibling `coverage/README.md` (`TC-N` + non-test checks). Run cheap checks locally before a PR; heavier behavior/service checks may run in CI; skipped or unrun checks do not count.
+- Skill and prompt evals are blind: generation inputs contain only the skill body/inputs and user query; specs, ACs, expected outputs, rubrics, and answer keys live only in assertions/grading.
+- Invariants: gold sanity bounds, deterministic seeds, AC/TC traceability, and docs test-reference checks.
 
-## Module vocabulary
+## Documentation and workflow
 
-See `CONTEXT.md`. Deep modules, small interfaces, real seams (two adapters
-minimum). One shared shell per layer, never per entity.
-
-## Platform vs domain
-
-Keep platform/infrastructure separate from domain business logic. Platform owns
-shared mechanics and wiring (`src/data_platform/`, `dbt/shared/`,
-`docs/functional/platform/`); domains own business rules, products and KPIs
-(`src/<domain>/`, `dbt/<domain>/`, `semantic/<domain>/`,
-`docs/functional/domains/`, `docs/design/domains/`). Full boundary:
-`docs/design/master/architecture.md` § Platform vs domain boundary.
-
-## Mental model: ETL
-
-Functional core + imperative shell, stated as plain ETL:
-
-- Extract + Load (seam): `TableStore.read/write`. No logic.
-- Transform (core): pure `DataFrame in → DataFrame out` (SQL for gold). No I/O, no session creation.
-- Shell (orchestrator): `pipeline.py`, per-layer shells, Airflow DAG. Reads → transforms → checks → writes. No business if/else.
-
-## Layer write rules
-
-Bronze immutable append-only batch history, silver merge-after-audit, gold
-merge-on-keys; RT gold natural-key MERGE. See
-`docs/design/master/architecture.md` §6.1 for the full rules.
-
-## Plans and workflow
-
-See `docs/design/standard/plans.md` — integration branch, per-slice PRs into it
-for CI, merge only after required evidence passes, and verification evidence
-under `docs/verification/`.
+- Authority: `CONTEXT.md`, `docs/business/` (strategy and ontology), `docs/functional/`, `docs/design/`, and `docs/adr/`. `docs/explainers/` is ephemeral; plans live as dated files under `docs/plans/`; verification evidence lives under `docs/verification/`.
+- Workflow: `docs/design/standard/plans.md` — integration branch, per-slice PRs, required evidence, and verification under `docs/verification/`.

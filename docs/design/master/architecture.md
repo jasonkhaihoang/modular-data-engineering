@@ -213,49 +213,9 @@ Domain-specific table names, views and product-to-layer mappings live in
 
 ## 7. Module map (repo layout)
 
-```text
-src/
-  data_platform/       shared platform (same practice for every domain)
-    batch.py           dbt shell: Spark Thrift Server lifecycle + dbt CLI (run/build/test)
-    io/                spark.py (UC catalog per <domain>_<env>, delta-spark + unitycatalog-spark + delta-iceberg,
-                       optional streaming packages on demand), uc.py (+ UniForm freshness), trino.py, thriftserver.py,
-                       paths.py (storage root), readers.py, writers.py (Delta options/txn), store.py
-                       (TableStore + DeltaStore + MemoryStore)
-    quarantine.py      shared reject schema
-    auth.py            Entra ID OIDC fixture (U2M/M2M)
-    cdc/               topics.py · schema.py (ODCS→Avro, Debezium wire schema, alignment, evolution) · registry.py
-                       (Apicurio ccompat) · producer.py (structural gate) · setup.py (topics/schema/connector CLI)
-    streaming/         ingest.py (Kafka→bronze CDF + quarantine) · rt.py (Delta CDF→RT MERGE, sinks) ·
-                       iceberg.py (native Iceberg via UC Iceberg REST) · cli.py
-    watermark.py       updated_at watermark ingestion for non-CDC reference sources
-    semantic/          Ossie model contract validation, env-catalog resolution, pinned Apache Ossie→Cube
-                       generation (build-time artifact; no committed generated Cube files)
-  shipping/            shipping domain (see domains/shipping.md)
-    generate/ · contracts/ (rules + specs) · bronze/ingest.py · streaming/ (domain RT products) · pipeline.py
-  finance/             finance / trade-finance domain (see domains/finance.md)
-    generate/ · contracts/ (rules + specs) · bronze/ingest.py ·
-    streaming/ (domain RT products) · pipeline.py
-cdc/oltp/              Postgres OLTP DDL per domain (cdc/oltp/shipping_schema.sql, finance_schema.sql)
-cdc/debezium/          Debezium Postgres connector configs per domain (cdc/debezium/*-connector.json)
-dbt/shipping/          shipping dbt project (silver + gold models, macros, schema/singular tests)
-dbt/finance/           finance dbt project
-conf/spark-thriftserver.conf   Spark Thrift Server (Delta extensions) config
-scripts/start_thriftserver.sh  local/Compose Thrift Server launcher
-semantic/shipping/     canonical domain-owned Ossie semantic model
-semantic/finance/      canonical domain-owned Ossie semantic model
-dashboards/<domain>/   versioned Superset/Grafana dashboard content (domain-owned)
-scripts/               local/CI helpers including generated-model and BI dashboard provisioning
-dags/                  one Airflow DAG per domain (shipping.py, finance.py)
-tests/                 unit/ (pure/static logic) + contract/ (schema validation per domain) + behavior/ (seam, shell, streaming, dbt on real temp Delta) + pipeline/ (composed behavior batch & streaming per domain) + live/ (opt-in UC/Trino/Kafka/Entra/Docker)
-data/lake/<domain>/    delta lake: raw/bronze/silver/gold + control (local FS dev / MinIO target)
-data/reference/        vendored reference data (shipping CPPI)
-trino/catalog/         one properties file per <domain>_<env> (read-only UC Iceberg REST) + gate catalog + gitignored metastore/
-docs/design/           master architecture + domain designs + diagrams
-docs/adr/              architecture decision records (0001–0009)
-docs/roadmap/          roadmap (modules, CI/CD, storage tiering)
-```
+Repository layout, module responsibilities, doc routing, and local commands live in [`docs/REPO_MAP.md`](../../REPO_MAP.md).
 
-Platform shells hold mechanics parameterized by domain rules; domain bindings inject contract gates, SQL transforms, keys and assertions. Deleting a domain binding would duplicate rule injection and leak domain knowledge into platform shells; `paths.py`/`uc.py` centralize `<domain>_<env>` naming and the configurable storage root.
+Platform shells hold mechanics parameterized by domain rules; domain bindings inject contract gates, SQL transforms, keys, and assertions. `paths.py` and `uc.py` centralize `<domain>_<env>` naming and the configurable storage root.
 
 ## 8. Serving, semantic layer, contracts and visualization
 
