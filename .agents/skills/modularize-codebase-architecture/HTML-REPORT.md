@@ -53,7 +53,7 @@ Each candidate is one `<article>`:
 - **Before / After diagram**: the centrepiece, side by side. Show the current role map and the target role map, with seams/adapters separated and injection pinned at the entrypoint/test harness.
 - **Problem**: one sentence. What hurts.
 - **Solution**: one sentence. What changes.
-- **Target roles / interface**: short bullets naming only the candidate role, seam shape, injection point, and any declarative binding shape. Do **not** settle final interfaces before the user picks a candidate.
+- **Target roles / interface**: short bullets naming only the candidate role, seam shape, injection point, failure-mode ownership (calculation/policy vs adapter vs shell/orchestrator), and any declarative binding shape. Do **not** settle final interfaces before the user picks a candidate.
 - **Test plan**: one short line — unit/contract for calculations, behavior—seam for adapters, behavior—shell/job for shells, pipeline e2e for orchestrator, boundary AST test; delete obsolete shallow-module tests.
 - **Wins**: bullets, ≤6 words each, in glossary terms: locality, leverage, tests, readability (e.g. "Locality: retry rule lives once", "Tests hit one interface", "Shell no longer wires adapters").
 - **ADR callout** (if applicable): one line in an amber-tinted box — "Contradicts ADR-XXXX, worth reopening because…" (only when friction is real; never list every theoretical refactor an ADR forbids).

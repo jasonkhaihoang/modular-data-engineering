@@ -78,9 +78,9 @@ class PostgresStore:
 class InMemoryStore: ...
 ```
 
-- **Seam** = interface at the I/O edge; **Adapter** = concrete implementation performing I/O.
+- **Seam** = interface protecting an intentional boundary or meaningful variation; **Adapter** = concrete implementation performing I/O.
 - Pure address resolution and pure parsing are calculations, not seams/adapters.
-- A seam needs real variation: **one production adapter + one injected test/local adapter = two adapters = a real seam**. With no real variation, inline the seam.
+- A seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation. Multiple implementations (e.g. production + injected test/local adapter) are strong evidence; a test double alone does not justify wrapping a trivial internal helper in a Protocol.
 - Shells import seams and calculations only; entrypoints/test harnesses import adapters.
 
 ### Entrypoint / test harness — composition root
@@ -143,10 +143,18 @@ Apply the test to calculations, shells, seams and adapters alike.
 
 ## Seam discipline & testing
 
-- **One adapter = hypothetical seam; two adapters = real.** The second adapter is often the test/local adapter.
+- **Seam justification:** a seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation. Multiple implementations (production + test/local adapter) are strong evidence of its value, but not an absolute requirement. A test double alone does not justify wrapping a trivial internal helper in a Protocol.
 - **Internal vs external seams:** internal seams are private implementation helpers; don't expose them through the module interface just because tests use them.
 - **The interface is the test surface:** tests assert observable behaviour through the interface and survive internal refactors.
 - **Replace, don't layer:** delete tests for deleted shallow modules; keep tests at the new interface.
+
+## Failure-mode ownership
+
+| Failure | Owner |
+|---|---|
+| Invalid business input; business invariant violation | Calculation / domain policy |
+| Network timeout; DB connection failure; SDK/transport error; low-level idempotent transport retry/backoff | Adapter (map to seam-defined error; do not leak SDK exceptions inward) |
+| Application-level retry/recovery policy; mapping infrastructure failure to application outcome | Shell / orchestrator |
 
 ## Distilled principles from `improve-codebase-architecture`
 

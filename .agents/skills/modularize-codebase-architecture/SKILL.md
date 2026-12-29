@@ -10,7 +10,13 @@ Design and refactor code to follow this architecture principle:
 
 **Data → Calculation → Shell → Seam → Adapter**
 
-An application is **Data, Calculations, Shells, Seams, and Adapters**. Calculations are pure and unit-tested; shells orchestrate workflow and side effects; the **Orchestrator** is the top-level application shell; **Seams** are interfaces at the I/O edge and **Adapters** implement them and perform I/O. **Entrypoints** (CLI `main`, scheduled job/DAG task, worker/service `main`, HTTP handler, test harness) wire concrete adapters and invoke the orchestrator; shells and calculations depend only on seams/calculations, never on concrete adapters. Deep modules apply to every kind — calculations, shells, seams, adapters — and shallow pass-throughs fail the deletion test.
+These are **conceptual roles, not a sequential runtime pipeline**: Data describes and carries information (including calculation inputs and results); Calculation transforms information and makes decisions; Shell coordinates calculations and effects; Seam defines an I/O capability; Adapter performs I/O; Entrypoint composes and wires the application. Calculations are pure and unit-tested; the **Orchestrator** is the top-level application shell; **Seams** are interfaces at the I/O edge and **Adapters** implement them; **Entrypoints** (CLI `main`, scheduled job/DAG task, worker/service `main`, HTTP handler, test harness) wire concrete adapters and invoke the orchestrator. Shells and calculations depend only on seams/calculations, never on concrete adapters. Deep modules apply to every kind — calculations, shells, seams, adapters — and shallow pass-throughs fail the deletion test.
+
+## Governing principles
+
+1. **Locality over decomposition.** Minimize the amount of knowledge required to understand, change, and verify one behavior — not the number of dependencies, modules, abstractions, or reuse. A module exists to concentrate knowledge and decisions, not merely to separate code.
+2. **Pure policy, imperative coordination, explicit boundaries.** Calculations own decisions; shells own workflows; seams define capabilities; adapters perform I/O; entrypoints compose the application.
+3. **Test at the cheapest altitude that proves the behavior.** Do not mock away the behavior being verified; do not test implementation details; do not duplicate proofs.
 
 Load the `codebase-design` skill (if available) for shared deep-module vocabulary: module, interface, depth, seam, adapter, leverage, locality.
 
@@ -19,6 +25,24 @@ Load the `codebase-design` skill (if available) for shared deep-module vocabular
 The repository's own language and decisions are authoritative. Read them before acting if present: README/AGENTS/developer guide, glossary or ubiquitous-language docs, architecture/design docs, testing standard, and ADRs. Locate them via the repo map or directory layout — do not assume fixed filenames. If the repo uses different names, follow them and map conceptually to this vocabulary; do not rename domain concepts. If no architecture docs exist, state the vocabulary you will use and get agreement before broad refactoring.
 
 **Additional vocabulary:** use **one declarative binding per domain/context** (a data value — call it `DomainBinding` only if that fits) and allow **multiple orchestrator entrypoints** (e.g. CLI command, DAG task, job main, HTTP handler, test harness) for the same binding. Triggers/schedules live on entrypoints, not on the binding. The **orchestrator** is the top-level application shell, not the entrypoint/test harness that wires adapters.
+
+## Dependency invariants
+
+- Policy/calculations must not depend on infrastructure.
+- Workflow/shells must not depend on concrete infrastructure — depend on calculations and seams only.
+- Adapters implement seams and may depend on external SDKs and infrastructure-specific details; those details belong in the adapter.
+- Composition/wiring happens at the outermost boundary (entrypoint or test harness).
+- Calculations may be shared by multiple shells without another orchestration abstraction.
+
+## Failure-mode ownership
+
+| Failure | Owner |
+|---|---|
+| Invalid business input; business invariant violation | Calculation / domain policy |
+| Network timeout; database connection failure; SDK/transport error; low-level idempotent transport retry/backoff | Adapter (map to a seam-defined error; do not leak SDK exceptions inward) |
+| Application-level retry/recovery policy; mapping an infrastructure failure to an application outcome | Shell / orchestrator |
+
+Keep these responsibilities separate: calculations must not know infrastructure exceptions; adapters must not decide business recovery policy; shells coordinate workflow without owning domain meaning.
 
 ## Process
 
@@ -34,11 +58,11 @@ Spawn a fresh-context explore sub-agent for broad areas so its read is not ancho
 
 - calculations doing I/O or depending on env, clock, random, globals, mutable module state;
 - **shells constructing or importing concrete adapters** instead of receiving seams. A shell that constructs `ConcreteAdapter(...)` internally hardcodes its environment and cannot be tested with an injected test/local adapter; move construction to the entrypoint/test harness and pass the seam into the shell;
-- seams and adapters co-located in one module, or a seam with no real variation (a production adapter plus an injected test/local adapter counts as two adapters);
+- seams and adapters co-located in one module, or a seam introduced without protecting an intentional boundary or isolating meaningful variation. Remote service, SDK, storage or framework boundaries can justify a port with one production implementation; a test double alone does not justify wrapping a trivial internal helper in a Protocol;
 - shared/platform code holding hardcoded defaults for one domain/tenant/product, or reading global config/env/path variables instead of receiving configuration from the entrypoint;
 - **duplicated shell lifecycles** — the same setup/cleanup/wiring sequence repeated across shells (e.g. each shell opens clients, starts sessions, looks up config and closes them itself) instead of one shared orchestrator/shell owning that lifecycle;
 - **duplicated declarative bindings/config** — the same domain/module declarations copied across multiple shells, entrypoints, or tests instead of one binding consumed by multiple orchestrator entrypoints;
-- **business rules in shells** — policy/validation/decision logic (conditions, thresholds, invariants, domain choices) inside imperative shell code instead of pure calculations; shells should only own workflow and effects, while calculations own the rules;
+- **business rules in shells** — policy/validation/decision logic (conditions, thresholds, invariants, domain choices) inside imperative shell code instead of pure calculations. Shells may branch on execution outcomes to coordinate workflow, but decisions about what an outcome means (reject/retry/substitute/partially fulfill) belong in calculations or explicit policy modules;
 - shallow pass-through modules (apply the **deletion test** below);
 - untested or hard-to-test behavior; wrong test altitude.
 
@@ -76,7 +100,16 @@ Preserve behavior unless the spec/ADR changes. Move in this order unless the cod
 
 Keep changes local and reviewable; do not rename broadly for cosmetic reasons alone. Preserve repository invariants (writer ownership, layer/domain isolation, contract/quarantine rules). Do not commit or push unless the user asks.
 
-**Done when:** each slice runs with boundaries enforced and tests moved to the right altitude; no pass-through remains without a real decision.
+**After each slice, evaluate whether it actually improved the architecture** (boundary compliance alone is not enough):
+
+- Did duplicated knowledge decrease? (locality)
+- Did the interface become simpler? (interface quality)
+- Did implementation details become more hidden? (module depth)
+- Did dependencies become more predictable? (architecture)
+- Did the cheapest proof become cheaper? (testability)
+- Did the number of concepts increase unnecessarily? (complexity control)
+
+**Done when:** each slice runs with boundaries enforced, tests moved to the right altitude, and the architecture evaluation shows a net improvement; no pass-through remains without a real decision.
 
 ### 5. Enforce boundaries with executable tests
 
@@ -88,7 +121,7 @@ Add or extend a boundary test (AST/import analysis, or `import-linter` if alread
 - shared/platform code contains no hardcoded defaults for a single domain/tenant/product and no reads of ambient global config/env/path state outside configuration/entrypoint wiring;
 - domain/module isolation rules from the repository (e.g. one domain never imports another; shared platform never imports a domain).
 
-Also enforce the seam rule: a seam has a real second adapter (often production + test/local) or is inlined. Run the boundary test after every slice.
+Also enforce the seam rule: a seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation; multiple implementations are strong evidence, but a test double alone does not justify wrapping a trivial internal helper. Run the boundary test after every slice.
 
 **Done when:** the boundary suite fails on each agreed violation and passes on the target structure.
 
