@@ -22,15 +22,16 @@ orphan turns the build red. Tests are one part of verification; snapshots,
 commands, mutation proofs and artifact checks count too.
 
 Doctrine: `AGENTS.md` (thin interface, imperative shell, invariants) says what to
-test; `codebase-design` supplies the module vocabulary. This skill says in what
-order and how to prove it.
+test; `codebase-design` supplies deeper module vocabulary;
+`modularize-codebase-architecture` handles existing-code architecture refactors
+at rung 2. This skill says in what order and how to prove it.
 
 ```mermaid
 flowchart TB
     GQ([grill-with-docs<br/>rung 0, optional]) --> SP[to-spec<br/>rung 1a: AC-N]
     SP --> CV[verification coverage<br/>rung 1b: TC-N + checks 🚦]
     CV --> DG{master impact?}
-    DG -- yes --> TD[to-design<br/>rung 2 🚦]
+    DG -- yes --> TD[to-design + modularize<br/>rung 2 🚦]
     DG -- no --> TK
     TD --> TK[to-tickets<br/>rung 3]
     TK --> IM[implement-spec<br/>rung 4 + plan]
@@ -49,7 +50,7 @@ flowchart TB
 | 0 | Shape a fuzzy idea (optional) | `grill-with-docs` | Skip if clear. |
 | 1a | Functional spec + AC-N | `to-spec`, then you add AC-N | — |
 | 1b | Verification coverage: test cases (`TC-N`) + non-test checks | `to-spec` coverage pass | 🚦 Human approves AC-N + coverage. |
-| 2 | Design, master impact only | `to-design` + `codebase-design` | 🚦 Human approves design or skip. |
+| 2 | Design, master impact only | `to-design` + `modularize-codebase-architecture` for existing-code architecture changes | 🚦 Human approves design or skip. |
 | 3 | Vertical slices → issues | `to-tickets` | One issue per slice; body lists AC-N + TC-N/verification items. |
 | 4 | Plan, then implement | `implement-spec` | Per-issue worktree; write tests from `TC-N`, run coverage checks; TDD/eval-driven per tag. |
 | 5 | Evidence walk per issue | — | ✅ Each AC-N: coverage item + command + observation + verdict. |
@@ -84,11 +85,15 @@ invent expectations later. If implementation finds a gap, return here first.
 
 ## Rung 2: master impact only
 
-Ask first: does the change touch seams, layers, contract placement, or build
-order? If yes, `to-design` amends the canonical doc. If no — a new transform
-behind an existing seam, a new product through the existing shell — **skip to
-rung 3**: no design doc, ephemeral or otherwise. Each AC-N is **mapped to** a
-design element alongside its coverage; design consumes IDs, never mints them.
+Ask first: does the change touch module roles, seam/adapter boundaries,
+orchestrator or entrypoints, layers, contract placement, or build order? If yes,
+invoke `modularize-codebase-architecture` alongside `to-design`: modularize
+supplies the current→target role assessment and candidate slice plan, then
+`to-design` maps AC-N and amends the canonical doc. Stay at the design gate
+before code; implementation belongs to rung 4. If no — a new transform behind
+an existing seam, a new product through the existing shell — **skip to rung 3**:
+no design doc, ephemeral or otherwise. Each AC-N is **mapped to** a design
+element alongside its coverage; design consumes IDs, never mints them.
 
 ## Rung 4: plan, then implement
 

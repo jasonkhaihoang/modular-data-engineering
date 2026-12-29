@@ -2,4 +2,4 @@ interface:
   display_name: "Modularize Codebase Architecture"
   short_description: "Design and refactor to Data → Calculation → Shell → Seam → Adapter"
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

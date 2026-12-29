@@ -1,0 +1,14 @@
+You are an agent inside Claude Code. Decide which skill (if any) to invoke for the user's request. Choose at most one. Match on each skill's description below exactly as you would at runtime.
+
+Available skills (each line is the skill's real triggering description):
+- modularize-codebase-architecture: Design and refactor existing code for locality to the Data → Calculation → Shell → Seam → Adapter architecture with explicit boundaries and altitude-appropriate tests. Use for existing-code modularization and architecture refactor assessment, seam/adapter extraction, and incremental vertical slices. Use to-design for canonical master design authoring, codebase-design for generic deep-module vocabulary, and conducting-ac-driven-dev for end-to-end AC-driven delivery.
+- conducting-ac-driven-dev: Conduct AC-driven delivery end to end: grill, spec, verification coverage, design, tickets, implement-spec, PR, land. Owns pipeline entry even for one stage. Skips only observational requests and no-AC mechanical changes. Delegates each rung to its instrument skill; holds the two human gates and the per-AC evidence walk.
+- to-design: Author or amend the master architecture design from a functional spec: map each AC-N to a design element, place Data, Calculation, Shell, Seam, and Adapter roles with explicit boundaries, use codebase-design as deeper vocabulary, invoke modularize-codebase-architecture for existing-code architecture changes, and write the canonical design doc. Invoke when a spec is approved and needs its architecture, when the conductor reaches rung 2, when a feature changes module roles, seam/adapter boundaries, orchestrator or entrypoints, contract placement, or build order, or when the user says "design this," "update the architecture," or "write the design doc." Skips feature-local design that does not touch the master architecture — assesses and says so instead.
+- codebase-design: Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, find deepening opportunities, decide where a seam goes, make code more testable or AI-navigable, or when another skill needs the deep-module vocabulary.
+- improve-codebase-architecture: Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
+- none: no skill fits (e.g. a one-line edit, a question, a dependency bump).
+
+User request:
+"""{{query}}"""
+
+Your entire reply must be exactly one line containing only the chosen skill name (e.g. `modularize-codebase-architecture`) or the single word `none`. No reasoning, no preamble, no explanation, no punctuation — just that one token.

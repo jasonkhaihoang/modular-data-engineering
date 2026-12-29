@@ -57,7 +57,6 @@ def ingest_batch(
 - Shells receive seams, calculations, and explicit configuration; they never construct concrete adapters.
 - **Orchestrator** = top-level application shell that sequences the other shells (workflow/job logic).
 - **Entrypoint** = CLI `main`, scheduled DAG task, worker/service `main`, HTTP handler, or test harness: the composition root for its process/test. It wires concrete adapters, invokes the orchestrator/shell, and owns schedules/exit codes. It is not the orchestrator.
-- One declarative binding per domain/context; a domain may expose **multiple orchestrator entrypoints** (DAGs/commands/jobs). Triggers and schedules live on entrypoints.
 
 ### Seam and adapter — separate modules
 
@@ -78,9 +77,8 @@ class PostgresStore:
 class InMemoryStore: ...
 ```
 
-- **Seam** = interface at the I/O edge; **Adapter** = concrete implementation performing I/O.
+- **Seam** = interface protecting an intentional boundary or meaningful variation; **Adapter** = concrete implementation performing I/O.
 - Pure address resolution and pure parsing are calculations, not seams/adapters.
-- A seam needs real variation: **one production adapter + one injected test/local adapter = two adapters = a real seam**. With no real variation, inline the seam.
 - Shells import seams and calculations only; entrypoints/test harnesses import adapters.
 
 ### Entrypoint / test harness — composition root
@@ -116,16 +114,6 @@ Tests are not orchestrators: they wire test adapters and invoke the orchestrator
 | Declarative model logic not unit-tested | Add static-input model tests where the framework supports them; keep engine mechanics at behavior altitude |
 | Duplicate tests prove the same behavior at different altitudes | Keep the cheapest proof; delete redundant higher-altitude test |
 
-## The deletion test
-
-Imagine deleting the module and inlining its body into every caller:
-
-- **Complexity vanishes** → it was a pass-through; delete it.
-- **Complexity reappears duplicated** across callers → it hides a real decision/policy/coordination; keep it. If its interface is still as large as the implementation, deepen the interface (hide more) rather than leaking details to callers.
-- **Complexity remains in one place but with no clear owner** → move related knowledge behind one cohesive deep module.
-
-Apply the test to calculations, shells, seams and adapters alike.
-
 ## Dependency categories
 
 | Category | What varies | Seam / test strategy |
@@ -141,21 +129,52 @@ Apply the test to calculations, shells, seams and adapters alike.
 - **Third-party/closed services we do not control**: put the dependency behind a port and use a **fake/stub service or adapter** for local behavior tests, pinned by an API/data-parity contract so the fake cannot silently diverge from the real service. Keep **live** tests opt-in against the real third-party/production service (credentials/network required).
 - Do not use a fake service to pretend missing owned-service state exists; for service-backed tests, use seeded real test data or skip honestly.
 
-## Seam discipline & testing
+## Locality — worked example (data engineering)
 
-- **One adapter = hypothetical seam; two adapters = real.** The second adapter is often the test/local adapter.
+Requirement: publish a dataset only when its quality score meets the required threshold (95%; critical datasets 99%).
+
+**Poor locality:** threshold config, threshold resolver, quality score computation, score comparison, publication decision and publication trigger are split across orchestrator, validation service, eligibility helper, config and adapters. Understanding or changing the rule means collecting knowledge from many places; a critical-tier rule may require edits in several modules.
+
+**Good locality:**
+
+```text
+dataset_publisher/
+├── calculations/
+│   └── publication_eligibility.py   # decide_publication(score, classification) -> Approved | Rejected
+├── shells/
+│   └── publish_dataset.py           # read score via seam → decide → publish via seam
+├── seams/
+│   ├── quality_reader.py
+│   └── publisher.py
+├── adapters/
+│   ├── warehouse_quality_reader.py
+│   └── warehouse_publisher.py
+└── orchestrator.py
+```
+
+```python
+# calculation: owns the complete business decision
+def decide_publication(quality_score: float, dataset_classification: str) -> PublicationDecision:
+    threshold = 99.0 if dataset_classification == "critical" else 95.0
+    if quality_score >= threshold:
+        return Approved()
+    return Rejected(reason="Quality threshold not met", required=threshold, actual=quality_score)
+
+# shell: coordinates only
+def publish_dataset(dataset, quality_reader, publisher):
+    score = quality_reader.get_score(dataset)
+    decision = decide_publication(score, dataset.classification)
+    if isinstance(decision, Approved):
+        publisher.publish(dataset)
+    return decision
+```
+
+The rule can be understood, changed and unit-tested in one calculation without understanding warehouse implementation, publication mechanics or lifecycle. File count is not the point: seven modules can have good locality when the rule lives in one calculation; three modules can have poor locality when the rule is scattered between orchestrator, helpers and config.
+
+**Simplest mental model:** when a requirement changes, how many files must I open to read, understand, and touch to make the change correctly?
+
+## Seam and testing discipline
+
 - **Internal vs external seams:** internal seams are private implementation helpers; don't expose them through the module interface just because tests use them.
 - **The interface is the test surface:** tests assert observable behaviour through the interface and survive internal refactors.
 - **Replace, don't layer:** delete tests for deleted shallow modules; keep tests at the new interface.
-
-## Distilled principles from `improve-codebase-architecture`
-
-- **Scope by hot paths (YAGNI):** user direction first; otherwise recent `git log` paths. Read spec/glossary/ADRs before designing.
-- **Fresh-context exploration:** use a fresh explore sub-agent; note friction, shallow modules, leaks.
-- **Deletion test** (above).
-- **Seam discipline** (above).
-- **Dependency categories** (above).
-- **Design It Twice:** when an interface is unclear, spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters); compare depth, locality, seam placement.
-- **Before/after visual report + recommendation strength:** show candidates (Strong / Worth exploring / Speculative) and a top recommendation before broad work; keep review artifacts ephemeral unless promoted.
-- **ADR discipline:** do not re-litigate accepted ADRs; surface real friction and propose an ADR.
-- **Grilling loop:** after picking a candidate, walk constraints/dependencies/interface/tests with the user; record durable terms in the owning language doc and decisions in ADRs.

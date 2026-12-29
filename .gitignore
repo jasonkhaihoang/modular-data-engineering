@@ -19,9 +19,7 @@ dbt/**/.user.yml
 
 trino/metastore/*
 !trino/metastore/.gitkeep
-llm.api.key.env
-quay.io.env
-
+*.env
 .venv
 
 data/rustfs/
