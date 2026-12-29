@@ -26,6 +26,61 @@ UC_AUDIENCE = "ENTRA_UC_AUDIENCE"
 UC_API_SCOPE = "ENTRA_UC_API_SCOPE"
 UC_TOKEN = "UC_TOKEN"
 
+PLATFORM_ADMIN_ROLE = "platform_admin"
+QUARANTINE_READER_ROLE = "quarantine_reader"
+ANALYST_SHIPPING_ROLE = "analyst_shipping"
+ANALYST_FINANCE_ROLE = "analyst_finance"
+
+SERVING_ACCESS_MATRIX: dict[str, dict[str, object]] = {
+    ANALYST_SHIPPING_ROLE: {
+        "catalog_prefix": "shipping_",
+        "schemas": frozenset({"gold", "silver"}),
+        "quarantine": False,
+    },
+    ANALYST_FINANCE_ROLE: {
+        "catalog_prefix": "finance_",
+        "schemas": frozenset({"gold", "silver"}),
+        "quarantine": False,
+    },
+    PLATFORM_ADMIN_ROLE: {
+        "catalog_prefix": "",
+        "schemas": frozenset({"bronze", "silver", "gold"}),
+        "quarantine": True,
+    },
+    QUARANTINE_READER_ROLE: {
+        "catalog_prefix": "",
+        "schemas": frozenset({"silver"}),
+        "quarantine": True,
+        "quarantine_only": True,
+    },
+}
+
+
+def serving_access_allowed(role: str | None, catalog: str, schema: str, table: str = "") -> bool:
+    """M5 role/resource matrix: analysts read gold/clean silver only in their domain."""
+    if not role or role not in SERVING_ACCESS_MATRIX:
+        return False
+    policy = SERVING_ACCESS_MATRIX[role]
+    prefix = str(policy["catalog_prefix"])
+    if prefix and not catalog.startswith(prefix):
+        return False
+    if schema not in policy["schemas"]:
+        return False
+    is_quarantine = "quarantine" in (table or "").lower()
+    if is_quarantine and not policy["quarantine"]:
+        return False
+    if policy.get("quarantine_only") and not is_quarantine:
+        return False
+    return True
+
+
+def roles_from_claims(claims: Mapping[str, object]) -> frozenset[str]:
+    """Extract known platform roles from validated Entra claims; never invent admin."""
+    raw = claims.get("roles") or claims.get("groups") or ()
+    if isinstance(raw, str):
+        raw = (raw,)
+    return frozenset(str(item) for item in raw if str(item) in SERVING_ACCESS_MATRIX)
+
 
 class AuthConfigError(RuntimeError):
     """A required Entra ID / UC auth environment variable is missing."""

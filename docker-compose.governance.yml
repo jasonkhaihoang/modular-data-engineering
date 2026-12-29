@@ -1,0 +1,115 @@
+services:
+  oidc:
+    build:
+      context: ./conf/oidc
+      dockerfile: Dockerfile
+    hostname: oidc
+    ports:
+      - "8090:8080"
+    environment:
+      OIDC_ISSUER: http://oidc:8080/gate/v2.0
+      OIDC_AUDIENCE: unity-catalog-local
+      OIDC_CLIENT_ID: gate-client
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: rustfs/rustfs:latest
+    hostname: minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+    volumes:
+      - ./data/rustfs:/data
+      - ./data/rustfs-logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+
+  minio-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
+
+  unitycatalog:
+    depends_on:
+      oidc:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://localhost:8080/api/2.1/unity-catalog/catalogs 2>&1 | grep -qE 'HTTP/[0-9.]+ (200|401)'"]
+    environment:
+      UC_SERVER_AUTHORIZATION: enable
+      UC_SERVER_AUTHORIZATION_URL: http://oidc:8080/gate/oauth2/v2.0/authorize
+      UC_SERVER_TOKEN_URL: http://oidc:8080/gate/oauth2/v2.0/token
+      UC_SERVER_CLIENT_ID: gate-client
+      UC_SERVER_ALLOWED_ISSUERS: http://oidc:8080/gate/v2.0
+      UC_SERVER_AUDIENCES: unity-catalog-local
+      UC_SERVER_CREDENTIAL_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING: static-key
+
+  trino:
+    volumes:
+      - ./trino/catalog-governance:/etc/trino/catalog:ro
+      - ./trino/config-jwt.properties:/etc/trino/config.properties:ro
+
+  cube:
+    volumes:
+      - ./conf/cube-governance/model:/cube/conf/model:ro
+      - ./conf/cube.js:/cube/conf/cube.js:ro
+    environment:
+      CUBE_U2M_ENABLED: "true"
+      CUBE_OIDC_JWKS_URI: http://oidc:8080/jwks
+      CUBE_OIDC_ISSUER: http://oidc:8080/gate/v2.0
+      CUBE_OIDC_AUDIENCE: unity-catalog-local
+      CUBEJS_DB_TYPE: trino
+      CUBEJS_DB_HOST: trino
+      CUBEJS_DB_PORT: "8080"
+      CUBEJS_DB_USER: shipping-mart
+      CUBEJS_DB_PRESTO_CATALOG: tpch
+      CUBEJS_DB_NAME: tiny
+
+  superset:
+    environment:
+      SUPERSET_OIDC_ISSUER: http://oidc:8080/gate/v2.0
+      SUPERSET_OIDC_CLIENT_ID: gate-client
+      SUPERSET_OIDC_CLIENT_SECRET: gate-secret
+      SUPERSET_OIDC_AUTHORIZE_URL: http://localhost:8090/gate/oauth2/v2.0/authorize
+      SUPERSET_OIDC_TOKEN_URL: http://oidc:8080/gate/oauth2/v2.0/token
+      SUPERSET_OIDC_API_BASE_URL: http://oidc:8080/gate/v2.0
+    depends_on:
+      oidc:
+        condition: service_healthy
+
+  grafana:
+    environment:
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Entra ID
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: gate-client
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: gate-secret
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid email profile
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://localhost:8090/gate/oauth2/v2.0/authorize
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://oidc:8080/gate/oauth2/v2.0/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://oidc:8080/gate/v2.0
+    depends_on:
+      oidc:
+        condition: service_healthy

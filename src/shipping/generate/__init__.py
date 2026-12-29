@@ -1,26 +1,6 @@
 from __future__ import annotations
 
-PORTS = [
-    ("SGSIN", "Singapore", "SE Asia"),
-    ("CNSHA", "Shanghai", "E Asia"),
-    ("CNNGB", "Ningbo-Zhoushan", "E Asia"),
-    ("CNSZX", "Shenzhen", "E Asia"),
-    ("KRPUS", "Busan", "NE Asia"),
-    ("MYPKG", "Port Klang", "SE Asia"),
-    ("NLRTM", "Rotterdam", "N Europe"),
-    ("BEANR", "Antwerp-Bruges", "N Europe"),
-    ("DEHAM", "Hamburg", "N Europe"),
-    ("MATNG", "Tanger Med", "Med/Africa"),
-    ("AEJEA", "Jebel Ali", "Middle East"),
-    ("USLAX", "Los Angeles", "US West"),
-    ("USLGB", "Long Beach", "US West"),
-    ("USNYC", "New York–New Jersey", "US East"),
-    ("BRSSZ", "Santos", "S America"),
-]
-
-LOCODE_SET = frozenset(locode for locode, _, _ in PORTS)
-
-EVENT_TYPES = ("LOAD", "DISCHARGE", "TRANSHIP", "GATE_IN", "GATE_OUT")
+from shipping.rules import EVENT_TYPES as EVENT_TYPES, LOCODE_SET as LOCODE_SET, PORTS as PORTS
 
 SCALES = {
     "tiny": {"vessels": 20, "voyages_per_vessel": 3, "events_per_voyage": 4},

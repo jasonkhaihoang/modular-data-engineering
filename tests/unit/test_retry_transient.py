@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "retry_transient.py"
+
+
+def _load_retry_module():
+    spec = importlib.util.spec_from_file_location("retry_transient", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -98,11 +107,21 @@ raise SystemExit(1)
     assert "giving up after 2 attempts" in result.stderr
 
 
+def test_retry_delay_uses_capped_exponential_backoff():
+    retry = _load_retry_module()
+    assert retry.retry_delay(0, 1) == 0.0
+    first = retry.retry_delay(5, 1)
+    second = retry.retry_delay(5, 2)
+    assert 5.0 <= first <= 6.25
+    assert 10.0 <= second <= 12.5
+    assert retry.retry_delay(5, 10) <= 75.0
+
+
 def test_ci_wraps_spark_seed_and_test_steps_with_retry():
     workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     for command in (
-        "python scripts/retry_transient.py -- make run-shipping",
-        "python scripts/retry_transient.py -- make run-finance",
+        "python scripts/retry_transient.py -- make demo-shipping",
+        "python scripts/retry_transient.py -- make demo-finance",
         "python scripts/retry_transient.py -- make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt",
         "python scripts/retry_transient.py -- make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt",
         "python scripts/retry_transient.py -- python scripts/run_selected_tests.py unit-contract",

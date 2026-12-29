@@ -1,0 +1,10 @@
+cubes:
+  - name: governance_probe
+    sql_table: tpch.tiny.orders
+    measures:
+      - name: count
+        type: count
+    dimensions:
+      - name: current_user
+        sql: current_user
+        type: string

@@ -317,6 +317,13 @@ def cdf_window(
     return reader.load(str(path))
 
 
+def _catalog_table(logical: str, catalog: str) -> str:
+    layer, _, entity = logical.partition("_")
+    if layer not in ("bronze", "silver", "gold") or not entity:
+        raise ValueError(f"unknown streaming upstream logical table: {logical!r}")
+    return f"{catalog}.{layer}.{entity}"
+
+
 def stream_rt(
     spark: SparkSession,
     product: RtProduct,
@@ -327,6 +334,7 @@ def stream_rt(
     available_now: bool = False,
     starting_version: int | None = None,
     trigger_minutes: int | None = None,
+    source_catalog: str | None = None,
 ):
     """Run the Delta CDF → RT micro-batch streaming query for one product."""
     assert_streaming_owned(product.name)
@@ -338,28 +346,34 @@ def stream_rt(
             return store.path(logical)
         return paths.lake_path(product.domain, *logical.split("_", 1))
 
-    source_path = table_path(product.upstream)
+    def read_source(reader):
+        if source_catalog:
+            return reader.table(_catalog_table(product.upstream, source_catalog))
+        return reader.load(str(table_path(product.upstream)))
+
     reader = spark.readStream.format("delta").option("readChangeFeed", "true")
     offsets = Path(checkpoint_dir) / "offsets"
     has_checkpoint = offsets.exists() and any(offsets.iterdir())
     if starting_version is None and not has_checkpoint:
-        # Delta CDF streaming needs a starting version on first boot. Start at
-        # the beginning of the upstream table's CDF history; tables whose CDF
-        # was enabled after creation can pass --starting-version explicitly.
         starting_version = 0
     if starting_version is not None:
         reader = reader.option("startingVersion", str(starting_version))
-    stream = reader.load(str(source_path))
+    stream = read_source(reader)
 
     def batch(changes_df: DataFrame, batch_id: int) -> None:
-        # ``batch_df`` carries the streaming query's own SparkSession; register
-        # the snapshot tables in that same session so the product SQL (which
-        # references both ``rt_changes`` and the snapshot views) resolves.
         session = changes_df.sparkSession
-        snapshots = {
-            logical: session.read.format("delta").load(str(table_path(logical)))
-            for logical in product.snapshots
-        }
+        if source_catalog:
+            snapshots = {
+                logical: session.read.format("delta").table(
+                    _catalog_table(logical, source_catalog)
+                )
+                for logical in product.snapshots
+            }
+        else:
+            snapshots = {
+                logical: session.read.format("delta").load(str(table_path(logical)))
+                for logical in product.snapshots
+            }
         apply_rt_micro_batch(session, product, changes_df, snapshots, sink)
 
     writer = (

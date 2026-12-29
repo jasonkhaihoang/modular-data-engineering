@@ -17,7 +17,11 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PACKAGES = "io.delta:delta-spark_4.0_2.13:4.4.1,io.delta:delta-iceberg_2.13:4.4.1"
+PACKAGES = (
+    "io.delta:delta-spark_4.0_2.13:4.4.1,"
+    "io.delta:delta-iceberg_2.13:4.4.1,"
+    "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
+)
 DEFAULT_CONF = REPO_ROOT / "conf" / "spark-thriftserver.conf"
 
 
@@ -133,8 +137,29 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
         .config("spark.sql.hive.thriftServer.host", host)
         .config("spark.sql.hive.thriftServer.port", str(port))
     )
+    catalog_url = os.environ.get("UNITY_CATALOG_URL", "").strip()
+    if catalog_url:
+        catalog = os.environ.get("UC_CATALOG", "shipping_dev")
+        builder = (
+            builder.config(
+                f"spark.sql.catalog.{catalog}",
+                "io.unitycatalog.spark.UCSingleCatalog",
+            )
+            .config(f"spark.sql.catalog.{catalog}.uri", catalog_url)
+            .config("spark.sql.defaultCatalog", catalog)
+        )
+        from data_platform.auth import UC_TOKEN, EntraOidcConfig
+
+        entra = EntraOidcConfig.load()
+        auth_conf = (
+            entra.spark_catalog_conf(catalog, catalog_url)
+            if entra
+            else {f"spark.sql.catalog.{catalog}.token": os.environ.get(UC_TOKEN, "")}
+        )
+        for key, value in auth_conf.items():
+            builder = builder.config(key, value)
     spark = builder.getOrCreate()
-    for schema in ("bronze", "silver", "gold", "control"):
+    for schema in ("bronze", "silver", "gold", "control", "default"):
         spark.sql(f"CREATE SCHEMA IF NOT EXISTS {schema}")
     return spark
 

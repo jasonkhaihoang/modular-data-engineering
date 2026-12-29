@@ -316,6 +316,7 @@ class CubeClient:
         *,
         sql: CubeSQLConfig | None = None,
         api_secret: str | None = None,
+        token: str | None = None,
         timeout: float = 30.0,
     ) -> None:
         self.url = cube_url(url)
@@ -325,13 +326,19 @@ class CubeClient:
             if api_secret is not None
             else os.environ.get("CUBE_API_SECRET") or DEFAULT_CUBE_API_SECRET
         )
+        self._token = token or os.environ.get("CUBE_TOKEN")
         self.timeout = timeout
 
     # --- HTTP / REST / GraphQL ------------------------------------------------
 
     def _headers(self) -> dict[str, str]:
+        authorization = (
+            self._token if self._token and self._token.startswith("Bearer ")
+            else f"Bearer {self._token}" if self._token
+            else f"Bearer {cube_token(self._api_secret)}"
+        )
         return {
-            "Authorization": f"Bearer {cube_token(self._api_secret)}",
+            "Authorization": authorization,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }

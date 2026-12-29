@@ -11,16 +11,19 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from data_platform import batch
-from data_platform.io import paths, uc
+from data_platform.io import uc
 from data_platform.io.spark import get_spark
 from data_platform.io.store import DeltaStore, TableStore
 from finance.bronze.ingest import ingest
+from finance.cdc import CDC_ENTITIES as _CDC_ENTITIES
 from finance.contracts.check import assert_product
 from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
 from finance.generate.generator import generate_all
 from finance.streaming import RT_TABLES
 
-ENTITIES = ["applicants", "letters_of_credit", "presentations"]
+CDC_ENTITIES = list(_CDC_ENTITIES)
+BATCH_ENTITIES: list[str] = []
+ENTITIES = CDC_ENTITIES
 SILVER_TABLES = [
     "silver_applicants",
     "silver_letters_of_credit",
@@ -50,6 +53,7 @@ COLUMNS = {
 
 
 def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
+    """Test/demo-only raw generator seed. Never called by production/dev ingestion."""
     data = generate_all(seed, scale)
     data.pop("_manifest", None)
     for entity, rows in data.items():
@@ -57,8 +61,13 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
         store.write(f"raw_{entity}", df)
 
 
-def run_bronze(store: TableStore, entities: list[str], now: datetime | None = None) -> None:
-    for entity in entities:
+def run_bronze(
+    store: TableStore,
+    entities: list[str] | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Test/demo helper: batch-ingest seeded raw bronze for local demos and temp-Delta tests."""
+    for entity in entities or ENTITIES:
         ingest(
             store,
             entity,
@@ -66,6 +75,50 @@ def run_bronze(store: TableStore, entities: list[str], now: datetime | None = No
             ENTITY_CONTRACTS[entity],
             now=now,
         )
+
+
+def validate_batch_sources(entities: list[str] | None = None) -> list[str]:
+    """Finance is CDC-only today; reject any CDC-owned table configured as batch."""
+    selected = list(BATCH_ENTITIES if entities is None else entities)
+    overlap = [entity for entity in selected if entity in CDC_ENTITIES]
+    if overlap:
+        raise ValueError(
+            f"finance batch ingest cannot write CDC-owned bronze entities {overlap}; "
+            "use the CDC streaming ingest service"
+        )
+    unknown = [entity for entity in selected if entity not in ENTITY_CONTRACTS]
+    if unknown:
+        raise ValueError(f"unknown finance batch reference entities {unknown}")
+    return selected
+
+
+def run_batch_ingest(
+    store: TableStore,
+    entities: list[str] | None = None,
+    now: datetime | None = None,
+) -> list[str]:
+    selected = validate_batch_sources(entities)
+    for entity in selected:
+        ingest(
+            store,
+            entity,
+            lambda e=entity: store.read(f"raw_{e}"),
+            ENTITY_CONTRACTS[entity],
+            now=now,
+        )
+    return selected
+
+
+def run_demo(
+    spark,
+    store: TableStore,
+    seed: int = 7,
+    scale: str = "tiny",
+    now: datetime | None = None,
+) -> None:
+    """Explicit local demo/test path: seed synthetic raw data then batch-ingest all entities."""
+    seed_store(spark, store, seed, scale)
+    run_bronze(store, ENTITIES, now=now)
 
 
 def run_silver(lake_root: str | Path | None = None, full_refresh: bool = False) -> None:
@@ -162,8 +215,7 @@ def run_synthetic(
     )
     store = DeltaStore(spark, domain="finance", lake_root=lake)
     try:
-        seed_store(spark, store, seed, scale)
-        run_bronze(store, ENTITIES, now=now)
+        run_demo(spark, store, seed, scale, now=now)
         batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake, project="finance")
         out: dict[str, DataFrame] = {}
         for logical, layer, entity in (
@@ -182,8 +234,36 @@ def run_synthetic(
             shutil.rmtree(lake, ignore_errors=True)
 
 
-def run_real(
+def run_demo_cli(
     seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
+) -> None:
+    env = env or os.environ.get("ENV", "dev")
+    catalog = f"finance_{env}"
+    if catalog_url:
+        uc.ensure_catalog(catalog_url, catalog)
+    spark = get_spark("finance-mart-demo", catalog_url=catalog_url, catalog=catalog)
+    store = DeltaStore(spark, domain="finance", env=env, catalog_url=catalog_url)
+    try:
+        run_demo(spark, store, seed, scale)
+        run_silver()
+        for table in SILVER_TABLES:
+            store.register(table)
+        run_gold(store=store)
+        result = run_verify(store)
+        failed = [
+            k
+            for k, v in result.items()
+            if v is False or (k.endswith("_rows") and v == 0)
+        ]
+        if failed:
+            raise ValueError(f"verify failed: {failed} :: {result}")
+    finally:
+        spark.stop()
+        batch.stop_thrift_server()
+
+
+def run_real(
+    catalog_url: str | None = None, env: str | None = None
 ) -> None:
     env = env or os.environ.get("ENV", "dev")
     catalog = f"finance_{env}"
@@ -192,21 +272,11 @@ def run_real(
     spark = get_spark("finance-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(spark, domain="finance", env=env, catalog_url=catalog_url)
     try:
-        seed_store(spark, store, seed, scale)
-        run_bronze(store, ENTITIES)
+        run_batch_ingest(store)
         run_silver()
         for table in SILVER_TABLES:
             store.register(table)
         run_gold(store=store)
-        if catalog_url:
-            for table in GOLD_ENTITIES:
-                uc.publish_uniform_table(
-                    catalog_url,
-                    catalog=catalog,
-                    schema="gold",
-                    table=table,
-                    table_path=paths.lake_path("finance", "gold", table),
-                )
         result = run_verify(store)
         failed = [
             k
@@ -222,12 +292,16 @@ def run_real(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="finance-mart")
+    parser.add_argument("--demo", action="store_true", help="local/test seeded demo path")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
     parser.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
     args = parser.parse_args(argv)
-    run_real(args.seed, args.scale, args.catalog_url, args.env)
+    if args.demo:
+        run_demo_cli(args.seed, args.scale, args.catalog_url, args.env)
+    else:
+        run_real(args.catalog_url, args.env)
 
 
 if __name__ == "__main__":

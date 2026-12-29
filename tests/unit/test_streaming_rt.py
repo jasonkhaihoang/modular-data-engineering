@@ -125,7 +125,26 @@ def test_rt_native_iceberg_no_uniform_lag():
     for project in ("shipping", "finance"):
         dbt_project = (repo / "dbt" / project / "dbt_project.yml").read_text()
         assert "delta.universalFormat.enabledFormats" in dbt_project
+        # Local/temp external Delta keeps V2; catalog-managed UC mode converts to V3.
         assert "delta.enableIcebergCompatV2" in dbt_project
+        assert "delta.enableIcebergCompatV3" not in dbt_project
+    materialization = (
+        repo / "dbt" / "shared" / "macros" / "materializations" / "delta_cdf_merge.sql"
+    ).read_text()
+    assert "DBT_CATALOG_MANAGED" in materialization
+    assert "delta.enableIcebergCompatV3" in materialization
+
+
+@pytest.mark.tc("TC-59")
+def test_rt_source_catalog_seam():
+    from data_platform.streaming.rt import _catalog_table
+
+    assert _catalog_table("silver_container_events", "shipping_dev") == (
+        "shipping_dev.silver.container_events"
+    )
+    assert _catalog_table("silver_presentations", "finance_dev") == (
+        "finance_dev.silver.presentations"
+    )
 
 
 @pytest.mark.tc("TC-79")

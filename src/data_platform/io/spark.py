@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import sys
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from data_platform.auth import UC_TOKEN, EntraOidcConfig
@@ -53,5 +52,9 @@ def get_spark(
             builder = builder.config(key, value)
         packages += [UC_SPARK_PACKAGE, DELTA_ICEBERG_PACKAGE]
     if packages:
+        from delta import configure_spark_with_delta_pip
+
         return configure_spark_with_delta_pip(builder, extra_packages=packages).getOrCreate()
+    from delta import configure_spark_with_delta_pip
+
     return configure_spark_with_delta_pip(builder).getOrCreate()
