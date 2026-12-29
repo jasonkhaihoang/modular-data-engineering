@@ -141,6 +141,50 @@ Apply the test to calculations, shells, seams and adapters alike.
 - **Third-party/closed services we do not control**: put the dependency behind a port and use a **fake/stub service or adapter** for local behavior tests, pinned by an API/data-parity contract so the fake cannot silently diverge from the real service. Keep **live** tests opt-in against the real third-party/production service (credentials/network required).
 - Do not use a fake service to pretend missing owned-service state exists; for service-backed tests, use seeded real test data or skip honestly.
 
+## Locality — worked example (data engineering)
+
+Requirement: publish a dataset only when its quality score meets the required threshold (95%; critical datasets 99%).
+
+**Poor locality:** threshold config, threshold resolver, quality score computation, score comparison, publication decision and publication trigger are split across orchestrator, validation service, policy, helper, config and adapters. Understanding or changing the rule means collecting knowledge from many places; a critical-tier rule may require edits in several modules.
+
+**Good locality:**
+
+```text
+dataset_publisher/
+├── calculations/
+│   └── publication_eligibility.py   # decide_publication(score, classification) -> Approved | Rejected
+├── shells/
+│   └── publish_dataset.py           # read score via seam → decide → publish via seam
+├── seams/
+│   ├── quality_reader.py
+│   └── publisher.py
+├── adapters/
+│   ├── warehouse_quality_reader.py
+│   └── warehouse_publisher.py
+└── orchestrator.py
+```
+
+```python
+# calculation: owns the complete business decision
+def decide_publication(quality_score: float, dataset_classification: str) -> PublicationDecision:
+    threshold = 99.0 if dataset_classification == "critical" else 95.0
+    if quality_score >= threshold:
+        return Approved()
+    return Rejected(reason="Quality threshold not met", required=threshold, actual=quality_score)
+
+# shell: coordinates only
+def publish_dataset(dataset, quality_reader, publisher):
+    score = quality_reader.get_score(dataset)
+    decision = decide_publication(score, dataset.classification)
+    if isinstance(decision, Approved):
+        publisher.publish(dataset)
+    return decision
+```
+
+The rule can be understood, changed and unit-tested in one calculation without understanding warehouse implementation, publication mechanics or lifecycle. File count is not the point: seven modules can have good locality when the rule lives in one calculation; three modules can have poor locality when the rule is scattered between orchestrator, helpers and config.
+
+**Simplest mental model:** when a requirement changes, how much of the codebase must I understand and touch to make that change correctly?
+
 ## Seam discipline & testing
 
 - **Seam justification:** a seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation. Multiple implementations (production + test/local adapter) are strong evidence of its value, but not an absolute requirement. A test double alone does not justify wrapping a trivial internal helper in a Protocol.

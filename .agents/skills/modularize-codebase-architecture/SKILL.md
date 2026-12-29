@@ -14,7 +14,7 @@ These are **conceptual roles, not a sequential runtime pipeline**: Data describe
 
 ## Governing principles
 
-1. **Locality over decomposition.** Minimize the amount of knowledge required to understand, change, and verify one behavior — not the number of dependencies, modules, abstractions, or reuse. A module exists to concentrate knowledge and decisions, not merely to separate code.
+1. **Locality over decomposition.** Locality is the primary objective of modularization: organize modules so the knowledge required to understand, change, and verify a particular behavior is concentrated behind a clear interface. Optimize for the locality of decisions, rules, and responsibilities — not the number of files, modules, dependencies, or abstractions. Concentrate knowledge that belongs together while keeping unrelated knowledge separate; a good module hides its internal decisions from callers. When a requirement changes, ask: **how much of the codebase must I understand and touch to make that change correctly?**
 2. **Pure policy, imperative coordination, explicit boundaries.** Calculations own decisions; shells own workflows; seams define capabilities; adapters perform I/O; entrypoints compose the application.
 3. **Test at the cheapest altitude that proves the behavior.** Do not mock away the behavior being verified; do not test implementation details; do not duplicate proofs.
 
