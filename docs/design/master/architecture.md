@@ -61,6 +61,15 @@ entrypoint / test harness (wires concrete adapters)
 - **Deep modules only.** Apply the deletion test to every kind: a module that only re-exports or forwards calls is a shallow pass-through and should be folded into its caller until it hides a real decision.
 - **Testing follows the vocabulary.** Calculations get unit/contract tests; seams/adapters get behavior—seam tests; shells get behavior—shell/streaming/dbt tests on real temporary Delta; orchestrators get pipeline e2e tests; entrypoints/DAG definitions get static/binding tests; service/live tests cover only external service boundaries.
 
+**Deep-module vocabulary:**
+
+- **Module**: anything with an interface and an implementation — a function, class, package, or tier-spanning slice. _Avoid_: component, service, unit.
+- **Interface**: everything a caller must know to use a module correctly — type signature, invariants, ordering constraints, error modes, required configuration and performance characteristics. _Avoid_: API, signature.
+- **Depth**: leverage at the interface — a deep module hides a large amount of behaviour behind a small interface; a shallow module's interface is nearly as complex as its implementation. _Avoid_: abstraction, encapsulation.
+- **Leverage**: what callers get from depth — one implementation pays back across N call sites and M tests.
+- **Locality**: what maintainers get from depth — change, bugs and verification concentrate in one place.
+- **ETL**: Extract (seam/adapter) + Transform (calculation) + Load (seam/adapter), wrapped in a shell (orchestrator).
+
 As the codebase is refactored, seam definitions and adapters currently co-located under `io/` are split into separate modules so shells import seams and entrypoints wire adapters.
 
 ## 2. System view
@@ -268,6 +277,7 @@ semantic/<domain>/*.ossie.yaml (domain-owned, environment-agnostic)
   -> Superset governed dashboards + Grafana RT ops dashboards via Cube SQL API
 ```
 
+- **Semantic view:** a named Cube view in the semantic layer that exposes domain dimensions and metrics over underlying datasets; queries compile to SQL pushed down to Trino. It is logical — no storage, cache or pre-aggregation — not a database `CREATE VIEW`.
 - **Modules and ownership:**
   - Domain input: `semantic/shipping/` and `semantic/finance/` own the Ossie model contents: datasets, fields, dimensions, relationships, metrics and AI context. Models are environment-agnostic; no domain business rules move into the platform.
   - Platform module `data_platform.semantic`: pure validation core (canonical Ossie contract + domain coverage contract — required views, gold datasets, dimensions, metrics and AI context; rejects malformed/unknown/duplicate references) + imperative generation shell (`python -m data_platform.semantic generate --domain <domain> --env <env>`: resolve `<domain>_<env>`, invoke the pinned `apache-ossie-cube` converter from `apache/ossie-converters/cube`, verify domain-prefixed views/cubes, metric provenance and absence of pre-aggregations/caching, write build/start output atomically). The converter is a pinned Git dependency at `apache/ossie-converters` commit `fb84844e4a24c2db009b94573c3584e628661fc1` (`cube/`); the generated model is written under the gitignored `build/cube/model` directory, so generated Cube files are build artifacts, not committed and there is no committed generated-file drift.
