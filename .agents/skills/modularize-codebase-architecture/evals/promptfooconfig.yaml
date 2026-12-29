@@ -1,0 +1,197 @@
+# modularize-codebase-architecture — live promptfoo routing eval suite.
+#
+# Generation input is ONLY prompt.txt rendered with the real skill descriptions
+# and the user's request. No functional spec, acceptance criteria, expected
+# output, rubric or answer key is in prompt.txt or in a test's vars; expected
+# outcomes live only in the assert: blocks, which promptfoo uses for grading.
+#
+# Provider: existing OpenAI-compatible endpoint provider (repo-root .env:
+# LLM_API_KEY / LLM_API_URL / LLM_MODEL). Run from this evals directory:
+#   npx promptfoo@latest eval
+# Without credentials, use the deterministic contract.yaml suite instead.
+
+description: "modularize-codebase-architecture — trigger boundary routing (AC-11)"
+
+providers:
+  - id: "exec:python3 ../../grill-chunks/evals/provider.py"
+    label: llm-endpoint-from-dotenv
+
+prompts:
+  - file://prompt.txt
+
+defaultTest:
+  options:
+    provider: "exec:python3 ../../grill-chunks/evals/provider.py"
+
+tests:
+  - description: "R1 triggers — scattered pricing rules need existing-code locality refactor (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        The pricing rules are scattered across the orchestrator, helper
+        functions and config — refactor the existing service for locality and
+        explicit boundaries.
+    assert:
+      - type: icontains
+        value: "modularize-codebase-architecture"
+
+  - description: "R2 triggers — legacy ingestion mixes writes, parsing and decisions (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Our legacy ingestion module mixes SQL writes, parsing and eligibility
+        decisions; split it into calculations, seams and adapters so rule
+        changes touch fewer files.
+    assert:
+      - type: icontains
+        value: "modularize-codebase-architecture"
+
+  - description: "R3 triggers — brownfield shallow modules and incremental refactor plan (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Review this brownfield repo for shallow modules and monolithic shells,
+        then plan an incremental architecture refactor with boundary tests.
+    assert:
+      - type: icontains
+        value: "modularize-codebase-architecture"
+
+  - description: "R4 triggers — extract Postgres seam and move retry/error logic (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Extract the Postgres access behind a seam and move retry and error
+        handling out of the calculation; add a temp-db behavior test.
+    assert:
+      - type: icontains
+        value: "modularize-codebase-architecture"
+
+  - description: "R5 triggers — explicit skill invocation and one verified slice (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Use modularize-codebase-architecture on this existing service: assess
+        its boundaries and implement one verified vertical slice.
+    assert:
+      - type: icontains
+        value: "modularize-codebase-architecture"
+
+  - description: "R6 boundary — canonical master architecture design belongs to to-design (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Write the canonical master architecture design for the new refund spec
+        and map every acceptance criterion to a design element.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          The user asks for the canonical master architecture design doc and
+          AC mapping, which belongs to to-design. Pass if the choice is
+          to-design (ideal) or any skill other than modularize. Fail if the
+          final choice is modularize-codebase-architecture.
+
+  - description: "R7 boundary — generic deep-module vocabulary belongs to codebase-design (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        What makes a module deep versus shallow, and how should I place a seam
+        for a new notification interface?
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          This is a generic deep-module vocabulary and interface-design
+          question, which belongs to codebase-design. Pass if the choice is
+          codebase-design (ideal) or any skill other than modularize. Fail if
+          the final choice is modularize-codebase-architecture.
+
+  - description: "R8 boundary — end-to-end feature delivery belongs to conducting-ac-driven-dev (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Take the new refund feature end to end — functional spec, verification
+        coverage, design, tickets, implementation and PR.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          The user asks for the full AC-driven delivery pipeline, which belongs
+          to conducting-ac-driven-dev. Pass if the choice is
+          conducting-ac-driven-dev (ideal) or any skill other than modularize.
+          Fail if the final choice is modularize-codebase-architecture.
+
+  - description: "R9 boundary — refactor carried end to end belongs to conducting-ac-driven-dev (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        We need to refactor the payment module and carry it end to end:
+        functional spec, design, tickets, implementation and PR.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          Even though the work involves a refactor, the user requests the full
+          spec-to-PR AC-driven pipeline, which belongs to
+          conducting-ac-driven-dev (which can invoke modularize at rung 2).
+          Pass if the choice is conducting-ac-driven-dev (ideal) or any skill
+          other than modularize. Fail if the final choice is
+          modularize-codebase-architecture.
+
+  - description: "R10 boundary — scan and grill visual report belongs to improve-codebase-architecture (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Scan the codebase for architecture weaknesses and produce a visual HTML
+        report, then grill me through the candidate I pick.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          The user asks for the scan/report/grill flow owned by
+          improve-codebase-architecture. Pass if the choice is
+          improve-codebase-architecture (ideal) or any skill other than
+          modularize. Fail if the final choice is
+          modularize-codebase-architecture.
+
+  - description: "R11 boundary — update master architecture doc belongs to to-design (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Update the master architecture doc to add a new KPI to the existing
+        shipping mart design.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          The user asks to update the canonical master architecture document for
+          an existing design, which belongs to to-design. Pass if the choice is
+          to-design (ideal) or any skill other than modularize. Fail if the
+          final choice is modularize-codebase-architecture.
+
+  - description: "R12 negative — mechanical typo/tool bump selects none (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: >-
+        Fix the typo in the README and bump the formatting tool version.
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          This is a mechanical typo/dependency change with no modularization
+          surface. Pass if the choice is none (ideal) or any skill other than
+          modularize. Fail if the final choice is
+          modularize-codebase-architecture.
+
+  - description: "R13 negative — observational code question selects none (AC-11)"
+    metadata: { suite: routing, ac: "AC-11" }
+    vars:
+      query: "How does the payments publisher work today?"
+    assert:
+      - type: llm-rubric
+        value: >-
+          The final routing decision is NOT modularize-codebase-architecture.
+          This is an observational question, not an existing-code
+          modularization request. Pass if the choice is none (ideal) or any
+          skill other than modularize. Fail if the final choice is
+          modularize-codebase-architecture.

@@ -1,7 +1,13 @@
 ---
 name: modularize-codebase-architecture
-description: Design and refactor code to the Data → Calculation → Shell → Seam → Adapter architecture with explicit boundaries and altitude-appropriate tests.
-disable-model-invocation: true
+description: >-
+  Design and refactor existing code for locality to the Data → Calculation →
+  Shell → Seam → Adapter architecture with explicit boundaries and
+  altitude-appropriate tests. Use for existing-code modularization and
+  architecture refactor assessment, seam/adapter extraction, and incremental
+  vertical slices. Use to-design for canonical master design authoring,
+  codebase-design for generic deep-module vocabulary, and
+  conducting-ac-driven-dev for end-to-end AC-driven delivery.
 ---
 
 # Modularize Codebase Architecture

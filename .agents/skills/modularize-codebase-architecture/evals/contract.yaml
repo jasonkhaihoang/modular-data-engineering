@@ -1,0 +1,111 @@
+# modularize-codebase-architecture — deterministic contract suite (no LLM, no credentials needed).
+#
+# Evaluates ../SKILL.md through promptfoo's file://echo_skill.py provider.
+# Each test defends one required structural/wording promise of the skill.
+# The live routing suite lives in promptfooconfig.yaml; future agent-runtime
+# scenario evals live outside promptfoo's single-call provider.
+#
+# Run:
+#   cd .agents/skills/modularize-codebase-architecture/evals
+#   npx promptfoo@latest eval -c contract.yaml
+
+description: "modularize-codebase-architecture — deterministic contract (roles, locality, seam rule, gates, tests)"
+
+providers:
+  - id: file://echo_skill.py
+
+prompts:
+  - "{{skill_body}}"
+
+defaultTest:
+  vars:
+    skill_body: file://../SKILL.md
+
+tests:
+  - description: "C1 model-invocable metadata and trigger boundary (AC-11)"
+    assert:
+      - type: contains
+        value: "name: modularize-codebase-architecture"
+      - type: javascript
+        value: |
+          const full = String(output);
+          const frontmatter = (full.match(/^---\s*([\s\S]*?)\s*---/) || ['', ''])[1];
+          const named = /^name:\s*modularize-codebase-architecture\s*$/m.test(frontmatter);
+          const described = /^description:/m.test(frontmatter) && /locality/i.test(frontmatter);
+          const free = !/disable-model-invocation/i.test(frontmatter);
+          return { pass: named && described && free, score: named && described && free ? 1 : 0,
+                   reason: `named=${named} described=${described} model-invocable=${free}` };
+  - description: "C2 roles, locality mental model and deletion test (AC-2, AC-4)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const roles = ['Data', 'Calculation', 'Shell', 'Orchestrator', 'Entrypoint', 'Seam', 'Adapter']
+            .every((role) => new RegExp(`\\b${role}\\b`).test(body));
+          const locality = /how many files must I open to read, understand, and touch to make the change correctly/i.test(body);
+          const deletion = /deletion test/i.test(body) && /complexity vanishes|shallow pass-through/i.test(body);
+          return { pass: roles && locality && deletion, score: roles && locality && deletion ? 1 : 0,
+                   reason: `roles=${roles} locality=${locality} deletion=${deletion}` };
+  - description: "C3 host grounding, dependency direction and refined seam rule (AC-1, AC-3, AC-5)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const host = /repository's own language and decisions are authoritative/i.test(body);
+          const deps = /Shells must not depend on concrete infrastructure/i.test(body) && /Composition\/wiring happens at the outermost boundary/i.test(body);
+          const seam = /seam must protect an intentional boundary/i.test(body) && /test double alone does not justify wrapping a trivial internal helper/i.test(body);
+          return { pass: host && deps && seam, score: host && deps && seam ? 1 : 0,
+                   reason: `host=${host} deps=${deps} seam=${seam}` };
+  - description: "C4 failure-mode ownership (AC-6)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const calc = /Invalid business input; business invariant violation.*Calculation/i.test(body);
+          const adapter = /Network timeout; database connection failure.*Adapter/i.test(body);
+          const shell = /Application-level retry\/recovery decisions.*Shell \/ orchestrator/i.test(body);
+          const ok = calc && adapter && shell;
+          return { pass: ok, score: ok ? 1 : 0, reason: `calc=${calc} adapter=${adapter} shell=${shell}` };
+  - description: "C5 approval-gate HTML report before edits (AC-7)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const report = /self-contained HTML report in the OS temp directory/i.test(body);
+          const cards = /candidate cards/i.test(body) && /dependency categories/i.test(body) && /recommendation strength/i.test(body);
+          const top = /top recommendation/i.test(body) && /slice order/i.test(body);
+          const gate = /Stop for approval before a wide or behavior-changing refactor/i.test(body);
+          const ok = report && cards && top && gate;
+          return { pass: ok, score: ok ? 1 : 0, reason: `report=${report} cards=${cards} top=${top} gate=${gate}` };
+  - description: "C6 vertical slice, behavior-change gate and post-slice evaluation (AC-8)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const slice = /Refactor in vertical slices/i.test(body);
+          const gate = /If a candidate changes behavior or acceptance criteria, update the spec\/coverage first/i.test(body);
+          const eval6 = ['duplicated knowledge decrease', 'interface become simpler', 'implementation details become more hidden',
+                         'dependencies become more predictable', 'cheapest proof become cheaper', 'number of concepts increase unnecessarily']
+            .every((phrase) => body.toLowerCase().includes(phrase.toLowerCase()));
+          const ok = slice && gate && eval6;
+          return { pass: ok, score: ok ? 1 : 0, reason: `slice=${slice} gate=${gate} slice-eval=${eval6}` };
+  - description: "C7 executable boundary tests, altitudes and service boundaries (AC-9)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const boundary = /boundary test \(AST\/import analysis/i.test(body) && /shells import calculations and seam interfaces/i.test(body);
+          const altitude = /cheapest altitude that proves/i.test(body) && /Data declarations and calculations.*Unit \+ contract/i.test(body);
+          const service = /Service-backed behavior \(real pinned local containers\)/i.test(body) && /Contract-pinned fake\/stub; opt-in live/i.test(body);
+          const ok = boundary && altitude && service;
+          return { pass: ok, score: ok ? 1 : 0, reason: `boundary=${boundary} altitude=${altitude} service=${service}` };
+  - description: "C8 efficient working agreement (AC-10)"
+    assert:
+      - type: javascript
+        value: |
+          const body = String(output);
+          const legwork = /The agent owns the mechanical legwork/i.test(body);
+          const slice = /smallest useful scope and \*\*one vertical slice\*\*/i.test(body);
+          const questions = /Ask only decision-critical questions/i.test(body);
+          const ok = legwork && slice && questions;
+          return { pass: ok, score: ok ? 1 : 0, reason: `legwork=${legwork} slice=${slice} questions=${questions}` };

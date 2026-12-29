@@ -1,0 +1,15 @@
+[
+  {"query": "The pricing rules are scattered across the orchestrator, helper functions and config — refactor the existing service for locality and explicit boundaries.", "should_trigger": true},
+  {"query": "Our legacy ingestion module mixes SQL writes, parsing and eligibility decisions; split it into calculations, seams and adapters so rule changes touch fewer files.", "should_trigger": true},
+  {"query": "Review this brownfield repo for shallow modules and monolithic shells, then plan an incremental architecture refactor with boundary tests.", "should_trigger": true},
+  {"query": "Extract the Postgres access behind a seam and move retry and error handling out of the calculation; add a temp-db behavior test.", "should_trigger": true},
+  {"query": "Use modularize-codebase-architecture on this existing service: assess its boundaries and implement one verified vertical slice.", "should_trigger": true},
+  {"query": "Write the canonical master architecture design for the new refund spec and map every acceptance criterion to a design element.", "should_trigger": false},
+  {"query": "What makes a module deep versus shallow, and how should I place a seam for a new notification interface?", "should_trigger": false},
+  {"query": "Take the new refund feature end to end — functional spec, verification coverage, design, tickets, implementation and PR.", "should_trigger": false},
+  {"query": "We need to refactor the payment module and carry it end to end: functional spec, design, tickets, implementation and PR.", "should_trigger": false},
+  {"query": "Scan the codebase for architecture weaknesses and produce a visual HTML report, then grill me through the candidate I pick.", "should_trigger": false},
+  {"query": "Update the master architecture doc to add a new KPI to the existing shipping mart design.", "should_trigger": false},
+  {"query": "Fix the typo in the README and bump the formatting tool version.", "should_trigger": false},
+  {"query": "How does the payments publisher work today?", "should_trigger": false}
+]
