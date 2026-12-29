@@ -13,12 +13,12 @@ Everything a caller must know to use a module correctly: type signature plus inv
 _Avoid_: API, signature
 
 **Seam**:
-A place where behaviour actually varies behind an interface, with at least two adapters. A single implementation behind an interface is structure, not a seam.
-_Avoid_: boundary
+The interface at the I/O edge that shells depend on. Adapters implement it and perform the I/O. A seam is justified by real variation: at least two adapters (e.g. `DeltaStore` for real/temporary Delta and `MemoryStore` for the explicit seam test).
+_Avoid_: boundary, gateway
 
 **Adapter**:
-A concrete implementation sitting at a real seam. `read_delta` against local Delta is a helper; it graduates to adapter when a second storage backend appears.
-_Avoid_: driver, backend
+A concrete implementation of a seam that performs the I/O (`DeltaStore`, `MemoryStore`, Unity Catalog and Trino adapters). Pure address resolution or metadata parsing is a calculation, not an adapter.
+_Avoid_: driver, backend, helper
 
 **Depth**:
 Leverage at the interface: behaviour a caller can exercise per unit of interface learned. Deep is a small interface over rich behaviour.
@@ -30,11 +30,25 @@ What callers get from depth: one implementation paying back across N call sites 
 **Locality**:
 What maintainers get from depth: change, bugs, and verification concentrated in one place.
 
-**Functional core**:
-Pure `DataFrame in → DataFrame out` transforms. No file I/O, no Spark session creation, trivially testable.
+**Data**:
+Inert facts and declarations with no behaviour, ordering or I/O: domain rules/tables, ODCS specs, `DomainBinding` values, resolved addresses.
+_Avoid_: payload, config blob
 
-**Imperative shell**:
-`pipeline.py` plus `io/`: moves DataFrames between stores and transforms. Computes nothing.
+**Calculation**:
+Pure logic with explicit inputs and return values and no side effects; deterministic and unit-testable. A calculation can be a deep module composed of smaller calculations. Batch dbt SQL models are calculations.
+_Avoid_: action, handler
+
+**Shell**:
+Imperative code that owns workflow, ordering and side effects; shells may call other shells. A shell collaborates through calculations and seams, never concrete adapters.
+_Avoid_: action, wrapper
+
+**Orchestrator**:
+The top-level application shell that sequences the other shells. Entrypoints and test harnesses wire concrete adapters and invoke the orchestrator; they are not orchestrators.
+_Avoid_: controller, service runner
+
+**Entrypoint**:
+An outer trigger shell for one execution context — CLI `main`, Airflow DAG task, streaming service `main`, or test harness. It is the composition root for that process/test: constructs concrete adapters, invokes the orchestrator or a shell, and owns delivery concerns such as schedules and exit codes.
+_Avoid_: action, controller
 
 **Behavior test**:
 A test that exercises our application shells/jobs against real local dependencies using deterministic synthetic/seeded data (for example real Spark + real temporary Delta tables); includes shell, dbt, pipeline e2e and service-backed behavior tests. Unit and contract tests are separate; behavior tests are not called pipeline behavior tests.
@@ -55,7 +69,7 @@ A behavior test that runs our code against real pinned internal service images (
 An opt-in test against real external services we do not control (third-party SaaS, production APIs). Requires credentials/network and is marked `live`; reserved for external-only checks. Open-source services we run ourselves are service-backed behavior tests, not live tests.
 
 **ETL**:
-Extract (seam) + Transform (core) + Load (seam), wrapped in an imperative shell (orchestrator). The plain-language form of functional core + imperative shell.
+Extract (seam/adapter) + Transform (calculation) + Load (seam/adapter), wrapped in a shell (orchestrator).
 
 **Domain**:
 Domain functionality: a business mart with its own sources, business rules, data products, requirements and acceptance criteria (shipping; trade finance), plus its semantic models, KPIs and dashboard content. Domain code lives under `src/<domain>/` and `dbt/<domain>/`; domain specs live under `docs/functional/domains/<domain>/README.md` with verification coverage in `coverage/`; domain business semantics live under `docs/design/domains/`. Domains do not import or reuse each other's models.

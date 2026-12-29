@@ -1,6 +1,6 @@
 # Master Architecture — modular-data-engineering
 
-**Status:** accepted · living system-level platform architecture (current target M2–M6). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0009](../../adr/0009-entra-id-oidc-fixture.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
+**Status:** accepted · living system-level platform architecture (current target M2–M6). Domain designs: [shipping](../domains/shipping.md), [finance](../domains/finance.md). Functional specs: [domains](../../functional/domains/), [platform](../../functional/platform/). Decisions: [ADR 0001](../../adr/0001-catalog-domain-env.md) … [ADR 0010](../../adr/0010-pipeline-framework-boundary.md). Roadmap: [`docs/roadmap/roadmap.md`](../../roadmap/roadmap.md).
 
 Domain designs carry business semantics only — ubiquitous language, semantic layer and KPIs, business logic, conceptual data modeling. All engineering, coding and testing practice lives here in the master architecture.
 
@@ -23,14 +23,45 @@ other.
 
 ## 1. Principles
 
-1. Cores are pure; only shells touch storage. Batch silver/gold transformations are **dbt SQL models**; ingestion and streaming shells are pure PySpark micro-batch functions.
+1. Application code follows **Data → Calculation → Shell → Seam → Adapter** (§1.1): calculations are pure and unit-tested; shells own workflow and effects; seams are I/O interfaces and adapters perform I/O. Batch silver/gold transformations are **dbt SQL models**; ingestion and streaming shells call pure PySpark micro-batch calculations.
 2. One shared platform (`data_platform`); domains (`shipping`, `finance`) own their data models, contracts, SQL, streaming jobs, dbt projects and semantic models. Platform holds no domain logic; domains do not import each other.
 3. **One writer per table:** streaming owns bronze CDC tables and `*_rt` products; dbt owns standard silver/gold; batch ingestion owns snapshot/reference bronze.
 4. Contracts are code: ODCS source and product contracts per domain; Avro + Schema Registry are the wire form of CDC source contracts; structural gate at the producer; lakehouse business rules enforced by dbt data tests and unit tests at silver/gold; bronze quarantine is the safety net.
-5. Store injection seam: pipelines and shells take a `TableStore` (`DeltaStore` for real and temporary Delta lakes; `MemoryStore` only as the explicit seam adapter test for TC-20/TC-31).
-6. Airflow orchestrates batch, never executes Spark: per domain `*_batch_ingest` (reference/watermark only) and `*_batch_transform` (dbt silver → gold → verify) DAGs; independent `<domain>_stream_ingest` / `<domain>_stream_transform` services own streaming. CDC bootstrap is one-time deployment tooling. BI/user queries use U2M; existing service principals are limited to non-interactive platform workers.
+5. Store injection seam: shells and the orchestrator receive a `TableStore` seam (`DeltaStore` for real and temporary Delta lakes; `MemoryStore` only as the explicit seam adapter test for TC-20/TC-31); entrypoints and test harnesses wire concrete adapters.
+6. Airflow orchestrates batch, never executes Spark: per domain `*_batch_ingest` (reference/watermark only) and `*_batch_transform` (dbt silver → gold → verify) DAGs; independent `<domain>_stream_ingest` / `<domain>_stream_transform` services own streaming. Airflow DAG tasks and streaming mains are entrypoints that wire adapters and invoke the domain orchestrator; schedules live on DAG entrypoints, not in the domain binding. CDC bootstrap is one-time deployment tooling. BI/user queries use U2M; existing service principals are limited to non-interactive platform workers.
 7. Batch is the default path; streaming is selective for near-real-time products; `dev | test | prod` separated at catalog level (`<domain>_<env>`, schemas `bronze|silver|gold`); Ossie is the canonical semantic model executed by Cube.
 8. The semantic layer is platform runtime over domain-owned Ossie inputs: one shared Cube deployment, domain-prefixed cubes/views, build-time generation with the pinned Apache Ossie Cube converter, and Trino pushdown with no cache/pre-aggregations.
+
+### 1.1 Code architecture — Data, Calculations, Shells, Seams, Adapters
+
+An application is **Data, Calculations, Shells, Seams, and Adapters**. Calculations are pure and unit-tested; shells orchestrate workflow and side effects; the **orchestrator** is the top-level application shell; **seams** are interfaces at the I/O edge and **adapters** implement them and perform I/O. Entrypoints and test harnesses wire concrete adapters and invoke the orchestrator; shells and calculations depend only on seams/calculations, never on concrete adapters. Deep modules apply to all kinds — calculations, shells, seams, adapters — and shallow pass-throughs fail the deletion test.
+
+| Kind | Rule | Repo examples |
+|---|---|---|
+| **Data** | Inert facts and declarations; no behaviour, ordering or I/O | domain rule constants/tables, ODCS specs, `DomainBinding` values, resolved addresses |
+| **Calculation** | Pure logic: explicit inputs and returns, no side effects; unit-tested; may be a deep module composed of smaller calculations | contract gates/product invariants, logical table layout resolution, watermark selection core, dbt SQL models |
+| **Shell** | Imperative code owning workflow, ordering and side effects; may call other shells; collaborates via calculations and seams, never concrete adapters | ingestion, transformation, streaming and verification shells |
+| **Orchestrator** | Top-level application shell that sequences the other shells | domain pipeline/orchestration shell |
+| **Entrypoint** | Outer trigger shell and composition root for one execution context: wires concrete adapters, invokes the orchestrator/shell, owns delivery concerns (schedule, exit code) | CLI `main`, Airflow DAG task, streaming service main, test harness |
+| **Seam** | Interface at the I/O edge that shells depend on | `TableStore` Protocol |
+| **Adapter** | Concrete implementation of a seam that performs the I/O | `DeltaStore`, `MemoryStore`, Unity Catalog and Trino adapters |
+
+```text
+entrypoint / test harness (wires concrete adapters)
+  └─▶ orchestrator (top-level application shell)
+        ├─▶ sub-shells (ingestion / transformation / streaming / verify)
+        │     ├─▶ calculations (pure, deep modules; unit-tested)
+        │     └─▶ seam (interface) ──implements──▶ adapter (I/O)
+        └─▶ ...
+```
+
+- **One `DomainBinding` per domain.** The binding is declarative data; a domain may expose multiple pipeline entrypoints/DAGs for its use cases.
+- **Dependency direction.** Calculations import no seams or adapters; shells import calculations and seams, never concrete adapters; only entrypoints and test harnesses construct concrete adapters.
+- **Seams and adapters are separate modules.** A seam contains the interface only; adapters contain the I/O implementation. Pure address resolution and metadata parsing are calculations, not seams or adapters.
+- **Deep modules only.** Apply the deletion test to every kind: a module that only re-exports or forwards calls is a shallow pass-through and should be folded into its caller until it hides a real decision.
+- **Testing follows the vocabulary.** Calculations get unit/contract tests; seams/adapters get behavior—seam tests; shells get behavior—shell/streaming/dbt tests on real temporary Delta; orchestrators get pipeline e2e tests; entrypoints/DAG definitions get static/binding tests; service/live tests cover only external service boundaries.
+
+As the codebase is refactored, seam definitions and adapters currently co-located under `io/` are split into separate modules so shells import seams and entrypoints wire adapters.
 
 ## 2. System view
 
@@ -465,6 +496,8 @@ _Diagram source: [`diagrams/k8s-namespaces.mmd`](diagrams/k8s-namespaces.mmd)_
 | Decision | Choice | Why |
 |----------|--------|-----|
 | Catalog naming | `<domain>_<env>`, schema `bronze|silver|gold` ([ADR 0001](../../adr/0001-catalog-domain-env.md)) | domain × env isolation for the mesh and future repo split |
+| Code architecture | **Data → Calculation → Shell → Seam → Adapter**; orchestrator is the top-level shell; entrypoints/tests wire adapters (§1.1) | pure calculations unit-tested; seams separated from adapters; deep modules reject shallow wrappers |
+| Pipeline framework boundary | Keep Spark-native ingestion/transform core + `dbt` for batch SQL; defer `dlt` (data load tool) and Spark Declarative Pipelines (SDP) ([ADR 0010](../../adr/0010-pipeline-framework-boundary.md)) | reuse generic mechanics without a second runtime/storage/catalog/state model; revisit triggers recorded |
 | Batch transforms | dbt per domain on `dbt-spark` + Spark Thrift Server; incremental on Delta CDF ([ADR 0002](../../adr/0002-dbt-batch-spark.md)) | declarative SQL, lineage, tests, CDF-optimized incremental loads |
 | Streaming | Spark Structured Streaming + Kafka CDC (Postgres/Debezium, Avro + Registry) + Delta CDF; RT gold native Iceberg via UC Iceberg REST; no Flink ([ADR 0003](../../adr/0003-spark-structured-streaming-kafka-cdc.md)) | one engine (Spark), selective `*_rt` products, single writer per table; validated live in M3 |
 | Semantics | Ossie canonical model → Cube execution; Trino pushdown; Superset/Grafana ([ADR 0004](../../adr/0004-ossie-first-cube-semantic-layer.md)) | vendor-neutral single source of truth for metrics; BI flexibility |
