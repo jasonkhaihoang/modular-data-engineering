@@ -24,7 +24,7 @@ The repository's own language and decisions are authoritative. Read them before 
 
 ### 1. Scope before scanning
 
-**YAGNI:** deepening pays off where change is frequent. If the user names a module, subsystem, or pain point, take it. Otherwise inspect recent history (`git log --oneline`) and let hot paths pull attention first; widen only if changes are scattered. Read the requirements/spec and relevant ADRs before proposing a target. Do not re-litigate accepted ADRs; surface real friction and ask before reopening one. If a candidate changes behavior or acceptance criteria, update the spec/coverage first.
+**YAGNI:** deepening pays off where change is frequent. If the user names a module, subsystem, or pain point, take it. Otherwise inspect recent history (`git log --oneline`) and let hot paths pull attention first; widen only if changes are scattered. Read the requirements/spec and relevant ADRs before proposing a target. Do not re-litigate accepted ADRs; surface real friction and ask before reopening one.
 
 **Done when:** one sentence of scope, the constraints/ADRs that bound it, and no code changes yet.
 
@@ -59,7 +59,7 @@ For the chosen target define:
 - **declarative binding shape** where a domain/context is involved, allowing multiple orchestrator entrypoints;
 - **test plan** at the cheapest altitude that proves it.
 
-When interfaces are unclear, run **Design It Twice**: spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters) and compare depth, locality, seam placement, then recommend a design. Render the target design and candidates as a self-contained HTML report in the OS temp directory per [HTML-REPORT.md](HTML-REPORT.md) (before/after role diagrams, candidate cards, dependency categories, recommendation strength, top recommendation, slice order), open it for the user, and keep it ephemeral unless the user asks to promote parts to durable docs. Label recommendations **Strong / Worth exploring / Speculative**. Do not implement a wide or behavior-changing refactor before the user approves the target or records an ADR.
+When interfaces are unclear, run **Design It Twice**: spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters) and compare depth, locality, seam placement, then recommend a design. Render the target design and candidates as a self-contained HTML report in the OS temp directory per [HTML-REPORT.md](HTML-REPORT.md) (before/after role diagrams, candidate cards, dependency categories, recommendation strength, top recommendation, slice order), open it for the user, and keep it ephemeral unless the user asks to promote parts to durable docs. Label recommendations **Strong / Worth exploring / Speculative**. If a candidate changes behavior or acceptance criteria, update the spec/coverage first — the target cannot be approved against an unverified behavior change. Do not implement a wide or behavior-changing refactor before the user approves the target or records an ADR.
 
 **Done when:** the target role map, dependency categories, candidate ranking, and slice order are approved with every test/requirement consequence identified.
 
