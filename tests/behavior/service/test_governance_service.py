@@ -1,8 +1,8 @@
-"""TC-86: live M5 governance gate — OIDC U2M through Cube/Trino/UC and MinIO vending.
+"""TC-86: service-backed M5 governance gate — OIDC U2M through Cube/Trino/UC and MinIO vending.
 
 Runs only with the governance Compose overlay (``docker-compose.governance.yml``):
 local OIDC fixture, auth-enabled Unity Catalog, JWT-authenticated Trino, U2M Cube,
-and MinIO-backed UC storage credentials. Skipped unless ``GOVERNANCE_LIVE=1``.
+and MinIO-backed UC storage credentials. Skipped unless ``GOVERNANCE_SERVICE=1``.
 """
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ COMPOSE = [
 ]
 
 
-def _live_enabled() -> bool:
-    return os.environ.get("GOVERNANCE_LIVE") == "1"
+def _service_enabled() -> bool:
+    return os.environ.get("GOVERNANCE_SERVICE") == "1"
 
 
-def _require_live() -> None:
-    if not _live_enabled():
-        pytest.skip("governance live gate requires GOVERNANCE_LIVE=1 and compose overlay")
+def _require_service() -> None:
+    if not _service_enabled():
+        pytest.skip("governance service-backed gate requires GOVERNANCE_SERVICE=1 and compose overlay")
 
 
 def _token(role: str) -> str:
@@ -135,7 +135,7 @@ def _discover_catalogs(token: str | None) -> int:
 
 @pytest.fixture(scope="module")
 def admin() -> str:
-    _require_live()
+    _require_service()
     try:
         token = _admin_token()
     except Exception as exc:  # pragma: no cover - diagnostic when stack is down
@@ -305,7 +305,7 @@ def test_superset_and_grafana_oidc_login_redirect_to_local_idp(admin):
 
 @pytest.mark.tc("TC-86")
 def test_minio_uc_credential_vending(admin):
-    """AC-26/AC-33: UC vends MinIO/S3-compatible credentials for the live gate."""
+    """AC-26/AC-33: UC vends MinIO/S3-compatible credentials for the service-backed gate."""
     status, _ = _http_status(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/credentials", admin
     )
