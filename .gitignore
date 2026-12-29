@@ -4,6 +4,7 @@ __pycache__/
 dist/
 build/
 .venv/
+.commandcode/taste/
 .pytest_cache/
 spark-warehouse/
 derby.log
