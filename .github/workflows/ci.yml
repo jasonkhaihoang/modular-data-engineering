@@ -85,6 +85,15 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Cache Spark Maven dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ivy2.5.2
+            ~/.m2/repository
+          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          restore-keys: |
+            spark-maven-${{ runner.os }}-
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
@@ -116,6 +125,15 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Cache Spark Maven dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ivy2.5.2
+            ~/.m2/repository
+          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          restore-keys: |
+            spark-maven-${{ runner.os }}-
       - name: Prepare local lake directory
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: mkdir -p data/lake
@@ -298,6 +316,15 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Cache Spark Maven dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ivy2.5.2
+            ~/.m2/repository
+          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          restore-keys: |
+            spark-maven-${{ runner.os }}-
       - name: Run selected tests
         env:
           JOB_NAME: ${{ matrix.name }}

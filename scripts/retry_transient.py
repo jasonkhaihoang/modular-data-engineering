@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import random
 import subprocess
 import sys
 import time
@@ -21,13 +22,22 @@ TRANSIENT_PATTERNS = (
     "sockettimeoutexception",
     "temporary failure in name resolution",
 )
-DEFAULT_ATTEMPTS = 3
+DEFAULT_ATTEMPTS = 5
 DEFAULT_DELAY_SECONDS = 5.0
+MAX_DELAY_SECONDS = 60.0
 
 
 def is_transient(output: str) -> bool:
     lowered = output.lower()
     return any(pattern in lowered for pattern in TRANSIENT_PATTERNS)
+
+
+def retry_delay(delay: float, attempt: int) -> float:
+    """Exponential backoff with a cap and up to 25% jitter; attempt is 1-based."""
+    if delay <= 0:
+        return 0.0
+    base = min(delay * (2 ** (attempt - 1)), MAX_DELAY_SECONDS)
+    return base + random.uniform(0.0, base * 0.25)
 
 
 def run_with_retry(command: Sequence[str], *, attempts: int, delay: float) -> int:
@@ -50,13 +60,14 @@ def run_with_retry(command: Sequence[str], *, attempts: int, delay: float) -> in
             return 0
         transient = is_transient(output)
         if attempt < attempts and transient:
+            wait = retry_delay(delay, attempt)
             print(
                 f"\n[retry-transient] transient failure detected (attempt {attempt}/{attempts}); "
-                f"retrying in {delay:g}s...\n",
+                f"retrying in {wait:.1f}s...\n",
                 file=sys.stderr,
                 flush=True,
             )
-            time.sleep(delay)
+            time.sleep(wait)
             continue
         if attempt == attempts and transient:
             print(
