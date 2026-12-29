@@ -57,7 +57,6 @@ def ingest_batch(
 - Shells receive seams, calculations, and explicit configuration; they never construct concrete adapters.
 - **Orchestrator** = top-level application shell that sequences the other shells (workflow/job logic).
 - **Entrypoint** = CLI `main`, scheduled DAG task, worker/service `main`, HTTP handler, or test harness: the composition root for its process/test. It wires concrete adapters, invokes the orchestrator/shell, and owns schedules/exit codes. It is not the orchestrator.
-- One declarative binding per domain/context; a domain may expose **multiple orchestrator entrypoints** (DAGs/commands/jobs). Triggers and schedules live on entrypoints.
 
 ### Seam and adapter — separate modules
 
@@ -80,7 +79,6 @@ class InMemoryStore: ...
 
 - **Seam** = interface protecting an intentional boundary or meaningful variation; **Adapter** = concrete implementation performing I/O.
 - Pure address resolution and pure parsing are calculations, not seams/adapters.
-- A seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation. Multiple implementations (e.g. production + injected test/local adapter) are strong evidence; a test double alone does not justify wrapping a trivial internal helper in a Protocol.
 - Shells import seams and calculations only; entrypoints/test harnesses import adapters.
 
 ### Entrypoint / test harness — composition root
@@ -115,16 +113,6 @@ Tests are not orchestrators: they wire test adapters and invoke the orchestrator
 | Module only forwards one function | Apply the deletion test; fold into caller until it hides a real decision |
 | Declarative model logic not unit-tested | Add static-input model tests where the framework supports them; keep engine mechanics at behavior altitude |
 | Duplicate tests prove the same behavior at different altitudes | Keep the cheapest proof; delete redundant higher-altitude test |
-
-## The deletion test
-
-Imagine deleting the module and inlining its body into every caller:
-
-- **Complexity vanishes** → it was a pass-through; delete it.
-- **Complexity reappears duplicated** across callers → it hides a real decision/rule/coordination; keep it. If its interface is still as large as the implementation, deepen the interface (hide more) rather than leaking details to callers.
-- **Complexity remains in one place but with no clear owner** → move related knowledge behind one cohesive deep module.
-
-Apply the test to calculations, shells, seams and adapters alike.
 
 ## Dependency categories
 
@@ -185,29 +173,8 @@ The rule can be understood, changed and unit-tested in one calculation without u
 
 **Simplest mental model:** when a requirement changes, how many files must I open to read, understand, and touch to make the change correctly?
 
-## Seam discipline & testing
+## Seam and testing discipline
 
-- **Seam justification:** a seam must protect an intentional boundary (remote service, SDK, storage, framework detail) or isolate meaningful variation. Multiple implementations (production + test/local adapter) are strong evidence of its value, but not an absolute requirement. A test double alone does not justify wrapping a trivial internal helper in a Protocol.
 - **Internal vs external seams:** internal seams are private implementation helpers; don't expose them through the module interface just because tests use them.
 - **The interface is the test surface:** tests assert observable behaviour through the interface and survive internal refactors.
 - **Replace, don't layer:** delete tests for deleted shallow modules; keep tests at the new interface.
-
-## Failure-mode ownership
-
-| Failure | Owner |
-|---|---|
-| Invalid business input; business invariant violation | Calculation |
-| Network timeout; DB connection failure; SDK/transport error; low-level idempotent transport retry/backoff | Adapter (map to seam-defined error; do not leak SDK exceptions inward) |
-| Application-level retry/recovery decisions; mapping infrastructure failure to application outcome | Shell / orchestrator |
-
-## Distilled principles from `improve-codebase-architecture`
-
-- **Scope by hot paths (YAGNI):** user direction first; otherwise recent `git log` paths. Read spec/glossary/ADRs before designing.
-- **Fresh-context exploration:** use a fresh explore sub-agent; note friction, shallow modules, leaks.
-- **Deletion test** (above).
-- **Seam discipline** (above).
-- **Dependency categories** (above).
-- **Design It Twice:** when an interface is unclear, spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters); compare depth, locality, seam placement.
-- **Before/after visual report + recommendation strength:** show candidates (Strong / Worth exploring / Speculative) and a top recommendation before broad work; keep review artifacts ephemeral unless promoted.
-- **ADR discipline:** do not re-litigate accepted ADRs; surface real friction and propose an ADR.
-- **Grilling loop:** after picking a candidate, walk constraints/dependencies/interface/tests with the user; record durable terms in the owning language doc and decisions in ADRs.
