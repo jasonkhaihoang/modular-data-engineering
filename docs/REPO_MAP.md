@@ -13,6 +13,7 @@ Short router for agents working in this repo. Repo-wide rules: `AGENTS.md`; voca
 | Plan, ship, or review work | `docs/design/standard/plans.md`, `docs/design/standard/cicd.md`, `CODING_STANDARDS.md` |
 | Run or query the local platform | `docs/runbooks/m4-semantic-stack.md`, `Makefile`, `scripts/start-platform.sh` |
 | Understand decisions or boundaries | `docs/design/master/architecture.md`, `docs/design/domains/`, `docs/adr/` |
+| Understand code architecture and vocabulary | `docs/design/master/architecture.md` §1.1, `CONTEXT.md` |
 
 ## Layout
 

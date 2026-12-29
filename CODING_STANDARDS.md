@@ -8,10 +8,14 @@ test-reference checks in `tests/unit/test_docs_references.py`), by
 
 ## Shape
 
-- Respect the seams in `CONTEXT.md`: pure functional cores (`DataFrame in → DataFrame out`),
-  thin imperative shells (read → transform → check → write), I/O only in `io/` and
-  `pipeline.py`. A new interface is a seam only when a second adapter exists; otherwise
-  inline it.
+- Follow the architecture vocabulary in `CONTEXT.md` and
+  `docs/design/master/architecture.md` §1.1: **Data → Calculation → Shell → Seam →
+  Adapter**. Calculations are pure (`DataFrame in → DataFrame out`, dbt SQL) and
+  unit-tested; shells own workflow and effects and never construct concrete adapters;
+  seams are I/O interfaces; adapters perform I/O and are wired by entrypoints/test
+  harnesses. The orchestrator is the top-level application shell; CLI/DAG/test
+  entrypoints are not orchestrators. A new seam needs real variation (a second
+  adapter); otherwise inline it.
 - Platform code (`src/data_platform/`) must not import domain packages
   (`shipping`, `finance`); domains must not import each other.
 - One shared shell per layer, never per entity. New entities plug data into the
