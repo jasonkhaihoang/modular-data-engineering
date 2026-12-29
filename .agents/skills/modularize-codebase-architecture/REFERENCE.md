@@ -121,7 +121,7 @@ Tests are not orchestrators: they wire test adapters and invoke the orchestrator
 Imagine deleting the module and inlining its body into every caller:
 
 - **Complexity vanishes** → it was a pass-through; delete it.
-- **Complexity reappears duplicated** across callers → it hides a real decision/policy/coordination; keep it. If its interface is still as large as the implementation, deepen the interface (hide more) rather than leaking details to callers.
+- **Complexity reappears duplicated** across callers → it hides a real decision/rule/coordination; keep it. If its interface is still as large as the implementation, deepen the interface (hide more) rather than leaking details to callers.
 - **Complexity remains in one place but with no clear owner** → move related knowledge behind one cohesive deep module.
 
 Apply the test to calculations, shells, seams and adapters alike.
@@ -145,7 +145,7 @@ Apply the test to calculations, shells, seams and adapters alike.
 
 Requirement: publish a dataset only when its quality score meets the required threshold (95%; critical datasets 99%).
 
-**Poor locality:** threshold config, threshold resolver, quality score computation, score comparison, publication decision and publication trigger are split across orchestrator, validation service, policy, helper, config and adapters. Understanding or changing the rule means collecting knowledge from many places; a critical-tier rule may require edits in several modules.
+**Poor locality:** threshold config, threshold resolver, quality score computation, score comparison, publication decision and publication trigger are split across orchestrator, validation service, eligibility helper, config and adapters. Understanding or changing the rule means collecting knowledge from many places; a critical-tier rule may require edits in several modules.
 
 **Good locality:**
 
@@ -183,7 +183,7 @@ def publish_dataset(dataset, quality_reader, publisher):
 
 The rule can be understood, changed and unit-tested in one calculation without understanding warehouse implementation, publication mechanics or lifecycle. File count is not the point: seven modules can have good locality when the rule lives in one calculation; three modules can have poor locality when the rule is scattered between orchestrator, helpers and config.
 
-**Simplest mental model:** when a requirement changes, how much of the codebase must I understand and touch to make that change correctly?
+**Simplest mental model:** when a requirement changes, how many files must I open to read, understand, and touch to make the change correctly?
 
 ## Seam discipline & testing
 
@@ -196,9 +196,9 @@ The rule can be understood, changed and unit-tested in one calculation without u
 
 | Failure | Owner |
 |---|---|
-| Invalid business input; business invariant violation | Calculation / domain policy |
+| Invalid business input; business invariant violation | Calculation |
 | Network timeout; DB connection failure; SDK/transport error; low-level idempotent transport retry/backoff | Adapter (map to seam-defined error; do not leak SDK exceptions inward) |
-| Application-level retry/recovery policy; mapping infrastructure failure to application outcome | Shell / orchestrator |
+| Application-level retry/recovery decisions; mapping infrastructure failure to application outcome | Shell / orchestrator |
 
 ## Distilled principles from `improve-codebase-architecture`
 

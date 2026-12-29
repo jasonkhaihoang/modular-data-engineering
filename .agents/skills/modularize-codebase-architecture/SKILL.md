@@ -14,8 +14,8 @@ These are **conceptual roles, not a sequential runtime pipeline**: Data describe
 
 ## Governing principles
 
-1. **Locality over decomposition.** Locality is the primary objective of modularization: organize modules so the knowledge required to understand, change, and verify a particular behavior is concentrated behind a clear interface. Optimize for the locality of decisions, rules, and responsibilities — not the number of files, modules, dependencies, or abstractions. Concentrate knowledge that belongs together while keeping unrelated knowledge separate; a good module hides its internal decisions from callers. When a requirement changes, ask: **how much of the codebase must I understand and touch to make that change correctly?**
-2. **Pure policy, imperative coordination, explicit boundaries.** Calculations own decisions; shells own workflows; seams define capabilities; adapters perform I/O; entrypoints compose the application.
+1. **Locality over decomposition.** Locality is the primary objective of modularization: organize modules so the knowledge required to understand, change, and verify a behavior is concentrated behind a clear interface. Optimize for the locality of decisions, rules, and responsibilities — not the number of files, modules, dependencies, or abstractions. Concentrate knowledge that belongs together and keep unrelated knowledge separate; a good module hides its internal decisions from callers. When a requirement changes, ask: **how many files must I open to read, understand, and touch to make the change correctly?**
+2. **Pure calculations, imperative coordination, explicit boundaries.** Calculations own decisions; shells own workflows; seams define capabilities; adapters perform I/O; entrypoints compose the application.
 3. **Test at the cheapest altitude that proves the behavior.** Do not mock away the behavior being verified; do not test implementation details; do not duplicate proofs.
 
 Load the `codebase-design` skill (if available) for shared deep-module vocabulary: module, interface, depth, seam, adapter, leverage, locality.
@@ -28,7 +28,7 @@ The repository's own language and decisions are authoritative. Read them before 
 
 ## Dependency invariants
 
-- Policy/calculations must not depend on infrastructure.
+- Calculations must not depend on infrastructure.
 - Workflow/shells must not depend on concrete infrastructure — depend on calculations and seams only.
 - Adapters implement seams and may depend on external SDKs and infrastructure-specific details; those details belong in the adapter.
 - Composition/wiring happens at the outermost boundary (entrypoint or test harness).
@@ -38,11 +38,11 @@ The repository's own language and decisions are authoritative. Read them before 
 
 | Failure | Owner |
 |---|---|
-| Invalid business input; business invariant violation | Calculation / domain policy |
+| Invalid business input; business invariant violation | Calculation |
 | Network timeout; database connection failure; SDK/transport error; low-level idempotent transport retry/backoff | Adapter (map to a seam-defined error; do not leak SDK exceptions inward) |
-| Application-level retry/recovery policy; mapping an infrastructure failure to an application outcome | Shell / orchestrator |
+| Application-level retry/recovery decisions; mapping an infrastructure failure to an application outcome | Shell / orchestrator |
 
-Keep these responsibilities separate: calculations must not know infrastructure exceptions; adapters must not decide business recovery policy; shells coordinate workflow without owning domain meaning.
+Keep these responsibilities separate: calculations must not know infrastructure exceptions; adapters must not decide business recovery; shells coordinate workflow without owning domain meaning.
 
 ## Process
 
@@ -62,7 +62,7 @@ Spawn a fresh-context explore sub-agent for broad areas so its read is not ancho
 - shared/platform code holding hardcoded defaults for one domain/tenant/product, or reading global config/env/path variables instead of receiving configuration from the entrypoint;
 - **duplicated shell lifecycles** — the same setup/cleanup/wiring sequence repeated across shells (e.g. each shell opens clients, starts sessions, looks up config and closes them itself) instead of one shared orchestrator/shell owning that lifecycle;
 - **duplicated declarative bindings/config** — the same domain/module declarations copied across multiple shells, entrypoints, or tests instead of one binding consumed by multiple orchestrator entrypoints;
-- **business rules in shells** — policy/validation/decision logic (conditions, thresholds, invariants, domain choices) inside imperative shell code instead of pure calculations. Shells may branch on execution outcomes to coordinate workflow, but decisions about what an outcome means (reject/retry/substitute/partially fulfill) belong in calculations or explicit policy modules;
+- **business rules in shells** — domain validation/decision logic (conditions, thresholds, invariants, domain choices) inside imperative shell code instead of pure calculations. Shells may branch on execution outcomes to coordinate workflow, but decisions about what an outcome means for the domain (reject/substitute/partially fulfill) belong in calculations;
 - shallow pass-through modules (apply the **deletion test** below);
 - untested or hard-to-test behavior; wrong test altitude.
 
