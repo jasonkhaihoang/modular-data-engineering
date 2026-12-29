@@ -8,7 +8,7 @@ Start here: `docs/REPO_MAP.md` — task routes, module boundaries, commands, and
 - Use the code architecture principle: **Data → Calculation → Shell → Seam → Adapter** (`docs/design/master/architecture.md` §1.1). Calculations are pure and unit-tested; shells own workflow and effects; the orchestrator is the top-level application shell; seams are I/O interfaces and adapters implement them and perform I/O; entrypoints and test harnesses wire concrete adapters and invoke the orchestrator. Keep business rules out of shells.
 - Writes: bronze is immutable append-only batch history; silver is merge-after-audit; gold is merge-on-keys; RT gold is natural-key MERGE. Full rules: `docs/design/master/architecture.md` §6.1.
 - Contracts and semantics: ODCS source/product contracts per domain; Avro + Schema Registry for the CDC wire; business rules are enforced by dbt data tests and unit tests at silver/gold, with quarantine as the safety net. Ossie is the canonical semantic model executed by Cube.
-- Module vocabulary: `CONTEXT.md` (module, data, calculation, shell, orchestrator, entrypoint, seam, adapter).
+- Module vocabulary: platform language in `docs/design/master/architecture.md` §1.1 and `docs/design/standard/testing.md`; domain language in `docs/design/domains/<domain>.md`; `CONTEXT.md` is the router to those docs.
 
 ## Testing
 
@@ -24,5 +24,5 @@ Full rules: `docs/design/standard/testing.md`.
 
 ## Documentation and workflow
 
-- Authority: `CONTEXT.md`, `docs/business/` (strategy and ontology), `docs/functional/`, `docs/design/`, and `docs/adr/`. `docs/explainers/` is ephemeral; plans live as dated files under `docs/plans/`; verification evidence lives under `docs/verification/`.
+- Authority: `docs/business/` (strategy and ontology), `docs/functional/`, `docs/design/`, and `docs/adr/`; `CONTEXT.md` routes platform and domain language to these docs. `docs/explainers/` is ephemeral; plans live as dated files under `docs/plans/`; verification evidence lives under `docs/verification/`.
 - Workflow: `docs/design/standard/plans.md` — integration branch, per-slice PRs, required evidence, and verification under `docs/verification/`.

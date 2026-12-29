@@ -1,6 +1,6 @@
 # Repo map
 
-Short router for agents working in this repo. Repo-wide rules: `AGENTS.md`; vocabulary: `CONTEXT.md`; system design: `docs/design/master/architecture.md`.
+Short router for agents working in this repo. Repo-wide rules: `AGENTS.md`; language pointers: `CONTEXT.md` (platform → `docs/design/master/`, domain → `docs/design/domains/`); system design: `docs/design/master/architecture.md`.
 
 ## Task routes
 
@@ -13,7 +13,7 @@ Short router for agents working in this repo. Repo-wide rules: `AGENTS.md`; voca
 | Plan, ship, or review work | `docs/design/standard/plans.md`, `docs/design/standard/cicd.md`, `CODING_STANDARDS.md` |
 | Run or query the local platform | `docs/runbooks/m4-semantic-stack.md`, `Makefile`, `scripts/start-platform.sh` |
 | Understand decisions or boundaries | `docs/design/master/architecture.md`, `docs/design/domains/`, `docs/adr/` |
-| Understand code architecture and vocabulary | `docs/design/master/architecture.md` §1.1, `CONTEXT.md` |
+| Understand code architecture and vocabulary | `docs/design/master/architecture.md` §1.1, `docs/design/standard/testing.md`, `docs/design/domains/<domain>.md`, `CONTEXT.md` |
 
 ## Layout
 

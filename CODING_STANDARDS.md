@@ -8,14 +8,15 @@ test-reference checks in `tests/unit/test_docs_references.py`), by
 
 ## Shape
 
-- Follow the architecture vocabulary in `CONTEXT.md` and
-  `docs/design/master/architecture.md` §1.1: **Data → Calculation → Shell → Seam →
-  Adapter**. Calculations are pure (`DataFrame in → DataFrame out`, dbt SQL) and
-  unit-tested; shells own workflow and effects and never construct concrete adapters;
-  seams are I/O interfaces; adapters perform I/O and are wired by entrypoints/test
-  harnesses. The orchestrator is the top-level application shell; CLI/DAG/test
-  entrypoints are not orchestrators. A new seam needs real variation (a second
-  adapter); otherwise inline it.
+- Follow the architecture vocabulary in `docs/design/master/architecture.md`
+  §1.1 (test vocabulary in `docs/design/standard/testing.md`; `CONTEXT.md` routes
+  language docs): **Data → Calculation → Shell → Seam → Adapter**. Calculations
+  are pure (`DataFrame in → DataFrame out`, dbt SQL) and unit-tested; shells own
+  workflow and effects and never construct concrete adapters; seams are I/O
+  interfaces; adapters perform I/O and are wired by entrypoints/test harnesses.
+  The orchestrator is the top-level application shell; CLI/DAG/test entrypoints
+  are not orchestrators. A new seam needs real variation (a second adapter);
+  otherwise inline it.
 - Platform code (`src/data_platform/`) must not import domain packages
   (`shipping`, `finance`); domains must not import each other.
 - One shared shell per layer, never per entity. New entities plug data into the
@@ -25,7 +26,7 @@ test-reference checks in `tests/unit/test_docs_references.py`), by
 
 ## Code
 
-- Match the surrounding style; prefer names from `CONTEXT.md` over synonyms.
+- Match the surrounding style; prefer names from the platform/domain language docs routed by `CONTEXT.md` over synonyms.
 - Keep functions short and single-purpose; extract when the same shape repeats,
   not speculatively.
 - Fail closed at contract gates (`ContractBreach`); quarantine recoverable row-level

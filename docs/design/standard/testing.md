@@ -4,11 +4,10 @@ Tests are organised by altitude so each test answers one question in our own
 scope. Test our Python logic, shells, dbt model SQL, macros, materializations,
 contracts, configuration, and table/control/checkpoint semantics. Do not test
 dbt Core CLI parsing/output, dbt-spark adapter internals, or Spark/Delta/UC/
-Trino/Kafka internals beyond what an ADR or `TC-N` requires; service-backed
+Trino/Kafka internals beyond an ADR or `TC-N` requires; service-backed
 checks of our configuration and observable outcomes are allowed as opt-in
-`service` tests. Canonical terminology for behavior tests, shell behavior
-tests, pipeline e2e behavior tests, service-backed behavior tests and live
-tests is in [`CONTEXT.md`](../../../CONTEXT.md).
+`service` tests. The canonical vocabulary for behavior tests and verification
+coverage is defined in [Vocabulary](#vocabulary) below.
 
 ## Layout
 
@@ -33,6 +32,24 @@ tests/
 
 Flat dbt test filenames avoid pytest module-name collisions across domain
 subdirectories.
+
+## Vocabulary
+
+**Behavior test**: A test that exercises our application shells/jobs against real local dependencies using deterministic synthetic/seeded data (for example real Spark + real temporary Delta tables); includes shell, dbt, pipeline e2e and service-backed behavior tests. Unit and contract tests are separate; behavior tests are not called pipeline behavior tests.
+
+**Synthetic data**: Deterministic seeded fixtures and injected dirty rows used by unit and behavior tests. Synthetic data is test input, not a fake service; there are no fake services today.
+
+**Shell behavior test**: A behavior test exercising one imperative shell/job at a time (raw → bronze ingest, streaming bronze micro-batch, watermark ingest, verify, or one dbt pipeline) against real temporary Delta tables; no external service is needed unless the job crosses that boundary.
+
+**Pipeline e2e behavior test**: A behavior test composing multiple jobs (for example generate → bronze → dbt silver → dbt gold) against an explicit temporary Delta lake root; proves stage wiring, schema alignment, invariants, determinism and zero production-lake changes.
+
+**Service-backed behavior test**: A behavior test that runs our code against real pinned internal service images (Unity Catalog, Trino, Kafka, Apicurio, Postgres) in a controlled Compose world with controlled test data. The service implementation is real, not faked; its lifecycle and state are owned by the test world. Requires Docker/Compose; included in default `pytest` and skips when services are down (marked `service`).
+
+**Live test**: An opt-in test against real external services we do not control (third-party SaaS, production APIs). Requires credentials/network and is marked `live`; reserved for external-only checks. Open-source services we run ourselves are service-backed behavior tests, not live tests.
+
+**Verification coverage**: The plan in a functional spec's `coverage/` folder proving each `AC-N`: normative test cases (`TC-N`) plus other verification mechanisms such as smoke commands, snapshots, mutation proofs, artifact/state assertions and service or manual checks. Tests are one part of verification, not the whole of it.
+
+**Test case**: A numbered scenario (`TC-N`) in a functional spec's `coverage/` folder that pins an edge case and the `AC-N` it defends; test cases are one part of verification coverage alongside smoke commands, snapshots, mutation proofs and other checks. Enforced by traceability tests.
 
 ## Targeted test selection
 
