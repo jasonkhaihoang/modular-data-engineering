@@ -1,6 +1,6 @@
 # Modularize Codebase Architecture — Reference
 
-Companion to [SKILL.md](SKILL.md). Apply this in any repository: adapt names, frameworks and test commands to the host repo's own language docs. Load the `codebase-design` skill for the deeper vocabulary of module, interface, depth, seam, adapter, leverage and locality.
+Companion to [SKILL.md](SKILL.md). Apply this in any repository: adapt names, frameworks and test commands to the host repo's own language docs. Load the `codebase-design` skill for the deeper vocabulary of module, interface, depth, seam, adapter, leverage and locality. For the approval-gate HTML report format, see [HTML-REPORT.md](HTML-REPORT.md).
 
 ## Code shapes
 

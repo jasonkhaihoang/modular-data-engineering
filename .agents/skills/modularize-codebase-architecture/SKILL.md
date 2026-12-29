@@ -59,7 +59,7 @@ For the chosen target define:
 - **declarative binding shape** where a domain/context is involved, allowing multiple orchestrator entrypoints;
 - **test plan** at the cheapest altitude that proves it.
 
-When interfaces are unclear, run **Design It Twice**: spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters) and compare depth, locality, seam placement, then recommend a design. Present a concise before/after visual map (Mermaid/table/markdown; temporary HTML only in a temp directory unless the user asks to promote durable docs) and sequence the slices. Label recommendations **Strong / Worth exploring / Speculative**; name a top recommendation. Do not implement a wide or behavior-changing refactor before the user approves the target or records an ADR.
+When interfaces are unclear, run **Design It Twice**: spawn 3+ sub-agents with different constraints (minimal, flexible, common-case, ports & adapters) and compare depth, locality, seam placement, then recommend a design. Render the target design and candidates as a self-contained HTML report in the OS temp directory per [HTML-REPORT.md](HTML-REPORT.md) (before/after role diagrams, candidate cards, dependency categories, recommendation strength, top recommendation, slice order), open it for the user, and keep it ephemeral unless the user asks to promote parts to durable docs. Label recommendations **Strong / Worth exploring / Speculative**. Do not implement a wide or behavior-changing refactor before the user approves the target or records an ADR.
 
 **Done when:** the target role map, dependency categories, candidate ranking, and slice order are approved with every test/requirement consequence identified.
 
@@ -118,4 +118,4 @@ Run the repo's static checks/lint/type checks and the targeted tests (cheap firs
 
 ## Supporting reference
 
-Read [REFERENCE.md](REFERENCE.md) for generic code shapes (declarative binding, calculation, shell, seam/adapters, entrypoint wiring), refactoring recipes, dependency categories, the deletion test, and distilled principles from `improve-codebase-architecture`.
+Read [REFERENCE.md](REFERENCE.md) for generic code shapes (declarative binding, calculation, shell, seam/adapters, entrypoint wiring), refactoring recipes, dependency categories, the deletion test, and distilled principles from `improve-codebase-architecture`. Read [HTML-REPORT.md](HTML-REPORT.md) for the self-contained HTML proposal format used at the approval gate.
