@@ -10,44 +10,28 @@ from pathlib import Path
 from pyspark.sql import DataFrame
 
 from data_platform import batch
+from data_platform.domain_binding import select_batch_entities
 from data_platform.io import paths, readers
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
 from data_platform.io.table_store import TableStore
 from data_platform.watermark import ingest_watermark
+from shipping.binding import BINDING
 from shipping.bronze.ingest import ingest
-from shipping.cdc import CDC_ENTITIES as _CDC_ENTITIES
 from shipping.contracts.check import assert_product, enforce_source
 from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, VESSEL_COLUMNS, VOYAGE_COLUMNS
 from shipping.generate.generator import generate_all
-from shipping.streaming import RT_TABLES
 
-CDC_ENTITIES = list(_CDC_ENTITIES)
-BATCH_ENTITIES = ["cppi"]
+CDC_ENTITIES = list(BINDING.cdc_entities)
+BATCH_ENTITIES = list(BINDING.batch_entities)
 REFERENCE_ENTITIES = tuple(BATCH_ENTITIES)
 ENTITIES = CDC_ENTITIES + BATCH_ENTITIES
-SILVER_TABLES = [
-    "silver_vessels",
-    "silver_voyages",
-    "silver_container_events",
-    "silver_vessels_quarantine",
-    "silver_voyages_quarantine",
-    "silver_container_events_quarantine",
-    "silver_port_reference_history",
-]
-GOLD_TABLES = ["gold_port_performance", "gold_voyage_economics", "gold_container_journeys"]
-STREAMING_RT_TABLES = list(RT_TABLES)
-
-ENTITY_CONTRACTS = {
-    "vessels": "source_container_events",
-    "voyages": "source_container_events",
-    "container_events": "source_container_events",
-    "cppi": "source_cppi",
-}
-
-# Non-CDC reference sources ingested incrementally on updated_at.
-WATERMARK_KEYS = {"cppi": ("locode", "year")}
+SILVER_TABLES = list(BINDING.silver_tables)
+GOLD_TABLES = list(BINDING.gold_tables)
+STREAMING_RT_TABLES = list(BINDING.rt_tables)
+ENTITY_CONTRACTS = dict(BINDING.entity_contracts)
+WATERMARK_KEYS = dict(BINDING.watermark_keys)
 
 
 def _reference_root() -> Path:
@@ -120,16 +104,8 @@ def run_batch_ingest(
 
     CDC-owned source tables are rejected: CDC streaming is their only writer.
     """
-    selected = list(entities or BATCH_ENTITIES)
-    overlap = [entity for entity in selected if entity in CDC_ENTITIES]
-    if overlap:
-        raise ValueError(
-            f"batch ingest cannot write CDC-owned bronze entities {overlap}; "
-            "use the CDC streaming ingest service"
-        )
+    selected = select_batch_entities(BINDING, entities)
     for entity in selected:
-        if entity not in WATERMARK_KEYS:
-            raise ValueError(f"unknown batch reference entity {entity!r}")
         reader = (
             (lambda e=entity: read_fn(e))
             if read_fn is not None
@@ -163,7 +139,9 @@ def run_silver(
     full_refresh: bool = False,
 ) -> None:
     """Run the dbt shipping silver models (valid + quarantine) on Delta CDF."""
-    batch.run_layer("silver", full_refresh=full_refresh, lake_root=lake_root)
+    batch.run_layer(
+        "silver", full_refresh=full_refresh, lake_root=lake_root, project=BINDING.dbt_project
+    )
 
 
 def run_gold(
@@ -172,7 +150,9 @@ def run_gold(
     store: TableStore | None = None,
 ) -> dict[str, DataFrame]:
     """Run the dbt shipping gold models and assert YAML product contracts."""
-    batch.run_layer("gold", full_refresh=full_refresh, lake_root=lake_root)
+    batch.run_layer(
+        "gold", full_refresh=full_refresh, lake_root=lake_root, project=BINDING.dbt_project
+    )
     out: dict[str, DataFrame] = {}
     if store is not None:
         for name in GOLD_TABLES:
@@ -225,10 +205,15 @@ def run_synthetic(
         if lake_root is not None
         else Path(tempfile.mkdtemp(prefix="shipping_pipeline_lake_"))
     )
-    store = DeltaStore(spark, AddressLayout("shipping", lake))
+    store = DeltaStore(spark, AddressLayout(BINDING.domain, lake))
     try:
         run_demo(spark, store, seed, scale, now=now)
-        batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake)
+        batch.run_dbt(
+            "run",
+            select="tag:silver tag:gold",
+            lake_root=lake,
+            project=BINDING.dbt_project,
+        )
         out: dict[str, DataFrame] = {}
         for logical, layer, entity in (
             ("bronze_vessels", "bronze", "vessels"),
@@ -250,11 +235,11 @@ def run_demo_cli(
     seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
 ) -> None:
     env = env or os.environ.get("ENV", "dev")
-    catalog = f"shipping_{env}"
+    catalog = BINDING.catalog_name(env)
     spark = get_spark("shipping-mart-demo", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(
         spark,
-        AddressLayout("shipping", paths.lake_root_from_env()),
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
         catalog_url=catalog_url,
     )
@@ -281,11 +266,11 @@ def run_real(
     catalog_url: str | None = None, env: str | None = None
 ) -> None:
     env = env or os.environ.get("ENV", "dev")
-    catalog = f"shipping_{env}"
+    catalog = BINDING.catalog_name(env)
     spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(
         spark,
-        AddressLayout("shipping", paths.lake_root_from_env()),
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
         catalog_url=catalog_url,
     )

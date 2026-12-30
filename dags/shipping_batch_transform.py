@@ -10,6 +10,7 @@ from data_platform.io import paths
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
+from shipping.binding import BINDING
 from shipping.pipeline import run_gold, run_silver, run_verify
 
 ENV = os.environ.get("ENV", "dev")
@@ -17,8 +18,8 @@ ENV = os.environ.get("ENV", "dev")
 
 def _store():
     return DeltaStore(
-        get_spark("shipping-batch-transform-airflow"),
-        AddressLayout("shipping", paths.lake_root_from_env()),
+        get_spark(f"{BINDING.domain}-batch-transform-airflow"),
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=ENV,
     )
 

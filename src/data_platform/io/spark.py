@@ -13,9 +13,9 @@ KAFKA_SPARK_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5"
 
 
 def get_spark(
-    app_name: str = "shipping-mart",
+    app_name: str = "mde-spark",
     catalog_url: str | None = None,
-    catalog: str = "shipping_dev",
+    catalog: str | None = None,
     extra_packages: list[str] | None = None,
     extra_conf: dict[str, str] | None = None,
 ) -> SparkSession:
@@ -34,6 +34,8 @@ def get_spark(
         builder = builder.config(key, value)
     packages: list[str] = list(extra_packages or [])
     if catalog_url:
+        if not catalog:
+            raise ValueError("catalog is required when catalog_url is provided")
         builder = (
             builder.config(
                 f"spark.sql.catalog.{catalog}",

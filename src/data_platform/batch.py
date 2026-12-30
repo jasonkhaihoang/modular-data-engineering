@@ -20,7 +20,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DBT_ROOT = REPO_ROOT / "dbt"
-DBT_PROJECT = DBT_ROOT / "shipping"
 THRIFT_HOST = os.environ.get("DBT_THRIFT_HOST", "localhost")
 THRIFT_PORT = int(os.environ.get("DBT_THRIFT_PORT", "10000"))
 
@@ -130,7 +129,9 @@ def _dbt_executable() -> str:
     return found
 
 
-def project_dir(project: str | Path = "shipping") -> Path:
+def project_dir(project: str | Path | None = None) -> Path:
+    if project is None:
+        raise ValueError("a dbt project is required")
     path = Path(project)
     if not path.is_absolute():
         path = REPO_ROOT / "dbt" / path
@@ -156,7 +157,7 @@ def run_dbt(
     full_refresh: bool = False,
     lake_root: str | Path | None = None,
     extra_args: list[str] | None = None,
-    project: str | Path = "shipping",
+    project: str | Path | None = None,
 ) -> subprocess.CompletedProcess:
     global _active_lake, _active_catalog
     project_path = project_dir(project)
@@ -254,7 +255,7 @@ def run_layer(
     layer: str,
     full_refresh: bool = False,
     lake_root: str | Path | None = None,
-    project: str | Path = "shipping",
+    project: str | Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run + test a dbt layer (silver or gold), including quarantine models."""
     return run_dbt(
@@ -280,7 +281,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--select", default=None)
     parser.add_argument("--full-refresh", action="store_true")
     parser.add_argument("--lake-root", default=None)
-    parser.add_argument("--project", default="shipping")
+    parser.add_argument("--project", required=True)
     args = parser.parse_args(argv)
     proc = run_dbt(
         args.command,

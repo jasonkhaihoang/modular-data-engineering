@@ -127,7 +127,7 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
     for key, value in _read_conf(DEFAULT_CONF).items():
         builder = builder.config(key, value)
     builder = (
-        builder.appName("shipping-mart-spark-thriftserver")
+        builder.appName("mde-spark-thriftserver")
         .config("spark.sql.warehouse.dir", str(base_dir / "warehouse"))
         .config(
             "spark.hadoop.javax.jdo.option.ConnectionURL",
@@ -139,7 +139,9 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
     )
     catalog_url = os.environ.get("UNITY_CATALOG_URL", "").strip()
     if catalog_url:
-        catalog = os.environ.get("UC_CATALOG", "shipping_dev")
+        catalog = os.environ.get("UC_CATALOG", "").strip()
+        if not catalog:
+            raise ValueError("UC_CATALOG is required when UNITY_CATALOG_URL is set")
         builder = (
             builder.config(
                 f"spark.sql.catalog.{catalog}",

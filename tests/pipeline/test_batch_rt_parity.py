@@ -25,7 +25,9 @@ def _key(value) -> str:
 def test_shipping_batch_rt_parity(spark, tmp_path):
     lake = tmp_path / "shipping"
     write_shipping_bronze(spark, lake)
-    batch.run_dbt("build", select="tag:silver tag:gold", lake_root=lake)
+    batch.run_dbt(
+        "build", select="tag:silver tag:gold", lake_root=lake, project="shipping"
+    )
 
     batch_gold = read_table(spark, lake, "shipping", "gold", "port_performance")
     changes = cdf_window(

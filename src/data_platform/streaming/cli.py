@@ -4,14 +4,14 @@ Examples::
 
     # One micro-batch of Kafka Avro CDC into bronze + quarantine (availableNow)
     PYTHONPATH=src python -m data_platform.streaming.cli bronze \
-        --domain shipping --entity container_events --available-now \
+        --domain <domain> --entity <entity> --available-now \
         --bootstrap localhost:9092 --lake-root data/lake
 
     # One Delta CDF delta window into a native Iceberg RT gold table via UC Iceberg REST
     PYTHONPATH=src python -m data_platform.streaming.cli rt \
-        --domain shipping --product gold_port_performance_rt --available-now \
+        --domain <domain> --product <rt-product> --available-now \
         --rest-uri http://localhost:8082/api/2.1/unity-catalog/iceberg \
-        --warehouse shipping_dev
+        --warehouse <domain>_dev
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import os
 from importlib import import_module
 from pathlib import Path
 
+from data_platform.domain_binding import available_domains, load_binding
 from data_platform.io import paths
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
@@ -35,17 +36,14 @@ from data_platform.streaming.rt import stream_rt
 
 def _bindings(domain: str):
     """Resolve a domain's CDC/streaming bindings dynamically (platform imports no domain)."""
-    if domain not in ("shipping", "finance"):
-        raise ValueError(f"unknown domain: {domain}")
-    cdc = import_module(f"{domain}.cdc")
-    check = import_module(f"{domain}.contracts.check")
-    streaming = import_module(f"{domain}.streaming")
+    binding = load_binding(domain)
+    check = import_module(f"{binding.domain}.contracts.check")
     return (
-        cdc.SOURCE_CONTRACT,
-        cdc.TOPICS,
+        binding.source_contract,
+        dict(binding.topics),
         check.enforce_source,
         check.load_contract,
-        streaming.PRODUCTS,
+        dict(binding.rt_products),
     )
 
 
@@ -116,7 +114,9 @@ def run_bronze_job(args) -> dict:
 def run_rt_job(args) -> dict:
     _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
     product = _resolve_product(products, args.product)
-    warehouse = args.warehouse or f"{args.domain}_{os.environ.get('ENV', 'dev')}"
+    warehouse = args.warehouse or load_binding(args.domain).catalog_name(
+        os.environ.get("ENV", "dev")
+    )
     root = _lake_root(args)
     layout = AddressLayout(args.domain, root)
     conf = catalog_conf(
@@ -252,7 +252,9 @@ def run_transform_service(args) -> dict:
     """Long-running `<domain>_stream_transform` service: all domain CDF → *_rt products."""
     _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
     job = _service_job_name(args.domain, "transform")
-    warehouse = args.warehouse or f"{args.domain}_{os.environ.get('ENV', 'dev')}"
+    warehouse = args.warehouse or load_binding(args.domain).catalog_name(
+        os.environ.get("ENV", "dev")
+    )
     conf = catalog_conf(
         alias=args.catalog,
         rest_uri_value=args.rest_uri,
@@ -322,7 +324,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     bronze = sub.add_parser("bronze", help="Kafka Avro CDC → bronze Delta (CDF) + quarantine")
-    bronze.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    bronze.add_argument("--domain", choices=available_domains(), required=True)
     bronze.add_argument("--entity", required=True)
     bronze.add_argument("--bootstrap", default=os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
     bronze.add_argument("--checkpoint", default=None)
@@ -334,7 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     bronze.set_defaults(func=run_bronze_job)
 
     rt = sub.add_parser("rt", help="Delta CDF → native Iceberg *_rt product via UC Iceberg REST")
-    rt.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    rt.add_argument("--domain", choices=available_domains(), required=True)
     rt.add_argument("--product", required=True)
     rt.add_argument("--lake-root", default=None)
     rt.add_argument("--checkpoint", default=None)
@@ -358,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser(
         "ingest", help="continuous/one-shot <domain>_stream_ingest service (all CDC entities)"
     )
-    ingest.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    ingest.add_argument("--domain", choices=available_domains(), required=True)
     ingest.add_argument("--bootstrap", default=os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
     ingest.add_argument("--checkpoint-root", default=None)
     ingest.add_argument("--lake-root", default=None)
@@ -372,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     transform = sub.add_parser(
         "transform", help="continuous/one-shot <domain>_stream_transform service (all RT products)"
     )
-    transform.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    transform.add_argument("--domain", choices=available_domains(), required=True)
     transform.add_argument("--lake-root", default=None)
     transform.add_argument("--checkpoint-root", default=None)
     transform.add_argument("--catalog", default="uc_iceberg")

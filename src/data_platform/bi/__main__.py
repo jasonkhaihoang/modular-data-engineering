@@ -1,9 +1,9 @@
 """CLI for versioned BI dashboards: render Cube SQL, provision Superset/Metabase, render Grafana JSON.
 
 Usage:
-  python -m data_platform.bi render [--kind prototype|governed|rt] [--domain shipping|finance] [--json]
+  python -m data_platform.bi render [--kind prototype|governed|rt] [--domain <domain>] [--json]
   python -m data_platform.bi provision [--kind prototype|governed] [--tool superset|metabase|both] [--domain ...]
-  python -m data_platform.bi render-grafana [--domain shipping|finance] [--output DIR]
+  python -m data_platform.bi render-grafana [--domain <domain>] [--output DIR]
   python -m data_platform.bi status [--tool superset|metabase|both]
 """
 

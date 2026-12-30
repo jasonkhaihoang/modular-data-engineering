@@ -6,12 +6,11 @@ import os
 import time
 import urllib.request
 
+from data_platform.domain_binding import available_domains, load_binding
 from data_platform.io import paths, uc
 from data_platform.io.layout import AddressLayout
 
 DEFAULT_URL = "http://localhost:8081"
-DEFAULT_DOMAIN = "shipping"
-DEFAULT_TABLES = ("port_performance", "voyage_economics", "container_journeys")
 
 
 def _url(url: str | None) -> str:
@@ -31,7 +30,7 @@ def query(
         user = claims.get("email") or claims.get("preferred_username") or claims.get("sub")
         headers = {"X-Trino-User": user, "Authorization": f"Bearer {token}"}
     else:
-        headers = {"X-Trino-User": "shipping-mart"}
+        headers = {"X-Trino-User": "mde"}
     request = urllib.request.Request(
         f"{base}/v1/statement",
         data=sql.encode(),
@@ -52,8 +51,8 @@ def query(
 
 
 def register_gold_tables(
-    domain: str = DEFAULT_DOMAIN,
-    tables: tuple[str, ...] = DEFAULT_TABLES,
+    domain: str,
+    tables: tuple[str, ...] | None = None,
     env: str | None = None,
     url: str | None = None,
     catalog: str | None = None,
@@ -65,8 +64,10 @@ def register_gold_tables(
     there is no Trino-side ``register_table`` step: publishing the external
     Delta UniForm table via UC's Delta API is the registration.
     """
+    binding = load_binding(domain)
+    tables = tuple(tables) if tables is not None else binding.gold_tables
     env = env or os.environ.get("ENV", "dev")
-    catalog = catalog or f"{domain}_{env}"
+    catalog = catalog or binding.catalog_name(env)
     uc_url = catalog_url or os.environ.get("UNITY_CATALOG_URL")
     if uc_url:
         for table in tables:
@@ -104,8 +105,8 @@ def register_gold_tables(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--domain", default=os.environ.get("DOMAIN", DEFAULT_DOMAIN))
-    parser.add_argument("--tables", default=",".join(DEFAULT_TABLES))
+    parser.add_argument("--domain", choices=available_domains(), required=True)
+    parser.add_argument("--tables", default=None)
     parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
     parser.add_argument(
         "--catalog-url", default=os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
@@ -113,7 +114,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     counts = register_gold_tables(
         domain=args.domain,
-        tables=tuple(t for t in args.tables.split(",") if t),
+        tables=tuple(t for t in args.tables.split(",") if t) if args.tables else None,
         env=args.env,
         catalog_url=args.catalog_url,
     )

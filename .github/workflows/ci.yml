@@ -91,9 +91,9 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-unit-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
-            spark-maven-${{ runner.os }}-
+            spark-maven-${{ runner.os }}-unit-
       - name: Run selected tests
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
@@ -131,9 +131,9 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-${{ matrix.services }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
-            spark-maven-${{ runner.os }}-
+            spark-maven-${{ runner.os }}-${{ matrix.services }}-
       - name: Prepare local lake directory
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: mkdir -p data/lake
@@ -322,9 +322,9 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-pipeline-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
-            spark-maven-${{ runner.os }}-
+            spark-maven-${{ runner.os }}-pipeline-
       - name: Run selected tests
         env:
           JOB_NAME: ${{ matrix.name }}

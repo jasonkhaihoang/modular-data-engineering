@@ -4,12 +4,11 @@ import json
 import urllib.error
 import urllib.request
 
-DEFAULT_DOMAIN = "shipping"
 DEFAULT_ENV = "dev"
 CATALOG = "unity"
 
 
-def catalog_name(domain: str = DEFAULT_DOMAIN, env: str = DEFAULT_ENV, catalog: str | None = None) -> str:
+def catalog_name(domain: str, env: str = DEFAULT_ENV, catalog: str | None = None) -> str:
     return catalog or f"{domain}_{env}"
 
 
@@ -143,7 +142,7 @@ def register_external(
 
 
 def list_tables(
-    base_url: str, catalog: str = "shipping_dev", schema: str = "", *, token: str | None = None
+    base_url: str, catalog: str, schema: str = "", *, token: str | None = None
 ) -> list[str]:
     if schema:
         paths = [f"/api/2.1/unity-catalog/tables?catalog_name={catalog}&schema_name={schema}"]
@@ -172,7 +171,7 @@ def list_tables(
 
 def uc_name(
     logical_table: str,
-    domain: str = DEFAULT_DOMAIN,
+    domain: str,
     env: str = DEFAULT_ENV,
     catalog: str | None = None,
 ) -> str:

@@ -96,7 +96,7 @@ def test_schema_change_rebuilds_destination(spark, tmp_path):
         mode="overwrite",
     )
 
-    batch.run_dbt("run", select="silver_vessels", lake_root=lake)
+    batch.run_dbt("run", select="silver_vessels", lake_root=lake, project="shipping")
 
     df = read_table(spark, lake, "shipping", "silver", "vessels")
     assert set(VESSEL_COLS) <= set(df.columns)
@@ -122,7 +122,9 @@ def test_scd2_snapshot(spark, tmp_path):
         mode="overwrite",
         change_data_feed=True,
     )
-    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    batch.run_dbt(
+        "run", select="silver_port_reference_history", lake_root=lake, project="shipping"
+    )
 
     def snapshot():
         df = read_table(spark, lake, "shipping", "silver", "port_reference_history")
@@ -149,7 +151,9 @@ def test_scd2_snapshot(spark, tmp_path):
         mode="append",
         change_data_feed=True,
     )
-    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    batch.run_dbt(
+        "run", select="silver_port_reference_history", lake_root=lake, project="shipping"
+    )
     after_change = snapshot()
     assert [(r[0], r[1], r[2], r[3]) for r in after_change] == [
         ("NLRTM", 2024, 2, True),
@@ -161,7 +165,9 @@ def test_scd2_snapshot(spark, tmp_path):
     current = [r for r in after_change if r[0] == "SGSIN" and r[2] == 3][0]
     assert current[4] is None
 
-    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    batch.run_dbt(
+        "run", select="silver_port_reference_history", lake_root=lake, project="shipping"
+    )
     assert snapshot() == after_change
 
     writers.write_delta(
@@ -172,7 +178,9 @@ def test_scd2_snapshot(spark, tmp_path):
         mode="append",
         change_data_feed=True,
     )
-    batch.run_dbt("run", select="silver_port_reference_history", lake_root=lake)
+    batch.run_dbt(
+        "run", select="silver_port_reference_history", lake_root=lake, project="shipping"
+    )
     assert [(r[0], r[1], r[2], r[3]) for r in snapshot()] == [
         ("NLRTM", 2024, 2, False),
         ("NLRTM", 2024, 4, True),
