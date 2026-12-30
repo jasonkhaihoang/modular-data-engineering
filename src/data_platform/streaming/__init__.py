@@ -1,5 +1,6 @@
 """Streaming platform: CDC bronze ingest, Delta CDF RT products, native Iceberg sink."""
 
+from data_platform.streaming.delta_rt_sink import DeltaRtSink
 from data_platform.streaming.iceberg import (
     DEFAULT_CATALOG,
     ICEBERG_SPARK_PACKAGE,
@@ -7,6 +8,7 @@ from data_platform.streaming.iceberg import (
     create_table_sql,
     is_native_iceberg_sql,
 )
+from data_platform.streaming.iceberg_rt_sink import IcebergRtSink
 from data_platform.streaming.ingest import (
     BRONZE_TRIGGER,
     QUARANTINE_COLUMNS,
@@ -20,8 +22,6 @@ from data_platform.streaming.rt import (
     DEFAULT_TRIGGER_MINUTES,
     MAX_TRIGGER_MINUTES,
     MIN_TRIGGER_MINUTES,
-    DeltaRtSink,
-    IcebergRtSink,
     RtProduct,
     apply_rt_micro_batch,
     assert_streaming_owned,
@@ -31,6 +31,7 @@ from data_platform.streaming.rt import (
     upsert_merge_sql,
     validate_trigger_minutes,
 )
+from data_platform.streaming.rt_sink import RtSink
 
 __all__ = [
     "BRONZE_TRIGGER",
@@ -44,6 +45,7 @@ __all__ = [
     "MIN_TRIGGER_MINUTES",
     "QUARANTINE_COLUMNS",
     "RtProduct",
+    "RtSink",
     "apply_rt_micro_batch",
     "assert_streaming_owned",
     "catalog_conf",

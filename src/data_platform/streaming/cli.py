@@ -28,8 +28,9 @@ from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import KAFKA_SPARK_PACKAGE, get_spark
 from data_platform.streaming import health
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
+from data_platform.streaming.iceberg_rt_sink import IcebergRtSink
 from data_platform.streaming.ingest import BRONZE_TRIGGER, stream_bronze
-from data_platform.streaming.rt import IcebergRtSink, stream_rt
+from data_platform.streaming.rt import stream_rt
 
 
 def _bindings(domain: str):
@@ -77,15 +78,16 @@ def run_bronze_job(args) -> dict:
         extra_conf={"spark.sql.session.timeZone": "UTC"},
     )
     try:
+        store = DeltaStore(spark, layout)
         query = stream_bronze(
             spark,
+            store=store,
             domain=args.domain,
             entity=args.entity,
             contract=load_contract(contract_name),
             contract_name=contract_name,
             gate=gate,
             checkpoint_dir=checkpoint,
-            lake_root=root,
             bootstrap=args.bootstrap,
             trigger=args.trigger,
             available_now=args.available_now,
@@ -134,7 +136,6 @@ def run_rt_job(args) -> dict:
         extra_conf=conf,
     )
     try:
-        store = DeltaStore(spark, layout)
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
         checkpoint = args.checkpoint or (
             root / args.domain / "_streaming" / "checkpoints" / f"{product.entity}-rt"
@@ -142,7 +143,6 @@ def run_rt_job(args) -> dict:
         query = stream_rt(
             spark,
             product,
-            store=store,
             sink=sink,
             checkpoint_dir=checkpoint,
             available_now=args.available_now,
@@ -204,20 +204,22 @@ def run_ingest_service(args) -> dict:
     checkpoint_root = Path(
         args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
     )
+    root = _lake_root(args)
     queries = []
     try:
+        store = DeltaStore(spark, AddressLayout(args.domain, root))
         for entity in sorted(topics):
             checkpoint = checkpoint_root / f"{entity}-bronze"
             queries.append(
                 stream_bronze(
                     spark,
+                    store=store,
                     domain=args.domain,
                     entity=entity,
                     contract=load_contract(contract_name),
                     contract_name=contract_name,
                     gate=gate,
                     checkpoint_dir=checkpoint,
-                    lake_root=_lake_root(args),
                     bootstrap=args.bootstrap,
                     trigger=args.trigger,
                     available_now=args.available_now,
@@ -273,7 +275,6 @@ def run_transform_service(args) -> dict:
         args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
     )
     layout = AddressLayout(args.domain, _lake_root(args))
-    store = DeltaStore(spark, layout)
     sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
     queries = []
     try:
@@ -284,7 +285,6 @@ def run_transform_service(args) -> dict:
                 stream_rt(
                     spark,
                     product,
-                    store=store,
                     sink=sink,
                     checkpoint_dir=checkpoint,
                     available_now=args.available_now,

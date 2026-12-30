@@ -15,7 +15,6 @@ import pytest
 from delta.tables import DeltaTable
 
 from data_platform.io import writers
-from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.streaming import DeltaRtSink, stream_rt
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
@@ -93,12 +92,12 @@ def _merge_presentations(spark, path, rows):
     )
 
 
-def _run_available_now(spark, product, store, sink, checkpoint_dir, **kwargs):
+def _run_available_now(spark, product, layout, sink, checkpoint_dir, **kwargs):
     query = stream_rt(
         spark,
         product,
-        store=store,
         sink=sink,
+        layout=layout,
         checkpoint_dir=checkpoint_dir,
         available_now=True,
         **kwargs,
@@ -124,18 +123,11 @@ def _finance_queue(spark, sink):
     }
 
 
-@pytest.fixture(scope="module")
-def separate_session(spark):
-    # Distinct SparkSession (same JVM context) passed to DeltaStore so the job
-    # must use the streaming batch session for snapshot reads/temp views.
-    return spark.newSession()
-
-
 @pytest.mark.tc("TC-59", "TC-60", "TC-80")
-def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
+def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, tmp_path):
     """TC-59, TC-60: real stream_rt job resolves snapshots, merges keys, resumes checkpoint, replays."""
     lake = tmp_path / "lake"
-    store = DeltaStore(separate_session, AddressLayout("shipping", lake))
+    layout = AddressLayout("shipping", lake)
     events_path = lake / "shipping" / "silver" / "container_events"
     voyages_path = lake / "shipping" / "silver" / "voyages"
     _write_versions(spark, events_path, EVENT_COLS, [SHIPPING_EVENTS_V0, SHIPPING_EVENTS_V1])
@@ -144,7 +136,7 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
     sink = DeltaRtSink(tmp_path / "sink")
     checkpoint = tmp_path / "checkpoint"
 
-    _run_available_now(spark, SHIPPING_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, SHIPPING_PRODUCT, layout, sink, checkpoint)
     stored = _sink_table(spark, sink, SHIPPING_PRODUCT)
     assert stored.count() == 2
     assert stored.select("locode", "month").distinct().count() == 2
@@ -167,7 +159,7 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
         mode="append",
         change_data_feed=True,
     )
-    _run_available_now(spark, SHIPPING_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, SHIPPING_PRODUCT, layout, sink, checkpoint)
     stored = _sink_table(spark, sink, SHIPPING_PRODUCT)
     assert stored.count() == 2
     assert stored.select("locode", "month").distinct().count() == 2
@@ -176,12 +168,12 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
     assert float(sgsin["avg_dwell_hrs"]) == 48.0
 
     # Restarting the same checkpoint again with no new data is a no-op.
-    _run_available_now(spark, SHIPPING_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, SHIPPING_PRODUCT, layout, sink, checkpoint)
     assert _sink_table(spark, sink, SHIPPING_PRODUCT).count() == 2
 
     # Replaying the same CDF window from a fresh checkpoint MERGEs idempotently.
     _run_available_now(
-        spark, SHIPPING_PRODUCT, store, sink, tmp_path / "checkpoint_replay", starting_version=2
+        spark, SHIPPING_PRODUCT, layout, sink, tmp_path / "checkpoint_replay", starting_version=2
     )
     replayed = _sink_table(spark, sink, SHIPPING_PRODUCT)
     assert replayed.count() == 2
@@ -190,17 +182,17 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
 
 
 @pytest.mark.tc("TC-59", "TC-60", "TC-79")
-def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
+def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, tmp_path):
     """TC-79: finance ops queue resolves snapshots, updates reason, retracts formatted-out rows, replays."""
     lake = tmp_path / "lake"
-    store = DeltaStore(separate_session, AddressLayout("finance", lake))
+    layout = AddressLayout("finance", lake)
     pres_path = lake / "finance" / "silver" / "presentations"
     _write_versions(spark, pres_path, PRES_COLS, [FINANCE_PRES_V0])
 
     sink = DeltaRtSink(tmp_path / "sink")
     checkpoint = tmp_path / "checkpoint"
 
-    _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, FINANCE_PRODUCT, layout, sink, checkpoint)
     queue = _finance_queue(spark, sink)
     assert set(queue) == {"P1", "P2"}
     assert queue["P1"] == ("CARRIER_DELAY", "BILL_OF_LADING", "LATE_PRESENTATION")
@@ -209,7 +201,7 @@ def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, separate_ses
 
     # Version 1: P1 reason update, P2 leaves the B/L filter, P6 enters the queue.
     _merge_presentations(spark, pres_path, FINANCE_PRES_V1)
-    _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, FINANCE_PRODUCT, layout, sink, checkpoint)
     queue = _finance_queue(spark, sink)
     assert set(queue) == {"P1", "P6"}
     assert queue["P1"] == ("PORT_DELAY", "BILL_OF_LADING", "LATE_PRESENTATION")
@@ -217,12 +209,12 @@ def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, separate_ses
     assert _sink_table(spark, sink, FINANCE_PRODUCT).count() == 2
 
     # Restarting the same checkpoint with no new data is a no-op.
-    _run_available_now(spark, FINANCE_PRODUCT, store, sink, checkpoint)
+    _run_available_now(spark, FINANCE_PRODUCT, layout, sink, checkpoint)
     assert _finance_queue(spark, sink) == queue
 
     # Replaying the same CDF window from a fresh checkpoint is idempotent.
     _run_available_now(
-        spark, FINANCE_PRODUCT, store, sink, tmp_path / "checkpoint_replay", starting_version=1
+        spark, FINANCE_PRODUCT, layout, sink, tmp_path / "checkpoint_replay", starting_version=1
     )
     replayed = _finance_queue(spark, sink)
     assert replayed == queue

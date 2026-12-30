@@ -13,6 +13,8 @@ import pytest
 from data_platform.cdc.producer import CdcProducer
 from data_platform.cdc.schema import avro_schema_from_odcs
 from data_platform.io import paths, writers
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.streaming import (
     DeltaRtSink,
     apply_rt_micro_batch,
@@ -250,15 +252,16 @@ def test_bronze_cdf_replay_idempotent(spark, tmp_path):
         rows, "topic string, partition int, offset long, key binary, value binary"
     )
     lake = tmp_path / "lake"
+    store = DeltaStore(spark, AddressLayout("shipping", lake))
     valid1, q1 = run_bronze_micro_batch(
         batch,
         0,
+        store=store,
         contract=contract,
         domain="shipping",
         entity="container_events",
         contract_name="source_container_events",
         gate=shipping_gate,
-        lake_root=lake,
     )
     assert valid1.count() == 1
     assert q1.count() == 1
@@ -271,12 +274,12 @@ def test_bronze_cdf_replay_idempotent(spark, tmp_path):
     run_bronze_micro_batch(
         batch,
         0,
+        store=store,
         contract=contract,
         domain="shipping",
         entity="container_events",
         contract_name="source_container_events",
         gate=shipping_gate,
-        lake_root=lake,
     )
     assert spark.read.format("delta").load(str(bronze)).count() == 1
     assert spark.read.format("delta").load(str(quarantine)).count() == 1
