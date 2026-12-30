@@ -26,7 +26,15 @@ class MemoryStore:
         self._persisted.append(cached)
         return cached
 
-    def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
+    def write(
+        self,
+        table: str,
+        df: DataFrame,
+        mode: str = "overwrite",
+        *,
+        change_data_feed: bool | None = None,
+        options: dict[str, str] | None = None,
+    ) -> None:
         view = self._view(table)
         if mode == "append" and view in self._views:
             df = self._spark.table(view).union(df)

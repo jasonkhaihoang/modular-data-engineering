@@ -61,17 +61,28 @@ class DeltaStore:
             return self._spark.catalog.tableExists(f"{self._catalog}.{layer}.{entity}")
         return (path / "_delta_log").exists()
 
-    def write(self, table: str, df: DataFrame, mode: str = "overwrite") -> None:
+    def write(
+        self,
+        table: str,
+        df: DataFrame,
+        mode: str = "overwrite",
+        *,
+        change_data_feed: bool | None = None,
+        options: dict[str, str] | None = None,
+    ) -> None:
         path = self.path(table)
         if table.startswith("raw_"):
             writers.write_parquet(df, path, mode)
             return
+        writer_options = dict(options or {})
+        if mode == "append":
+            writer_options.setdefault("mergeSchema", "true")
         writers.write_delta(
             df,
             path,
             mode,
-            change_data_feed=self._cdf_layer(table),
-            options={"mergeSchema": "true"} if mode == "append" else None,
+            change_data_feed=self._cdf_layer(table) if change_data_feed is None else change_data_feed,
+            options=writer_options or None,
         )
         self._register(table, df)
 

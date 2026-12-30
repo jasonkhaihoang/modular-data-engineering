@@ -31,8 +31,7 @@ from data_platform.cdc.schema import (
     row_avro_schema,
 )
 from data_platform.cdc.topics import topic_name
-from data_platform.io import paths, writers
-from data_platform.io.layout import AddressLayout
+from data_platform.io.table_store import TableStore
 
 BRONZE_TRIGGER = "5 minutes"
 INGEST_TS = "_ingest_ts"
@@ -283,24 +282,15 @@ def split_cdc_batch(
     return valid, quarantine
 
 
-def bronze_path(domain: str, entity: str, lake_root: str | Path | None = None) -> Path:
-    root = Path(lake_root) if lake_root is not None else paths.lake_root_from_env()
-    return AddressLayout(domain, root).layer_path("bronze", entity)
-
-
-def bronze_quarantine_path(domain: str, entity: str, lake_root: str | Path | None = None) -> Path:
-    return bronze_path(domain, f"{entity}_quarantine", lake_root=lake_root)
-
-
 def write_bronze_batch(
     valid: DataFrame,
     quarantine: DataFrame,
     *,
+    store: TableStore,
     domain: str,
     entity: str,
     batch_id: int,
     app_id: str | None = None,
-    lake_root: str | Path | None = None,
 ) -> None:
     """Append a micro-batch to bronze Delta (CDF) + quarantine, idempotent by batch_id."""
     app = app_id or f"{domain}.{entity}.bronze"
@@ -313,17 +303,17 @@ def write_bronze_batch(
         "txnVersion": str(int(batch_id)),
     }
     if not valid.isEmpty():
-        writers.write_delta(
+        store.write(
+            f"bronze_{entity}",
             valid,
-            bronze_path(domain, entity, lake_root=lake_root),
             mode="append",
             change_data_feed=True,
             options=bronze_txn,
         )
     if not quarantine.isEmpty():
-        writers.write_delta(
+        store.write(
+            f"bronze_{entity}_quarantine",
             quarantine,
-            bronze_quarantine_path(domain, entity, lake_root=lake_root),
             mode="append",
             change_data_feed=True,
             options=quarantine_txn,
@@ -334,13 +324,13 @@ def run_bronze_micro_batch(
     batch_df: DataFrame,
     batch_id: int,
     *,
+    store: TableStore,
     contract: dict,
     domain: str,
     entity: str,
     contract_name: str,
     gate: Callable[[DataFrame, str], tuple[DataFrame, DataFrame]],
     now: datetime | None = None,
-    lake_root: str | Path | None = None,
     app_id: str | None = None,
 ) -> tuple[DataFrame, DataFrame]:
     """Shell for `foreachBatch`: split one CDC batch and append to bronze/quarantine."""
@@ -358,11 +348,11 @@ def run_bronze_micro_batch(
     write_bronze_batch(
         valid,
         quarantine,
+        store=store,
         domain=domain,
         entity=entity,
         batch_id=batch_id,
         app_id=app_id,
-        lake_root=lake_root,
     )
     return valid, quarantine
 
@@ -370,13 +360,13 @@ def run_bronze_micro_batch(
 def stream_bronze(
     spark: SparkSession,
     *,
+    store: TableStore,
     domain: str,
     entity: str,
     contract: dict,
     contract_name: str,
     gate: Callable[[DataFrame, str], tuple[DataFrame, DataFrame]],
     checkpoint_dir: str | Path,
-    lake_root: str | Path | None = None,
     bootstrap: str = "localhost:9092",
     topic: str | None = None,
     trigger: str = BRONZE_TRIGGER,
@@ -396,12 +386,12 @@ def stream_bronze(
         lambda batch_df, batch_id: run_bronze_micro_batch(
             batch_df,
             batch_id,
+            store=store,
             contract=contract,
             domain=domain,
             entity=entity,
             contract_name=contract_name,
             gate=gate,
-            lake_root=lake_root,
             app_id=f"{domain}.{entity}.bronze-stream",
         )
     ).option("checkpointLocation", str(checkpoint_dir)).queryName(f"{domain}.{entity}.bronze")

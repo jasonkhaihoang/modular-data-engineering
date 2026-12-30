@@ -10,6 +10,8 @@ from __future__ import annotations
 import pytest
 
 from data_platform.cdc.producer import CdcProducer, CdcRecord
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.streaming.ingest import (
     BRONZE_TRIGGER,
     QUARANTINE_COLUMNS,
@@ -115,8 +117,9 @@ def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
     )
     bronze = tmp_path / "lake" / "shipping" / "bronze" / "container_events"
     q_path = tmp_path / "lake" / "shipping" / "bronze" / "container_events_quarantine"
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path / "lake"))
 
-    write_bronze_batch(valid, quarantine, domain="shipping", entity="container_events", batch_id=0, lake_root=tmp_path / "lake")
+    write_bronze_batch(valid, quarantine, store=store, domain="shipping", entity="container_events", batch_id=0)
     assert spark.read.format("delta").load(str(bronze)).count() == 1
     assert spark.read.format("delta").load(str(q_path)).count() == 1
     props = {
@@ -126,7 +129,7 @@ def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
     assert props.get("delta.enableChangeDataFeed", "").lower() == "true"
 
     # replay the same micro-batch: Delta txn id makes it a no-op
-    write_bronze_batch(valid, quarantine, domain="shipping", entity="container_events", batch_id=0, lake_root=tmp_path / "lake")
+    write_bronze_batch(valid, quarantine, store=store, domain="shipping", entity="container_events", batch_id=0)
     assert spark.read.format("delta").load(str(bronze)).count() == 1
     assert spark.read.format("delta").load(str(q_path)).count() == 1
 
@@ -142,10 +145,10 @@ def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
             gate=enforce_source,
         )[0],
         second.limit(0).selectExpr(*[f"'' as {c}" for c in QUARANTINE_COLUMNS]),
+        store=store,
         domain="shipping",
         entity="container_events",
         batch_id=1,
-        lake_root=tmp_path / "lake",
     )
     assert spark.read.format("delta").load(str(bronze)).count() == 2
     changes = (
@@ -161,15 +164,16 @@ def test_bronze_write_enables_cdf_and_replay_is_idempotent(spark, tmp_path):
 def test_run_bronze_micro_batch_shell(spark, tmp_path):
     """TC-58: shell splits and writes bronze + quarantine via the shared path."""
     batch = _raw_batch(spark, _encoded_records([GOOD, BAD_LOC]) + [b"poison"])
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path / "lake"))
     valid, quarantine = run_bronze_micro_batch(
         batch,
         3,
+        store=store,
         contract=load_contract(SOURCE_CONTRACT),
         domain="shipping",
         entity="container_events",
         contract_name=SOURCE_CONTRACT,
         gate=enforce_source,
-        lake_root=tmp_path / "lake",
     )
     assert valid.count() == 1
     assert quarantine.count() == 2
