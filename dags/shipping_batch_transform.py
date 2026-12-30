@@ -10,6 +10,7 @@ from data_platform.io import paths
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
+from data_platform.verify import failed_checks
 from shipping.binding import BINDING
 from shipping.pipeline import run_gold, run_silver, run_verify
 
@@ -32,9 +33,9 @@ def task_gold():
     run_gold(store=_store())
 
 
-def task_verify():
-    result = run_verify(_store())
-    failed = [k for k, v in result.items() if v is False or (k.endswith("_rows") and v == 0)]
+def task_verify(store=None):
+    result = run_verify(store if store is not None else _store())
+    failed = failed_checks(result)
     if failed:
         raise ValueError(f"verify failed: {failed} :: {result}")
     return result

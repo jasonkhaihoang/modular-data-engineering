@@ -3,12 +3,13 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 from pyspark.sql import DataFrame
-from pyspark.sql import functions as F
 
 from data_platform import batch
 from data_platform.domain_binding import select_batch_entities
@@ -17,11 +18,14 @@ from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
 from data_platform.io.table_store import TableStore
+from data_platform.pipeline import run_batch_pipeline
+from data_platform.verify import VerifySummary, failure_message
 from finance.binding import BINDING
 from finance.bronze.ingest import ingest
 from finance.contracts.check import assert_product
 from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
 from finance.generate.generator import generate_all
+from finance.verify import summarize_gold
 
 CDC_ENTITIES = list(BINDING.cdc_entities)
 BATCH_ENTITIES = list(BINDING.batch_entities)
@@ -129,47 +133,16 @@ def run_gold(
 
 
 def run_verify(store: TableStore) -> dict[str, int | bool]:
-    exposure = store.read("gold_lc_exposure")
-    summary = store.read("gold_portfolio_summary")
-    discrepancies = store.read("gold_document_discrepancies_and_causes")
-    cohorts = (
-        discrepancies.withColumn("month", F.date_trunc("month", F.col("presented_date")))
-        .groupBy("month", "doc_type")
-        .agg(
-            F.count("*").alias("presentation_count"),
-            F.sum(
-                F.when(F.col("discrepancy_code") != "NONE", 1).otherwise(0)
-            ).alias("discrepancy_count"),
-        )
+    return summarize_gold(
+        store.read("gold_lc_exposure"),
+        store.read("gold_portfolio_summary"),
+        store.read("gold_document_discrepancies_and_causes"),
     )
-    invalid_cohorts = cohorts.filter(
-        "presentation_count <= 0 OR discrepancy_count < 0 "
-        "OR discrepancy_count > presentation_count"
-    ).count()
-    out_of_bounds_rates = cohorts.filter(
-        "100.0 * discrepancy_count / presentation_count < 0 "
-        "OR 100.0 * discrepancy_count / presentation_count > 100"
-    ).count()
-    invalid_fields = discrepancies.filter(
-        "presentation_id IS NULL OR presented_date IS NULL "
-        "OR doc_type NOT IN ('INVOICE', 'BILL_OF_LADING', 'INSURANCE', 'PACKING_LIST') "
-        "OR discrepancy_code NOT IN "
-        "('NONE', 'LATE_PRESENTATION', 'AMOUNT_MISMATCH', 'MISSING_DOCUMENT') "
-        "OR (discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
-        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)"
-    ).count()
-    return {
-        "lc_exposure_rows": exposure.count(),
-        "portfolio_summary_rows": summary.count(),
-        "document_discrepancies_and_causes_rows": discrepancies.count(),
-        "amounts_ok": exposure.filter("total_issued < 0 OR total_drawn < 0").count() == 0
-        and summary.filter("issued_amount < 0 OR drawn_amount < 0").count() == 0,
-        "utilization_ok": exposure.filter("utilization_pct < 0 OR utilization_pct > 100").count()
-        == 0
-        and summary.filter("utilization_pct < 0 OR utilization_pct > 100").count() == 0,
-        "discrepancy_fields_ok": invalid_fields == 0,
-        "discrepancy_rate_ok": invalid_cohorts == 0 and out_of_bounds_rates == 0,
-    }
+
+
+def _register_silver(store: TableStore) -> None:
+    for table in SILVER_TABLES:
+        store.register(table)
 
 
 def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
@@ -225,73 +198,68 @@ def run_synthetic(
             shutil.rmtree(lake, ignore_errors=True)
 
 
-def run_demo_cli(
+def _run_pipeline(
+    *,
+    app_name: str,
+    catalog_url: str | None,
+    env: str | None,
+    demo: bool,
+    seed: int = 7,
+    scale: str = "tiny",
+) -> VerifySummary:
+    env = env or os.environ.get("ENV", "dev")
+    catalog = BINDING.catalog_name(env)
+    if catalog_url:
+        uc.ensure_catalog(catalog_url, catalog)
+    spark = get_spark(app_name, catalog_url=catalog_url, catalog=catalog)
+    store = DeltaStore(
+        spark,
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
+    try:
+        ingest_fn = (lambda s: run_demo(spark, s, seed, scale)) if demo else run_batch_ingest
+        return run_batch_pipeline(
+            store,
+            ingest=ingest_fn,
+            run_silver=run_silver,
+            register_silver=_register_silver,
+            run_gold=lambda s: run_gold(store=s),
+            run_verify=run_verify,
+        )
+    finally:
+        spark.stop()
+        batch.stop_thrift_server()
+
+
+def run_test_cli(
     seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
-) -> None:
-    env = env or os.environ.get("ENV", "dev")
-    catalog = BINDING.catalog_name(env)
-    if catalog_url:
-        uc.ensure_catalog(catalog_url, catalog)
-    spark = get_spark("finance-mart-demo", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(
-        spark,
-        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
-        env=env,
+) -> VerifySummary:
+    return _run_pipeline(
+        app_name="finance-mart-demo",
         catalog_url=catalog_url,
-    )
-    try:
-        run_demo(spark, store, seed, scale)
-        run_silver()
-        for table in SILVER_TABLES:
-            store.register(table)
-        run_gold(store=store)
-        result = run_verify(store)
-        failed = [
-            k
-            for k, v in result.items()
-            if v is False or (k.endswith("_rows") and v == 0)
-        ]
-        if failed:
-            raise ValueError(f"verify failed: {failed} :: {result}")
-    finally:
-        spark.stop()
-        batch.stop_thrift_server()
-
-
-def run_real(
-    catalog_url: str | None = None, env: str | None = None
-) -> None:
-    env = env or os.environ.get("ENV", "dev")
-    catalog = BINDING.catalog_name(env)
-    if catalog_url:
-        uc.ensure_catalog(catalog_url, catalog)
-    spark = get_spark("finance-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(
-        spark,
-        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
-        catalog_url=catalog_url,
+        demo=True,
+        seed=seed,
+        scale=scale,
     )
-    try:
-        run_batch_ingest(store)
-        run_silver()
-        for table in SILVER_TABLES:
-            store.register(table)
-        run_gold(store=store)
-        result = run_verify(store)
-        failed = [
-            k
-            for k, v in result.items()
-            if v is False or (k.endswith("_rows") and v == 0)
-        ]
-        if failed:
-            raise ValueError(f"verify failed: {failed} :: {result}")
-    finally:
-        spark.stop()
-        batch.stop_thrift_server()
 
 
-def main(argv: list[str] | None = None) -> None:
+def run_real(catalog_url: str | None = None, env: str | None = None) -> VerifySummary:
+    return _run_pipeline(
+        app_name="finance-mart-pipeline",
+        catalog_url=catalog_url,
+        env=env,
+        demo=False,
+    )
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    pipeline_runner: Callable[[argparse.Namespace], VerifySummary] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(prog="finance-mart")
     parser.add_argument("--demo", action="store_true", help="local/test seeded demo path")
     parser.add_argument("--seed", type=int, default=7)
@@ -299,11 +267,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
     args = parser.parse_args(argv)
-    if args.demo:
-        run_demo_cli(args.seed, args.scale, args.catalog_url, args.env)
+    if pipeline_runner is not None:
+        result = pipeline_runner(args)
+    elif args.demo:
+        result = run_test_cli(args.seed, args.scale, args.catalog_url, args.env)
     else:
-        run_real(args.catalog_url, args.env)
+        result = run_real(args.catalog_url, args.env)
+    message = failure_message(result)
+    if message:
+        print(message, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

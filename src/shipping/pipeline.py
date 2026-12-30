@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -16,12 +18,15 @@ from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
 from data_platform.io.table_store import TableStore
+from data_platform.pipeline import run_batch_pipeline
+from data_platform.verify import VerifySummary, failure_message
 from data_platform.watermark import ingest_watermark
 from shipping.binding import BINDING
 from shipping.bronze.ingest import ingest
 from shipping.contracts.check import assert_product, enforce_source
 from shipping.generate import CPPI_COLUMNS, EVENT_COLUMNS, VESSEL_COLUMNS, VOYAGE_COLUMNS
 from shipping.generate.generator import generate_all
+from shipping.verify import summarize_gold
 
 CDC_ENTITIES = list(BINDING.cdc_entities)
 BATCH_ENTITIES = list(BINDING.batch_entities)
@@ -163,18 +168,16 @@ def run_gold(
 
 
 def run_verify(store: TableStore) -> dict[str, int | bool]:
-    perf = store.read("gold_port_performance")
-    journeys = store.read("gold_container_journeys")
-    result: dict[str, int | bool] = {
-        "port_performance_rows": perf.count(),
-        "voyage_economics_rows": store.read("gold_voyage_economics").count(),
-        "container_journeys_rows": journeys.count(),
-    }
-    result["dwell_ok"] = perf.filter("avg_dwell_hrs < 0").count() == 0
-    result["on_time_ok"] = perf.filter("on_time_pct < 0 OR on_time_pct > 100").count() == 0
-    result["teu_ok"] = perf.filter("total_teu <= 0").count() == 0
-    result["journeys_ok"] = journeys.filter("total_dwell_hrs < 0 OR transship_count < 0").count() == 0
-    return result
+    return summarize_gold(
+        store.read("gold_port_performance"),
+        store.read("gold_voyage_economics"),
+        store.read("gold_container_journeys"),
+    )
+
+
+def _register_silver(store: TableStore) -> None:
+    for table in SILVER_TABLES:
+        store.register(table)
 
 
 def run_streaming_health(store: TableStore) -> dict[str, int | bool | str]:
@@ -231,83 +234,85 @@ def run_synthetic(
             shutil.rmtree(lake, ignore_errors=True)
 
 
-def run_demo_cli(
+def _run_pipeline(
+    *,
+    app_name: str,
+    catalog_url: str | None,
+    env: str | None,
+    demo: bool,
+    seed: int = 7,
+    scale: str = "tiny",
+) -> VerifySummary:
+    env = env or os.environ.get("ENV", "dev")
+    catalog = BINDING.catalog_name(env)
+    spark = get_spark(app_name, catalog_url=catalog_url, catalog=catalog)
+    store = DeltaStore(
+        spark,
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
+    try:
+        ingest_fn = (lambda s: run_demo(spark, s, seed, scale)) if demo else run_batch_ingest
+        return run_batch_pipeline(
+            store,
+            ingest=ingest_fn,
+            run_silver=run_silver,
+            register_silver=_register_silver,
+            run_gold=lambda s: run_gold(store=s),
+            run_verify=run_verify,
+        )
+    finally:
+        spark.stop()
+        batch.stop_thrift_server()
+
+
+def run_test_cli(
     seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
-) -> None:
-    env = env or os.environ.get("ENV", "dev")
-    catalog = BINDING.catalog_name(env)
-    spark = get_spark("shipping-mart-demo", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(
-        spark,
-        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
-        env=env,
+) -> VerifySummary:
+    return _run_pipeline(
+        app_name="shipping-mart-demo",
         catalog_url=catalog_url,
-    )
-    try:
-        run_demo(spark, store, seed, scale)
-        run_silver()
-        for table in SILVER_TABLES:
-            store.register(table)
-        run_gold(store=store)
-        result = run_verify(store)
-        failed = [
-            k
-            for k, v in result.items()
-            if v is False or (k.endswith("_rows") and v == 0)
-        ]
-        if failed:
-            raise ValueError(f"verify failed: {failed} :: {result}")
-    finally:
-        spark.stop()
-        batch.stop_thrift_server()
-
-
-def run_real(
-    catalog_url: str | None = None, env: str | None = None
-) -> None:
-    env = env or os.environ.get("ENV", "dev")
-    catalog = BINDING.catalog_name(env)
-    spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(
-        spark,
-        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
-        catalog_url=catalog_url,
+        demo=True,
+        seed=seed,
+        scale=scale,
     )
-    try:
-        run_batch_ingest(store)
-        run_silver()
-        for table in SILVER_TABLES:
-            store.register(table)
-        run_gold(store=store)
-        result = run_verify(store)
-        failed = [
-            k
-            for k, v in result.items()
-            if v is False or (k.endswith("_rows") and v == 0)
-        ]
-        if failed:
-            raise ValueError(f"verify failed: {failed} :: {result}")
-    finally:
-        spark.stop()
-        batch.stop_thrift_server()
 
 
-def main(argv: list[str] | None = None) -> None:
+def run_real(catalog_url: str | None = None, env: str | None = None) -> VerifySummary:
+    return _run_pipeline(
+        app_name="shipping-mart-pipeline",
+        catalog_url=catalog_url,
+        env=env,
+        demo=False,
+    )
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    pipeline_runner: Callable[[argparse.Namespace], VerifySummary] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(prog="shipping-mart")
     parser.add_argument("--demo", action="store_true", help="local/test seeded demo path")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
-    parser.add_argument(
-        "--catalog-url", default=os.environ.get("UNITY_CATALOG_URL")
-    )
+    parser.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     parser.add_argument("--env", default=os.environ.get("ENV", "dev"))
     args = parser.parse_args(argv)
-    if args.demo:
-        run_demo_cli(args.seed, args.scale, args.catalog_url, args.env)
+    if pipeline_runner is not None:
+        result = pipeline_runner(args)
+    elif args.demo:
+        result = run_test_cli(args.seed, args.scale, args.catalog_url, args.env)
     else:
-        run_real(args.catalog_url, args.env)
+        result = run_real(args.catalog_url, args.env)
+    message = failure_message(result)
+    if message:
+        print(message, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
