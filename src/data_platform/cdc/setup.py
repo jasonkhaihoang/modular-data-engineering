@@ -2,11 +2,11 @@
 
 Usage::
 
-    PYTHONPATH=src python -m data_platform.cdc.setup --domain shipping \
+    PYTHONPATH=src python -m data_platform.cdc.setup --domain <domain> \
         --bootstrap localhost:9092 \
         --registry-url http://localhost:8088/apis/ccompat/v7 \
         --connect-url http://localhost:8083 \
-        --connector cdc/debezium/shipping-connector.json
+        --connector cdc/debezium/<domain>-connector.json
 
 Steps (idempotent):
 1. create one Kafka topic per source table (default 3 partitions, natural-key config),
@@ -19,14 +19,15 @@ from __future__ import annotations
 
 import argparse
 import json
-from importlib import import_module
 import urllib.error
 import urllib.request
+from importlib import import_module
 from pathlib import Path
 
 from data_platform.cdc.registry import SchemaRegistryClient
 from data_platform.cdc.schema import alignment_errors, avro_schema_from_odcs
 from data_platform.cdc.topics import DEFAULT_BOOTSTRAP, ensure_topics, kafka_available
+from data_platform.domain_binding import available_domains, load_binding
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -37,12 +38,9 @@ def domain_catalog(domain: str):
     Domain modules are resolved dynamically so the shared platform package
     never imports a domain package at module load (domain isolation rule).
     """
-    if domain not in ("shipping", "finance"):
-        raise ValueError(f"unknown domain: {domain}")
-    cdc = import_module(f"{domain}.cdc")
-    check = import_module(f"{domain}.contracts.check")
-    source_contract = cdc.SOURCE_CONTRACT
-    return check.load_contract(source_contract), cdc.TOPICS, source_contract
+    binding = load_binding(domain)
+    check = import_module(f"{binding.domain}.contracts.check")
+    return check.load_contract(binding.source_contract), dict(binding.topics), binding.source_contract
 
 
 def register_connector(connect_url: str, config: dict, timeout: int = 20) -> str:
@@ -129,7 +127,7 @@ def setup_domain(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="data_platform.cdc.setup")
-    parser.add_argument("--domain", choices=["shipping", "finance"], required=True)
+    parser.add_argument("--domain", choices=available_domains(), required=True)
     parser.add_argument("--bootstrap", default="localhost:9092")
     parser.add_argument(
         "--registry-url", default="http://localhost:8088/apis/ccompat/v7"

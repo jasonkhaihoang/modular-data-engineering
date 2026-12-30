@@ -31,7 +31,7 @@ def uc_store(spark, tmp_path_factory):
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
     root = tmp_path_factory.mktemp("uc_lake")
     for table in PROBE_TABLES:
-        uc.delete_table(CATALOG_URL, uc.uc_name(table))
+        uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="shipping"))
     store = DeltaStore(
         spark, AddressLayout("shipping", root), env="dev", catalog_url=CATALOG_URL
     )
@@ -45,14 +45,14 @@ def uc_store(spark, tmp_path_factory):
         yield store
     finally:
         for table in PROBE_TABLES:
-            uc.delete_table(CATALOG_URL, uc.uc_name(table))
+            uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="shipping"))
 
 
 @pytest.mark.tc("TC-27")
 def test_uc_tables_registered_with_managed_locations(uc_store):
-    tables = uc.list_tables(CATALOG_URL)
+    tables = uc.list_tables(CATALOG_URL, catalog="shipping_dev")
     for table in PROBE_TABLES:
-        assert uc.uc_name(table) in tables
+        assert uc.uc_name(table, domain="shipping") in tables
     info = uc.get_table(CATALOG_URL, "shipping_dev.gold.uc_probe")
     assert info["data_source_format"] == "DELTA"
     assert info["storage_location"].startswith("file:///")
@@ -63,7 +63,8 @@ def test_uc_spark_reads_three_part_name(uc_store):
     script = (
         "import os\n"
         "from data_platform.io.spark import get_spark\n"
-        "spark = get_spark('uc-three-part', catalog_url=os.environ['UNITY_CATALOG_URL'])\n"
+        "spark = get_spark('uc-three-part', catalog_url=os.environ['UNITY_CATALOG_URL'], "
+        "catalog='shipping_dev')\n"
         "print('COUNT=' + str(spark.table('shipping_dev.gold.uc_probe').count()))\n"
         "spark.stop()\n"
     )

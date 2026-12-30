@@ -404,7 +404,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "generate",
         help="Validate a domain's Ossie model and generate its domain-prefixed Cube model",
     )
-    generate.add_argument("--domain", required=True, help="domain name, e.g. shipping")
+    generate.add_argument("--domain", required=True, help="domain name")
     generate.add_argument(
         "--env",
         default=os.environ.get("ENV", "dev"),

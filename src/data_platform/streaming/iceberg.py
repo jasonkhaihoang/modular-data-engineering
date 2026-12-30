@@ -28,7 +28,7 @@ def catalog_conf(
     *,
     alias: str = DEFAULT_CATALOG,
     rest_uri_value: str | None = None,
-    warehouse: str = "shipping_dev",
+    warehouse: str,
     token: str | None = None,
     catalog_url: str | None = None,
 ) -> dict[str, str]:

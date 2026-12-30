@@ -11,42 +11,25 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from data_platform import batch
+from data_platform.domain_binding import select_batch_entities
 from data_platform.io import paths, uc
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
 from data_platform.io.table_store import TableStore
+from finance.binding import BINDING
 from finance.bronze.ingest import ingest
-from finance.cdc import CDC_ENTITIES as _CDC_ENTITIES
 from finance.contracts.check import assert_product
 from finance.generate import APPLICANT_COLUMNS, LC_COLUMNS, PRESENTATION_COLUMNS
 from finance.generate.generator import generate_all
-from finance.streaming import RT_TABLES
 
-CDC_ENTITIES = list(_CDC_ENTITIES)
-BATCH_ENTITIES: list[str] = []
-ENTITIES = CDC_ENTITIES
-SILVER_TABLES = [
-    "silver_applicants",
-    "silver_letters_of_credit",
-    "silver_presentations",
-    "silver_applicants_quarantine",
-    "silver_letters_of_credit_quarantine",
-    "silver_presentations_quarantine",
-    "silver_applicants_history",
-]
-GOLD_TABLES = [
-    "gold_lc_exposure",
-    "gold_portfolio_summary",
-    "gold_document_discrepancies_and_causes",
-]
-STREAMING_RT_TABLES = list(RT_TABLES)
-GOLD_ENTITIES = (
-    "lc_exposure",
-    "portfolio_summary",
-    "document_discrepancies_and_causes",
-)
-ENTITY_CONTRACTS = {entity: "source_trade_finance" for entity in ENTITIES}
+CDC_ENTITIES = list(BINDING.cdc_entities)
+BATCH_ENTITIES = list(BINDING.batch_entities)
+ENTITIES = CDC_ENTITIES + BATCH_ENTITIES
+SILVER_TABLES = list(BINDING.silver_tables)
+GOLD_TABLES = list(BINDING.gold_tables)
+STREAMING_RT_TABLES = list(BINDING.rt_tables)
+ENTITY_CONTRACTS = dict(BINDING.entity_contracts)
 COLUMNS = {
     "applicants": APPLICANT_COLUMNS,
     "letters_of_credit": LC_COLUMNS,
@@ -80,18 +63,8 @@ def run_bronze(
 
 
 def validate_batch_sources(entities: list[str] | None = None) -> list[str]:
-    """Finance is CDC-only today; reject any CDC-owned table configured as batch."""
-    selected = list(BATCH_ENTITIES if entities is None else entities)
-    overlap = [entity for entity in selected if entity in CDC_ENTITIES]
-    if overlap:
-        raise ValueError(
-            f"finance batch ingest cannot write CDC-owned bronze entities {overlap}; "
-            "use the CDC streaming ingest service"
-        )
-    unknown = [entity for entity in selected if entity not in ENTITY_CONTRACTS]
-    if unknown:
-        raise ValueError(f"unknown finance batch reference entities {unknown}")
-    return selected
+    """Finance is CDC-only today; reject CDC-owned or unknown batch entities."""
+    return list(select_batch_entities(BINDING, entities))
 
 
 def run_batch_ingest(
@@ -125,7 +98,12 @@ def run_demo(
 
 def run_silver(lake_root: str | Path | None = None, full_refresh: bool = False) -> None:
     """Run the dbt finance silver models (valid, quarantine and SCD2 history)."""
-    batch.run_layer("silver", full_refresh=full_refresh, lake_root=lake_root, project="finance")
+    batch.run_layer(
+        "silver",
+        full_refresh=full_refresh,
+        lake_root=lake_root,
+        project=BINDING.dbt_project,
+    )
 
 
 def run_gold(
@@ -134,7 +112,12 @@ def run_gold(
     store: TableStore | None = None,
 ) -> dict[str, DataFrame]:
     """Run the dbt finance gold models and assert YAML product contracts."""
-    batch.run_layer("gold", full_refresh=full_refresh, lake_root=lake_root, project="finance")
+    batch.run_layer(
+        "gold",
+        full_refresh=full_refresh,
+        lake_root=lake_root,
+        project=BINDING.dbt_project,
+    )
     out: dict[str, DataFrame] = {}
     if store is not None:
         for name in GOLD_TABLES:
@@ -215,10 +198,15 @@ def run_synthetic(
         if lake_root is not None
         else Path(tempfile.mkdtemp(prefix="finance_pipeline_lake_"))
     )
-    store = DeltaStore(spark, AddressLayout("finance", lake))
+    store = DeltaStore(spark, AddressLayout(BINDING.domain, lake))
     try:
         run_demo(spark, store, seed, scale, now=now)
-        batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake, project="finance")
+        batch.run_dbt(
+            "run",
+            select="tag:silver tag:gold",
+            lake_root=lake,
+            project=BINDING.dbt_project,
+        )
         out: dict[str, DataFrame] = {}
         for logical, layer, entity in (
             ("bronze_applicants", "bronze", "applicants"),
@@ -240,13 +228,13 @@ def run_demo_cli(
     seed: int = 7, scale: str = "tiny", catalog_url: str | None = None, env: str | None = None
 ) -> None:
     env = env or os.environ.get("ENV", "dev")
-    catalog = f"finance_{env}"
+    catalog = BINDING.catalog_name(env)
     if catalog_url:
         uc.ensure_catalog(catalog_url, catalog)
     spark = get_spark("finance-mart-demo", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(
         spark,
-        AddressLayout("finance", paths.lake_root_from_env()),
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
         catalog_url=catalog_url,
     )
@@ -273,13 +261,13 @@ def run_real(
     catalog_url: str | None = None, env: str | None = None
 ) -> None:
     env = env or os.environ.get("ENV", "dev")
-    catalog = f"finance_{env}"
+    catalog = BINDING.catalog_name(env)
     if catalog_url:
         uc.ensure_catalog(catalog_url, catalog)
     spark = get_spark("finance-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
     store = DeltaStore(
         spark,
-        AddressLayout("finance", paths.lake_root_from_env()),
+        AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=env,
         catalog_url=catalog_url,
     )

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from data_platform.domain_binding import available_domains
 from data_platform.semantic.inputs import (
     CONTRACT_FILE,
     SEMANTIC_ROOT,
@@ -38,7 +39,7 @@ DASHBOARDS_ROOT = REPO_ROOT / "dashboards"
 PROTOTYPE_FILENAME = "prototype.yaml"
 GOVERNED_FILENAME = "governed.yaml"
 RT_DASHBOARD_FILENAME = "operations_rt.yaml"
-DOMAINS = ("shipping", "finance")
+DOMAINS = available_domains()
 CHART_KINDS = frozenset({"kpi", "table", "bar"})
 FILTER_OPERATORS = frozenset({"is_not_null"})
 SOURCE_KINDS = frozenset({"prototype", "governed", "rt"})

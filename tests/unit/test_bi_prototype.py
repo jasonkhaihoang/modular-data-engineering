@@ -84,12 +84,13 @@ def _metrics(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 def test_prototype_specs_cover_both_domains_with_semantic_members_only():
     specs = load_prototype_specs()
-    assert tuple(spec.domain for spec in specs) == ("shipping", "finance")
-    assert tuple(spec.id for spec in specs) == (
+    by_domain = {spec.domain: spec for spec in specs}
+    assert set(by_domain) == {"shipping", "finance"}
+    assert {spec.id for spec in specs} == {
         "shipping_port_performance",
         "finance_document_discrepancies",
-    )
-    shipping, finance = specs
+    }
+    shipping, finance = by_domain["shipping"], by_domain["finance"]
     assert shipping.semantic_views == ("shipping_port_performance",)
     assert finance.semantic_views == (
         "finance_document_discrepancies",
@@ -516,7 +517,7 @@ def test_prototype_provisioning_and_cleanup_are_repeatable():
         text=True,
     )
     payload = json.loads(result.stdout)
-    assert [item["domain"] for item in payload] == ["shipping", "finance"]
+    assert {item["domain"] for item in payload} == {"shipping", "finance"}
     for item in payload:
         for chart in item["charts"]:
             assert "MEASURE(" in chart["sql"]

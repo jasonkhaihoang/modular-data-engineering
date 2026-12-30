@@ -72,7 +72,10 @@ def test_gold_models_sql(spark, base_lake):
 def test_dbt_schema_tests_pass(base_lake):
     """TC-55: dbt schema/singular tests pass on the fixture."""
     proc = batch.run_dbt(
-        "test", select="tag:silver tag:gold", lake_root=base_lake["lake"]
+        "test",
+        select="tag:silver tag:gold",
+        lake_root=base_lake["lake"],
+        project="shipping",
     )
     assert proc.returncode == 0
 
@@ -82,12 +85,12 @@ def test_dbt_schema_tests_fail_on_mutation(spark, tmp_path):
     """TC-55: mutating clean silver data to violate a schema test fails dbt test."""
     lake = tmp_path / "lake"
     write_shipping_bronze(spark, lake)
-    batch.run_dbt("run", select="tag:silver", lake_root=lake)
-    batch.run_dbt("test", select="tag:silver", lake_root=lake)
+    batch.run_dbt("run", select="tag:silver", lake_root=lake, project="shipping")
+    batch.run_dbt("test", select="tag:silver", lake_root=lake, project="shipping")
     writers.write_delta(
         spark.createDataFrame([("V1", "9111111", 5000)], VESSEL_COLS),
         lake / "shipping" / "silver" / "vessels",
         mode="append",
     )
     with pytest.raises(RuntimeError):
-        batch.run_dbt("test", select="tag:silver", lake_root=lake)
+        batch.run_dbt("test", select="tag:silver", lake_root=lake, project="shipping")

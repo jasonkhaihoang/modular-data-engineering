@@ -27,7 +27,7 @@ from tests.behavior.dbt.helpers import (
 def base_lake(spark, tmp_path_factory):
     lake = tmp_path_factory.mktemp("dbt_base") / "lake"
     write_shipping_bronze(spark, lake)
-    batch.run_dbt("build", select="tag:silver tag:gold", lake_root=lake)
+    batch.run_dbt("build", select="tag:silver tag:gold", lake_root=lake, project="shipping")
     return {"lake": lake}
 
 
@@ -47,7 +47,7 @@ def incremental_state(spark, tmp_path_factory):
         )
         return {"silver": silver, "quarantine": quarantine}
 
-    batch.run_dbt("run", select=select, lake_root=lake)
+    batch.run_dbt("run", select=select, lake_root=lake, project="shipping")
     initial = snapshot()
     control_initial = control_versions(spark, lake)
     history_initial = history_versions(spark, hist)
@@ -67,19 +67,21 @@ def incremental_state(spark, tmp_path_factory):
         .load(str(lake / "shipping" / "bronze" / "vessels"))
     )
 
-    batch.run_dbt("run", select=select, lake_root=lake)
+    batch.run_dbt("run", select=select, lake_root=lake, project="shipping")
     after_change = snapshot()
     control_after_change = control_versions(spark, lake)
     history_after_change = history_versions(spark, hist)
     qhistory_after_change = history_versions(spark, qhist)
 
-    batch.run_dbt("run", select=select, lake_root=lake)
+    batch.run_dbt("run", select=select, lake_root=lake, project="shipping")
     after_rerun = snapshot()
     control_after_rerun = control_versions(spark, lake)
     history_after_rerun = history_versions(spark, hist)
     qhistory_after_rerun = history_versions(spark, qhist)
 
-    batch.run_dbt("run", select=select, lake_root=lake, full_refresh=True)
+    batch.run_dbt(
+        "run", select=select, lake_root=lake, full_refresh=True, project="shipping"
+    )
     after_full_refresh = snapshot()
     control_after_full_refresh = control_versions(spark, lake)
 

@@ -7,11 +7,10 @@ from pathlib import Path
 import pytest
 
 from data_platform.auth import (
-    ANALYST_FINANCE_ROLE,
-    ANALYST_SHIPPING_ROLE,
     PLATFORM_ADMIN_ROLE,
     QUARANTINE_READER_ROLE,
     EntraOidcConfig,
+    analyst_role,
     roles_from_claims,
     serving_access_allowed,
 )
@@ -20,6 +19,8 @@ from data_platform.semantic.cube import CubeClient
 REPO = Path(__file__).resolve().parents[2]
 
 TENANT = "11111111-2222-3333-4444-555555555555"
+ANALYST_SHIPPING_ROLE = analyst_role("shipping")
+ANALYST_FINANCE_ROLE = analyst_role("finance")
 
 
 @pytest.mark.tc("TC-86")

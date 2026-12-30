@@ -14,6 +14,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Mapping
 
+from data_platform.domain_binding import available_domains
+
 DEFAULT_AUTHORITY_HOST = "https://login.microsoftonline.com"
 
 TENANT_ID = "ENTRA_TENANT_ID"
@@ -28,19 +30,20 @@ UC_TOKEN = "UC_TOKEN"
 
 PLATFORM_ADMIN_ROLE = "platform_admin"
 QUARANTINE_READER_ROLE = "quarantine_reader"
-ANALYST_SHIPPING_ROLE = "analyst_shipping"
-ANALYST_FINANCE_ROLE = "analyst_finance"
+
+
+def analyst_role(domain: str) -> str:
+    return f"analyst_{domain}"
+
 
 SERVING_ACCESS_MATRIX: dict[str, dict[str, object]] = {
-    ANALYST_SHIPPING_ROLE: {
-        "catalog_prefix": "shipping_",
-        "schemas": frozenset({"gold", "silver"}),
-        "quarantine": False,
-    },
-    ANALYST_FINANCE_ROLE: {
-        "catalog_prefix": "finance_",
-        "schemas": frozenset({"gold", "silver"}),
-        "quarantine": False,
+    **{
+        analyst_role(domain): {
+            "catalog_prefix": f"{domain}_",
+            "schemas": frozenset({"gold", "silver"}),
+            "quarantine": False,
+        }
+        for domain in available_domains()
     },
     PLATFORM_ADMIN_ROLE: {
         "catalog_prefix": "",
