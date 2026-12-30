@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import finance.pipeline as finance_pipeline
 import pytest
+import shipping.pipeline as shipping_pipeline
 
 from data_platform.pipeline import run_batch_pipeline
 from data_platform.verify import failed_checks
@@ -50,6 +52,38 @@ def test_cli_entrypoint_maps_failed_verify_to_exit_code(entrypoint):
     assert entrypoint(
         ["--demo"], pipeline_runner=lambda args: {"gold_rows": 1, "dwell_ok": True}
     ) == 0
+
+
+@pytest.mark.parametrize("module", [shipping_pipeline, finance_pipeline])
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        ({"gold_rows": 0, "dwell_ok": False}, 1),
+        ({"gold_rows": 1, "dwell_ok": True}, 0),
+    ],
+)
+def test_run_test_cli_result_maps_to_exit_code(
+    module, summary, expected, monkeypatch, capsys
+):
+    monkeypatch.delenv("UNITY_CATALOG_URL", raising=False)
+    called = []
+
+    def fake_test_cli(seed, scale, catalog_url, env):
+        called.append((seed, scale, catalog_url, env))
+        return summary
+
+    monkeypatch.setattr(module, "run_test_cli", fake_test_cli)
+
+    assert (
+        module.main(["--demo", "--seed", "11", "--scale", "small", "--env", "test"])
+        == expected
+    )
+    assert called == [(11, "small", None, "test")]
+    captured = capsys.readouterr()
+    if expected == 1:
+        assert "verify failed" in captured.err
+    else:
+        assert captured.err == ""
 
 
 def test_transform_dags_use_shared_failed_checks():
