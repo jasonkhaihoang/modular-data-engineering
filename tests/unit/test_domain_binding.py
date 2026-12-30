@@ -69,6 +69,18 @@ def test_entrypoints_resolve_binding_and_dynamic_choices():
         assert set(streaming_cli._bindings(domain)[4]) == set(dict(binding.rt_products))
 
 
+def test_dag_entrypoints_resolve_domain_binding():
+    for name in (
+        "shipping_batch_ingest.py",
+        "shipping_batch_transform.py",
+        "finance_batch_ingest.py",
+        "finance_batch_transform.py",
+    ):
+        text = (REPO / "dags" / name).read_text()
+        assert "BINDING" in text, name
+        assert "BINDING.domain" in text, name
+
+
 def test_unknown_domain_is_rejected():
     with pytest.raises(ValueError, match="unknown domain"):
         load_binding("not_a_domain")

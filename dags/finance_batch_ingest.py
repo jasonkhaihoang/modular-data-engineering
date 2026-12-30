@@ -5,12 +5,13 @@ from datetime import datetime
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
+from finance.binding import BINDING
 from finance.pipeline import validate_batch_sources
 
 
 def task_validate_batch_sources():
     return {
-        "domain": "finance",
+        "domain": BINDING.domain,
         "batch_entities": validate_batch_sources(),
         "status": "cdc-only",
     }

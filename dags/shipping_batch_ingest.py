@@ -10,16 +10,17 @@ from data_platform.io import paths
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
+from shipping.binding import BINDING
 from shipping.pipeline import run_batch_ingest
 
 ENV = os.environ.get("ENV", "dev")
 
 
 def task_batch_ingest():
-    spark = get_spark("shipping-batch-ingest-airflow")
+    spark = get_spark(f"{BINDING.domain}-batch-ingest-airflow")
     try:
         store = DeltaStore(
-            spark, AddressLayout("shipping", paths.lake_root_from_env()), env=ENV
+            spark, AddressLayout(BINDING.domain, paths.lake_root_from_env()), env=ENV
         )
         run_batch_ingest(store)
     finally:
