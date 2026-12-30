@@ -1,8 +1,8 @@
-"""TC-86: service-backed M5 governance gate — OIDC U2M through Cube/Trino/UC and MinIO vending.
+"""TC-86: service-backed M5 governance gate — OIDC U2M through Cube/Trino/UC and Silo vending.
 
 Runs only with the governance Compose overlay (``docker-compose.governance.yml``):
 local OIDC fixture, auth-enabled Unity Catalog, JWT-authenticated Trino, U2M Cube,
-and MinIO-backed UC storage credentials. Skipped unless ``GOVERNANCE_SERVICE=1``.
+and Silo (MinIO-compatible) UC storage credentials. Skipped unless ``GOVERNANCE_SERVICE=1``.
 """
 
 from __future__ import annotations
@@ -305,7 +305,7 @@ def test_superset_and_grafana_oidc_login_redirect_to_local_idp(admin):
 
 @pytest.mark.tc("TC-86")
 def test_minio_uc_credential_vending(admin):
-    """AC-26/AC-33: UC vends MinIO/S3-compatible credentials for the service-backed gate."""
+    """AC-26/AC-33: UC vends Silo/MinIO-compatible credentials for the service-backed gate."""
     status, _ = _http_status(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/credentials", admin
     )
@@ -318,8 +318,8 @@ def test_minio_uc_credential_vending(admin):
                 "name": "minio_gate",
                 "purpose": "STORAGE",
                 "s3_compatible_access_key": {
-                    "access_key_id": "rustfsadmin",
-                    "secret_access_key": "rustfsadmin",
+                    "access_key_id": "siloadmin",
+                    "secret_access_key": "siloadmin",
                 },
             },
         ),
@@ -365,7 +365,7 @@ def test_minio_uc_credential_vending(admin):
     with urllib.request.urlopen(request, timeout=15) as response:
         vended = json.loads(response.read())
     rendered = json.dumps(vended)
-    assert "rustfsadmin" in rendered
+    assert "siloadmin" in rendered
     assert "http://minio:9000" in rendered
     assert vended.get("external_location_settings", {}).get("s3_compatible", {}).get(
         "endpoint"

@@ -23,5 +23,4 @@ trino/metastore/*
 *.env
 .venv
 
-data/rustfs/
-data/rustfs-logs/
+data/silo/
