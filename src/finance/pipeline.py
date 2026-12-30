@@ -28,6 +28,7 @@ BATCH_ENTITIES = list(BINDING.batch_entities)
 ENTITIES = CDC_ENTITIES + BATCH_ENTITIES
 SILVER_TABLES = list(BINDING.silver_tables)
 GOLD_TABLES = list(BINDING.gold_tables)
+GOLD_ENTITIES = tuple(name.removeprefix("gold_") for name in GOLD_TABLES)
 STREAMING_RT_TABLES = list(BINDING.rt_tables)
 ENTITY_CONTRACTS = dict(BINDING.entity_contracts)
 COLUMNS = {
