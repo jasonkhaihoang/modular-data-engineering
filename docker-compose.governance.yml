@@ -17,19 +17,21 @@ services:
       retries: 12
 
   minio:
-    image: rustfs/rustfs:latest
+    # Pinned Silo (MinIO-compatible) fixture. MinIO CE is archived/unavailable.
+    # Refresh only by updating this immutable tag + digest explicitly.
+    image: docker.io/pgsty/silo:RELEASE.2026-12-26T00-00-00Z@sha256:4689ceceda2aa0fd266c3c25036442a5c3af47abff78598a29c6df567c0942b8
     hostname: minio
+    command: ["server", "/data", "--console-address", ":9001"]
     ports:
       - "9000:9000"
       - "9001:9001"
     environment:
-      RUSTFS_ACCESS_KEY: rustfsadmin
-      RUSTFS_SECRET_KEY: rustfsadmin
+      MINIO_ROOT_USER: siloadmin
+      MINIO_ROOT_PASSWORD: siloadmin
     volumes:
-      - ./data/rustfs:/data
-      - ./data/rustfs-logs:/logs
+      - ./data/silo:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/health || exit 1"]
+      test: ["CMD", "silo", "healthcheck", "--address", ":9000"]
       interval: 5s
       timeout: 3s
       retries: 18
@@ -41,13 +43,13 @@ services:
         condition: service_healthy
     restart: "no"
     environment:
-      AWS_ACCESS_KEY_ID: rustfsadmin
-      AWS_SECRET_ACCESS_KEY: rustfsadmin
+      AWS_ACCESS_KEY_ID: siloadmin
+      AWS_SECRET_ACCESS_KEY: siloadmin
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        until aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
+        until aws --endpoint-url=http://minio:9000 s3api head-bucket --bucket lake 2>/dev/null || aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
 
   unitycatalog:
     depends_on:

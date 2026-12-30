@@ -260,11 +260,9 @@ jobs:
           .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Prepare local lake directory
-        run: mkdir -p data/lake
+        run: mkdir -p data/lake data/silo
       - name: Start governance service stack
         run: |
-          mkdir -p data/rustfs data/rustfs-logs
-          sudo chown -R 10001:10001 data/rustfs data/rustfs-logs
           docker compose -f docker-compose.yml -f docker-compose.governance.yml up -d --build \
             oidc minio minio-init unitycatalog trino cube superset grafana
       - name: Wait for governance stack

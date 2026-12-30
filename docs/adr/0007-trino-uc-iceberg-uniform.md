@@ -5,7 +5,7 @@
 **Context:** Trino's Delta connector cannot use OSS Unity Catalog as its metastore/credential vendor, so a pure-Delta path bypasses UC governance. UC's supported Trino integration is the Iceberg REST catalog with privilege checks and vended credentials.
 
 **Decision:**
-- Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>`, pointing at UC's Iceberg REST catalog; MinIO/S3 target uses UC-vended short-lived credentials — no standing MinIO keys in Trino.
+- Trino runs read-only (`iceberg.security=read_only`) with the Iceberg connector, one catalog per `<domain>_<env>`, pointing at UC's Iceberg REST catalog; the S3-compatible target uses UC-vended short-lived credentials — no standing object-store keys in Trino.
 - **Standard gold and clean standard silver** are **catalog-managed Delta UniForm V3** tables through UC (`IcebergCompatV3` + `universalFormat.enabledFormats=iceberg` + column mapping), preserving stable UC table identity and avoiding external delete/recreate registration. Bronze, bronze quarantine and silver quarantine stay internal plain Delta.
 - **Near-real-time gold `gold_*_rt`** remains native Iceberg written by Spark Structured Streaming through UC Iceberg REST (no UniForm conversion lag).
 - **Auth:** M5 prioritizes U2M user tokens through shared Cube → Trino JWT authenticator → UC authorization/vending; UC grants/OPA enforce domain and quarantine/bronze restrictions. Existing env-driven M2M service principals are limited to non-interactive platform workers (ADR 0009).
