@@ -68,6 +68,16 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
         store.write(f"raw_{entity}", df)
 
 
+def _register_bronze(store: TableStore, entities: list[str] | tuple[str, ...]) -> None:
+    register = getattr(store, "register", None)
+    if register is None:
+        return
+    for entity in entities:
+        table = f"bronze_{entity}"
+        if store.exists(table):
+            register(table)
+
+
 def run_bronze(
     store: TableStore,
     entities: list[str] | None = None,
@@ -78,7 +88,8 @@ def run_bronze(
     Production/dev CDC source tables are written only by `streaming.cli ingest`;
     production/dev batch reference tables use `run_batch_ingest`.
     """
-    for entity in entities or ENTITIES:
+    selected = list(entities or ENTITIES)
+    for entity in selected:
         if entity in WATERMARK_KEYS:
             ingest_watermark(
                 store,
@@ -97,6 +108,7 @@ def run_bronze(
             ENTITY_CONTRACTS[entity],
             now=now,
         )
+    _register_bronze(store, selected)
 
 
 def run_batch_ingest(
@@ -125,6 +137,7 @@ def run_batch_ingest(
             key_columns=WATERMARK_KEYS[entity],
             now=now,
         )
+    _register_bronze(store, selected)
 
 
 def run_demo(

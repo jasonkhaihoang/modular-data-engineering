@@ -8,7 +8,7 @@ flowchart TB
         DBZ[Debezium / Kafka Connect]
         K["Kafka (KRaft)<br/>topic per source table<br/>key = natural key · Avro + SR"]
     end
-    subgraph LAKE["Delta lake — local FS (dev) / MinIO S3 (target) — data/lake/domain/"]
+    subgraph LAKE["Delta lake — Silo S3 (dev/prod) — s3://lake/domain/ (temp local FS for unit/behavior tests)"]
         BRZ[(bronze<br/>append-only + CDF)]
         SLV[(silver<br/>standard)]
         GLD[(gold<br/>standard)]

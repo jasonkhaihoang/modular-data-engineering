@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 
-from data_platform.io import readers, uc, writers
+from data_platform.io import readers, storage, uc, writers
 from data_platform.io.layout import AddressLayout
 
 
@@ -30,8 +29,23 @@ class DeltaStore:
         self._catalog = uc.catalog_name(layout.domain, env, catalog)
         self._catalog_url = catalog_url
 
-    def path(self, table: str) -> Path:
+    def path(self, table: str) -> Path | str:
         return self._layout.table_path(table)
+
+    def _path_exists(self, path: Path | str) -> bool:
+        if not storage.is_remote_path(path):
+            return Path(path).exists()
+        jvm = self._spark._jvm
+        hadoop_path = jvm.org.apache.hadoop.fs.Path(str(path))
+        fs = hadoop_path.getFileSystem(self._spark._jsc.hadoopConfiguration())
+        return bool(fs.exists(hadoop_path))
+
+    def _delta_exists(self, path: Path | str) -> bool:
+        if storage.is_remote_path(path):
+            from delta.tables import DeltaTable
+
+            return DeltaTable.isDeltaTable(self._spark, str(path))
+        return (Path(path) / "_delta_log").exists()
 
     @property
     def spark(self) -> SparkSession:
@@ -55,11 +69,11 @@ class DeltaStore:
     def exists(self, table: str) -> bool:
         path = self.path(table)
         if table.startswith("raw_"):
-            return path.exists()
+            return self._path_exists(path)
         layer, _, entity = table.partition("_")
         if self._catalog_active() and layer in ("silver", "gold") and not entity.endswith("_rt"):
             return self._spark.catalog.tableExists(f"{self._catalog}.{layer}.{entity}")
-        return (path / "_delta_log").exists()
+        return self._delta_exists(path)
 
     def write(
         self,
@@ -111,7 +125,7 @@ class DeltaStore:
                 uc.column_def(f.name, type(f.dataType).__name__, i)
                 for i, f in enumerate(df.schema.fields)
             ],
-            location=self.path(table).resolve().as_uri(),
+            location=storage.uc_location(self.path(table)),
             catalog=self._catalog,
         )
 
@@ -119,7 +133,7 @@ class DeltaStore:
         from delta.tables import DeltaTable
 
         path = str(self.path(table))
-        if not os.path.exists(os.path.join(path, "_delta_log")):
+        if not self._delta_exists(path):
             self.write(table, df, mode="overwrite")
             return
         target = DeltaTable.forPath(self._spark, path)

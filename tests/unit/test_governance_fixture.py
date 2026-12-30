@@ -4,24 +4,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
-COMPOSE = REPO / "docker-compose.governance.yml"
+COMPOSE = REPO / "docker-compose.yml"
 SILO_IMAGE = (
     "docker.io/pgsty/silo:RELEASE.2026-12-26T00-00-00Z"
     "@sha256:4689ceceda2aa0fd266c3c25036442a5c3af47abff78598a29c6df567c0942b8"
 )
 
 
+@pytest.mark.tc("TC-88")
 def test_governance_compose_pins_silo_and_removes_rustfs():
     text = COMPOSE.read_text()
+    governance = (REPO / "docker-compose.governance.yml").read_text()
     assert SILO_IMAGE in text
     assert "rustfs" not in text.lower()
+    assert "rustfs" not in governance.lower()
     assert "MINIO_ROOT_USER: siloadmin" in text
     assert "MINIO_ROOT_PASSWORD: siloadmin" in text
     assert "silo" in text and "healthcheck" in text
     assert "s3 mb s3://lake" in text
 
 
+@pytest.mark.tc("TC-88")
 def test_ci_and_docs_record_silo_fixture_and_archived_minio_ce():
     files = [
         REPO / ".github/workflows/ci.yml",

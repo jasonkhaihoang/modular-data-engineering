@@ -21,6 +21,25 @@ Local and CI evidence is recorded below; skipped or unrun checks are never marke
   - Proves catalog-managed V3 demo seeding (shipping/finance), UC/Trino serving, streaming RT reading UC-managed silver, semantic dashboards, and service-backed ticket gates.
 - CI job `test-governance-service` runs the committed local OIDC + S3-compatible service-backed gate on every PR (see latest PR run).
 
+## Silo dev storage + STS vending (AC-34 / AC-35, TC-87–TC-91)
+
+Passed locally against the pinned Silo Compose fixture:
+
+- `.venv/bin/python -m pytest tests/unit tests/contract -q` — **283 passed**
+  (including TC-87/TC-88/TC-89 storage path/config/STS env tests and traceability/docs checks).
+- `tests/behavior/service/test_uc.py` + `tests/behavior/service/test_trino.py -m service` on Silo —
+  **9 passed**: Spark writes probe tables to Silo (`s3://lake` locations), reads by three-part name,
+  and Trino gold counts/bounds match both shipping and finance seed tables.
+- `GOVERNANCE_SERVICE=1 tests/behavior/service/test_governance_service.py -m service` —
+  **5 passed**: OIDC/JWT/Cube/Superset/Grafana gate plus `test_silo_sts_uc_credential_vending`
+  (UC accepts `sts_endpoint`/`role_arn`; temporary credentials carry a session token and expiry;
+  Trino catalog has vended credentials and no static keys).
+- Dev smoke: `make demo-shipping` and `make demo-finance` completed; UC tables report
+  `s3://lake/...` locations (catalog-managed silver/gold under `s3://lake/__unitystorage/tables/`);
+  `SELECT count(*) FROM shipping_dev.gold.port_performance` via Trino returned `66`.
+- Non-service unit/behavior tests keep explicit temporary local Delta roots (the dev pipeline
+  env is selected only by Make targets / Compose; pytest fixtures use temp roots).
+
 ## Pending (prerequisites absent in this environment)
 
 - **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.

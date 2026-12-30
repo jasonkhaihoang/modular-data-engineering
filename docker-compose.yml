@@ -1,7 +1,45 @@
 services:
+  minio:
+    # Pinned Silo (MinIO-compatible) S3 store for dev/prod lake and UC vending.
+    # Refresh only by updating this immutable tag + digest explicitly.
+    image: docker.io/pgsty/silo:RELEASE.2026-12-26T00-00-00Z@sha256:4689ceceda2aa0fd266c3c25036442a5c3af47abff78598a29c6df567c0942b8
+    hostname: minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "${SILO_PORT:-9000}:9000"
+      - "${SILO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: siloadmin
+      MINIO_ROOT_PASSWORD: siloadmin
+    volumes:
+      - ./data/silo:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "--address", ":9000"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+
+  minio-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: siloadmin
+      AWS_SECRET_ACCESS_KEY: siloadmin
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until aws --endpoint-url=http://minio:9000 s3api head-bucket --bucket lake 2>/dev/null || aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
+
   unitycatalog:
     image: unitycatalog/unitycatalog:v0.8.0
     hostname: unitycatalog
+    depends_on:
+      minio:
+        condition: service_healthy
     # The server creates managed-table dirs under the shared host lake path, so
     # it must share write access with host Spark on Linux bind mounts (the image's
     # default uid cannot write a runner-owned data/lake). umask 000 keeps the
@@ -19,12 +57,14 @@ services:
       - ./data:${PWD}/data
     environment:
       UC_SERVER_ENV: dev
-      # Managed-table storage root so native Iceberg tables can be created
-      # through UC's Iceberg REST catalog (RT gold, ADR 0007). Same host path
-      # is visible to host Spark and Trino via the ./data mounts above.
-      UC_STORAGE_ROOT_TABLES: ${PWD}/data/lake
-      # Local roots UC may manage for external Iceberg tables (serving work, ADR 0007).
-      UC_SERVER_EXTERNAL_LOCAL_ROOTS: /opt/uc-data/lake,${PWD}/data/lake
+      # Dev/prod managed-table storage root on Silo S3 (tests use temp local roots).
+      UC_STORAGE_ROOT_TABLES: ${UC_STORAGE_ROOT_TABLES:-s3://lake}
+      # Local roots retained for legacy/local fixture tests.
+      UC_SERVER_EXTERNAL_LOCAL_ROOTS: ${UC_SERVER_EXTERNAL_LOCAL_ROOTS:-/opt/uc-data/lake,${PWD}/data/lake}
+      # Credential encryption + S3-compatible vending; role/STS mode is created by
+      # scripts/configure_silo_uc.py from env, static-key is explicit fallback.
+      UC_SERVER_CREDENTIAL_ENCRYPTION_KEY: ${UC_SERVER_CREDENTIAL_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING: ${UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING:-static-key}
       # ADR 0008 no-HMS validation gate: UniForm IcebergCompatV2 requires deletion
       # vectors off; this flag relaxes that check, but V2 catalog-managed tables are
       # still rejected by UC 0.8. The validated path is catalog-managed UniForm
@@ -230,6 +270,14 @@ services:
       - ./data:${PWD}/data
     environment:
       PYTHONPATH: ${PWD}/src
+      LAKE_ROOT: ${CONTAINER_LAKE_ROOT:-s3a://lake}
+      S3_ENDPOINT_URL: ${CONTAINER_S3_ENDPOINT_URL:-http://minio:9000}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-siloadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-siloadmin}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
+      S3_STS_ENDPOINT: ${CONTAINER_S3_STS_ENDPOINT:-http://minio:9000}
+      S3_STS_ROLE_ARN: ${S3_STS_ROLE_ARN:-arn:aws:iam:::role/uc-tables}
       THRIFT_BIND_HOST: 0.0.0.0
       DBT_THRIFT_PORT: "10000"
       THRIFTSERVER_BASE_DIR: /tmp/thriftserver

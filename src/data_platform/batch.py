@@ -18,6 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from data_platform.io import storage
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DBT_ROOT = REPO_ROOT / "dbt"
 THRIFT_HOST = os.environ.get("DBT_THRIFT_HOST", "localhost")
@@ -140,15 +142,24 @@ def project_dir(project: str | Path | None = None) -> Path:
     return path
 
 
-def _is_temp_lake(root: Path) -> bool:
+def _is_temp_lake(root: str | Path) -> bool:
     """Catalog reset is only safe for disposable temp lakes or explicit opt-in."""
     if os.environ.get("DBT_ALLOW_CATALOG_RESET", "").lower() == "true":
         return True
+    if storage.is_remote_path(root):
+        return False
     temp_root = Path(tempfile.gettempdir()).resolve()
     try:
-        return root.resolve().is_relative_to(temp_root)
+        return Path(root).resolve().is_relative_to(temp_root)
     except ValueError:
         return False
+
+
+def _lake_root(value: str | Path | None) -> str | Path:
+    raw = value or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake"
+    if storage.is_remote_path(raw):
+        return str(raw).rstrip("/")
+    return Path(raw).resolve()
 
 
 def run_dbt(
@@ -167,8 +178,7 @@ def run_dbt(
             stop_thrift_server()
         os.environ["UC_CATALOG"] = project_catalog
     ensure_thrift_server()
-    root = Path(lake_root or os.environ.get("LAKE_ROOT") or REPO_ROOT / "data" / "lake")
-    root = root.resolve()
+    root = _lake_root(lake_root)
     reset_catalog = str(root) not in _prepared_lakes or _active_lake != str(root)
     work = Path(tempfile.mkdtemp(prefix="dbt_run_"))
     env = os.environ.copy()

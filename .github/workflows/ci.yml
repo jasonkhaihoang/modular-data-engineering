@@ -91,7 +91,7 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-unit-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-unit-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/io/thriftserver.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
             spark-maven-${{ runner.os }}-unit-
       - name: Run selected tests
@@ -131,27 +131,31 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-${{ matrix.services }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-${{ matrix.services }}-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/io/thriftserver.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
             spark-maven-${{ runner.os }}-${{ matrix.services }}-
       - name: Prepare local lake directory
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
-        run: mkdir -p data/lake
-      - name: Start Unity Catalog and Trino
+        run: mkdir -p data/lake data/silo
+      - name: Start Silo, Unity Catalog and Trino
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
-        run: docker compose up -d unitycatalog trino
-      - name: Wait for Unity Catalog and Trino
+        run: docker compose up -d minio minio-init unitycatalog trino
+      - name: Wait for Silo, Unity Catalog and Trino
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:8082/api/2.1/unity-catalog/catalogs >/dev/null \
-              && curl -fsS http://localhost:8081/v1/info >/dev/null; then
+              && curl -fsS http://localhost:8081/v1/info >/dev/null \
+              && curl -fsS http://localhost:9000/minio/health/live >/dev/null; then
               exit 0
             fi
             sleep 2
           done
-          docker compose logs unitycatalog trino
+          docker compose logs minio minio-init unitycatalog trino
           exit 1
+      - name: Configure Unity Catalog Silo storage
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
+        run: make silo-uc-setup
       - name: Seed shipping and finance gold
         if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
         run: |
@@ -236,6 +240,12 @@ jobs:
           JOB_NAME: ${{ matrix.name }}
           TEST_TARGETS: ${{ toJSON(matrix.tests) }}
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
+          LAKE_ROOT: ${{ matrix.services == 'serving' && 's3a://lake' || '' }}
+          S3_ENDPOINT_URL: ${{ matrix.services == 'serving' && 'http://127.0.0.1:9000' || '' }}
+          S3_ACCESS_KEY_ID: ${{ matrix.services == 'serving' && 'siloadmin' || '' }}
+          S3_SECRET_ACCESS_KEY: ${{ matrix.services == 'serving' && 'siloadmin' || '' }}
+          S3_REGION: ${{ matrix.services == 'serving' && 'us-east-1' || '' }}
+          S3_PATH_STYLE_ACCESS: ${{ matrix.services == 'serving' && 'true' || '' }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
       - name: Stop serving services
         if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all')
@@ -284,6 +294,13 @@ jobs:
       - name: Run governance service-backed gate
         env:
           GOVERNANCE_SERVICE: "1"
+          LAKE_ROOT: s3a://lake
+          S3_ENDPOINT_URL: http://127.0.0.1:9000
+          S3_UC_ENDPOINT_URL: http://minio:9000
+          S3_ACCESS_KEY_ID: siloadmin
+          S3_SECRET_ACCESS_KEY: siloadmin
+          S3_STS_ENDPOINT: http://minio:9000
+          S3_STS_ROLE_ARN: arn:aws:iam:::role/uc-tables
         run: python scripts/retry_transient.py -- .venv/bin/python -m pytest tests/behavior/service/test_governance_service.py -q -rs -m service
       - name: Stop governance stack
         if: always()
@@ -320,7 +337,7 @@ jobs:
           path: |
             ~/.ivy2.5.2
             ~/.m2/repository
-          key: spark-maven-${{ runner.os }}-pipeline-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/streaming/iceberg.py') }}
+          key: spark-maven-${{ runner.os }}-pipeline-${{ hashFiles('pyproject.toml', 'src/data_platform/io/spark.py', 'src/data_platform/io/thriftserver.py', 'src/data_platform/streaming/iceberg.py') }}
           restore-keys: |
             spark-maven-${{ runner.os }}-pipeline-
       - name: Run selected tests

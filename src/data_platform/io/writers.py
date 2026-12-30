@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pyspark.sql import DataFrame
 
+from data_platform.io.storage import is_remote_path
+
 
 def _cdf_enabled(path: Path) -> bool:
     latest: dict = {}
@@ -43,9 +45,19 @@ def write_delta(
     change_data_feed: bool = False,
     options: dict[str, str] | None = None,
 ) -> None:
-    path = Path(path)
-    if change_data_feed and (path / "_delta_log").exists():
-        _enable_cdf(df, path)
+    if is_remote_path(path):
+        if change_data_feed:
+            from delta.tables import DeltaTable
+
+            if DeltaTable.isDeltaTable(df.sparkSession, str(path)):
+                df.sparkSession.sql(
+                    f"ALTER TABLE delta.`{path}` "
+                    "SET TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')"
+                )
+    else:
+        path = Path(path)
+        if change_data_feed and (path / "_delta_log").exists():
+            _enable_cdf(df, path)
     writer = df.write.format("delta").mode(mode)
     if mode == "overwrite":
         writer = writer.option("overwriteSchema", "true")

@@ -16,11 +16,15 @@ import sys
 import time
 from pathlib import Path
 
+from data_platform.io.storage import S3Config
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
 PACKAGES = (
     "io.delta:delta-spark_4.0_2.13:4.4.1,"
     "io.delta:delta-iceberg_2.13:4.4.1,"
-    "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
+    "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0,"
+    "org.apache.hadoop:hadoop-aws:3.4.1"
 )
 DEFAULT_CONF = REPO_ROOT / "conf" / "spark-thriftserver.conf"
 
@@ -50,27 +54,36 @@ def _ivy_artifact(jar: Path) -> tuple[str, str]:
     return rest, ""
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    parts = tuple(int(part) for part in re.findall(r"\d+", version))
+    return parts or (0,)
+
+
 def _needed_jars(jars: list[Path]) -> list[Path]:
-    """Keep only jars Spark does not bundle, and only Delta for this Spark version.
+    """Keep only jars Spark does not bundle, newest version, for this Spark version.
 
     Putting transitive Ivy jars such as Jackson 2.13 on the driver classpath
     shadows Spark 4's bundled Jackson 2.18 and breaks session-extension loading.
+    Ivy caches also retain older artifact versions from prior package pins.
     """
     import pyspark
 
     spark_major_minor = ".".join(pyspark.__version__.split(".")[:2])
     bundled = _spark_bundled_artifacts()
-    kept: list[Path] = []
+    newest: dict[str, tuple[tuple[int, ...], Path]] = {}
     for jar in jars:
-        artifact, _ = _ivy_artifact(jar)
+        artifact, version = _ivy_artifact(jar)
         if artifact in bundled:
             continue
         if artifact.startswith("delta-spark_") and not artifact.endswith(
             f"_{spark_major_minor}_2.13"
         ):
             continue
-        kept.append(jar)
-    return kept
+        key = _version_key(version)
+        current = newest.get(artifact)
+        if current is None or key > current[0]:
+            newest[artifact] = (key, jar)
+    return sorted(find for _, find in newest.values())
 
 
 def _read_conf(path: Path) -> dict[str, str]:
@@ -87,10 +100,15 @@ def _read_conf(path: Path) -> dict[str, str]:
 
 
 def resolve_jars(ivy_dir: Path) -> list[Path]:
-    """Resolve the pinned Delta packages into `ivy_dir` (once) and list jars."""
+    """Resolve the pinned Delta/UC/S3 packages into `ivy_dir` (once) and list jars."""
+    ivy_dir = Path(ivy_dir).resolve()
     marker = ivy_dir / ".resolved"
     jars = sorted(ivy_dir.rglob("*.jar"))
-    if not marker.exists() or not jars:
+    marker_current = False
+    if marker.exists() and jars:
+        marker_lines = marker.read_text().splitlines()
+        marker_current = bool(marker_lines) and marker_lines[0] == PACKAGES
+    if not marker_current:
         ivy_dir.mkdir(parents=True, exist_ok=True)
         resolver = (
             "import sys\n"
@@ -111,7 +129,7 @@ def resolve_jars(ivy_dir: Path) -> list[Path]:
             check=True,
         )
         jars = sorted(ivy_dir.rglob("*.jar"))
-        marker.write_text("\n".join(str(j) for j in jars))
+        marker.write_text(PACKAGES + "\n" + "\n".join(str(j) for j in jars))
     return _needed_jars(jars)
 
 
@@ -126,6 +144,10 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
     builder = SparkSession.builder
     for key, value in _read_conf(DEFAULT_CONF).items():
         builder = builder.config(key, value)
+    s3 = S3Config.load()
+    if s3:
+        for key, value in s3.spark_conf().items():
+            builder = builder.config(key, value)
     builder = (
         builder.appName("mde-spark-thriftserver")
         .config("spark.sql.warehouse.dir", str(base_dir / "warehouse"))
