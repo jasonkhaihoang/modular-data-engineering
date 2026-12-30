@@ -11,8 +11,10 @@ from pyspark.sql import DataFrame
 
 from data_platform import batch
 from data_platform.io import paths, readers
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
-from data_platform.io.store import DeltaStore, TableStore
+from data_platform.io.table_store import TableStore
 from data_platform.watermark import ingest_watermark
 from shipping.bronze.ingest import ingest
 from shipping.cdc import CDC_ENTITIES as _CDC_ENTITIES
@@ -223,7 +225,7 @@ def run_synthetic(
         if lake_root is not None
         else Path(tempfile.mkdtemp(prefix="shipping_pipeline_lake_"))
     )
-    store = DeltaStore(spark, domain="shipping", lake_root=lake)
+    store = DeltaStore(spark, AddressLayout("shipping", lake))
     try:
         run_demo(spark, store, seed, scale, now=now)
         batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake)
@@ -250,7 +252,12 @@ def run_demo_cli(
     env = env or os.environ.get("ENV", "dev")
     catalog = f"shipping_{env}"
     spark = get_spark("shipping-mart-demo", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(spark, domain="shipping", env=env, catalog_url=catalog_url)
+    store = DeltaStore(
+        spark,
+        AddressLayout("shipping", paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
     try:
         run_demo(spark, store, seed, scale)
         run_silver()
@@ -276,7 +283,12 @@ def run_real(
     env = env or os.environ.get("ENV", "dev")
     catalog = f"shipping_{env}"
     spark = get_spark("shipping-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(spark, domain="shipping", env=env, catalog_url=catalog_url)
+    store = DeltaStore(
+        spark,
+        AddressLayout("shipping", paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
     try:
         run_batch_ingest(store)
         run_silver()

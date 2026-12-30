@@ -4,6 +4,7 @@ import pytest
 import json
 
 from data_platform.io import DeltaStore
+from data_platform.io.layout import AddressLayout
 from finance.bronze.ingest import ingest
 from finance.generate import PRESENTATION_COLUMNS
 from finance.generate.cli import main
@@ -25,7 +26,7 @@ def test_cli_writes_parquet_and_manifest(spark, tmp_path):
 
 @pytest.mark.tc("TC-38")
 def test_seed_store_writes_raw_delta(spark, tmp_path):
-    store = DeltaStore(spark, domain="finance", lake_root=tmp_path / "lake")
+    store = DeltaStore(spark, AddressLayout("finance", tmp_path / "lake"))
     seed_store(spark, store, 7, "tiny")
     for entity in ENTITIES:
         assert store.exists(f"raw_{entity}")
@@ -36,7 +37,7 @@ def test_seed_store_writes_raw_delta(spark, tmp_path):
 @pytest.mark.tc("TC-76")
 def test_bronze_ingest_carries_discrepancy_reason(spark, tmp_path):
     """TC-76, AC-2: bronze ingest carries discrepancy_reason and quarantines bad reasons."""
-    store = DeltaStore(spark, domain="finance", lake_root=tmp_path / "lake")
+    store = DeltaStore(spark, AddressLayout("finance", tmp_path / "lake"))
     rows = [
         ("P1", "L1", "INVOICE", 100.0, "2024-02-01T00:00:00", "NONE", None),
         (

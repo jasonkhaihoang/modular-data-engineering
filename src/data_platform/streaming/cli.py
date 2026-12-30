@@ -23,8 +23,9 @@ from importlib import import_module
 from pathlib import Path
 
 from data_platform.io import paths
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import KAFKA_SPARK_PACKAGE, get_spark
-from data_platform.io.store import DeltaStore
 from data_platform.streaming import health
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
 from data_platform.streaming.ingest import BRONZE_TRIGGER, stream_bronze
@@ -56,18 +57,19 @@ def _resolve_product(products: dict, name: str):
     raise ValueError(f"unknown RT product {name!r}; choose from {sorted(products)}")
 
 
-def _apply_lake_root(lake_root: str | None) -> None:
-    if lake_root:
-        paths.LAKE_ROOT = Path(lake_root)
-        os.environ["LAKE_ROOT"] = str(lake_root)
+def _lake_root(args) -> Path:
+    lake_root = getattr(args, "lake_root", None)
+    return Path(lake_root) if lake_root else paths.lake_root_from_env()
 
 
 def run_bronze_job(args) -> dict:
     contract_name, topics, gate, load_contract, _products = _bindings(args.domain)
     if args.entity not in topics:
         raise ValueError(f"unknown CDC entity {args.entity!r}; choose from {sorted(topics)}")
+    root = _lake_root(args)
+    layout = AddressLayout(args.domain, root)
     checkpoint = args.checkpoint or (
-        Path(paths.LAKE_ROOT) / args.domain / "_streaming" / "checkpoints" / f"{args.entity}-bronze"
+        root / args.domain / "_streaming" / "checkpoints" / f"{args.entity}-bronze"
     )
     spark = get_spark(
         f"mde-streaming-bronze-{args.domain}-{args.entity}",
@@ -83,15 +85,15 @@ def run_bronze_job(args) -> dict:
             contract_name=contract_name,
             gate=gate,
             checkpoint_dir=checkpoint,
-            lake_root=args.lake_root,
+            lake_root=root,
             bootstrap=args.bootstrap,
             trigger=args.trigger,
             available_now=args.available_now,
             starting_offsets=args.starting_offsets,
         )
         query.awaitTermination(args.timeout)
-        bronze = Path(paths.LAKE_ROOT) / args.domain / "bronze" / args.entity
-        quarantine = Path(paths.LAKE_ROOT) / args.domain / "bronze" / f"{args.entity}_quarantine"
+        bronze = layout.layer_path("bronze", args.entity)
+        quarantine = layout.layer_path("bronze", f"{args.entity}_quarantine")
         result = {
             "domain": args.domain,
             "entity": args.entity,
@@ -113,6 +115,8 @@ def run_rt_job(args) -> dict:
     _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
     product = _resolve_product(products, args.product)
     warehouse = args.warehouse or f"{args.domain}_{os.environ.get('ENV', 'dev')}"
+    root = _lake_root(args)
+    layout = AddressLayout(args.domain, root)
     conf = catalog_conf(
         alias=args.catalog,
         rest_uri_value=args.rest_uri,
@@ -130,14 +134,10 @@ def run_rt_job(args) -> dict:
         extra_conf=conf,
     )
     try:
-        store = DeltaStore(spark, domain=args.domain)
+        store = DeltaStore(spark, layout)
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
         checkpoint = args.checkpoint or (
-            Path(paths.LAKE_ROOT)
-            / args.domain
-            / "_streaming"
-            / "checkpoints"
-            / f"{product.entity}-rt"
+            root / args.domain / "_streaming" / "checkpoints" / f"{product.entity}-rt"
         )
         query = stream_rt(
             spark,
@@ -149,6 +149,7 @@ def run_rt_job(args) -> dict:
             starting_version=args.starting_version,
             trigger_minutes=args.trigger_minutes,
             source_catalog=args.source_catalog or (warehouse if args.catalog_url else None),
+            layout=layout,
         )
         query.awaitTermination(args.timeout)
         table = sink.table_name(product)
@@ -171,8 +172,8 @@ def _service_job_name(domain: str, mode: str) -> str:
     return f"{domain}_stream_{mode}"
 
 
-def _default_checkpoint_root(domain: str) -> Path:
-    return Path(paths.LAKE_ROOT) / domain / "_streaming" / "checkpoints"
+def _default_checkpoint_root(domain: str, lake_root: Path) -> Path:
+    return lake_root / domain / "_streaming" / "checkpoints"
 
 
 def _await_service_queries(spark, queries) -> None:
@@ -200,7 +201,9 @@ def run_ingest_service(args) -> dict:
     heartbeat = health.Heartbeat(
         job, domain=args.domain, mode="ingest", interval=args.heartbeat_interval
     ).start()
-    checkpoint_root = Path(args.checkpoint_root or _default_checkpoint_root(args.domain))
+    checkpoint_root = Path(
+        args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
+    )
     queries = []
     try:
         for entity in sorted(topics):
@@ -214,7 +217,7 @@ def run_ingest_service(args) -> dict:
                     contract_name=contract_name,
                     gate=gate,
                     checkpoint_dir=checkpoint,
-                    lake_root=args.lake_root,
+                    lake_root=_lake_root(args),
                     bootstrap=args.bootstrap,
                     trigger=args.trigger,
                     available_now=args.available_now,
@@ -266,8 +269,11 @@ def run_transform_service(args) -> dict:
     heartbeat = health.Heartbeat(
         job, domain=args.domain, mode="transform", interval=args.heartbeat_interval
     ).start()
-    checkpoint_root = Path(args.checkpoint_root or _default_checkpoint_root(args.domain))
-    store = DeltaStore(spark, domain=args.domain)
+    checkpoint_root = Path(
+        args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
+    )
+    layout = AddressLayout(args.domain, _lake_root(args))
+    store = DeltaStore(spark, layout)
     sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
     queries = []
     try:
@@ -285,6 +291,7 @@ def run_transform_service(args) -> dict:
                     starting_version=args.starting_version,
                     trigger_minutes=args.trigger_minutes,
                     source_catalog=args.source_catalog or warehouse,
+                    layout=layout,
                 )
             )
         names = [query.name for query in queries]
@@ -391,7 +398,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    _apply_lake_root(getattr(args, "lake_root", None))
     result = args.func(args)
     print("STREAM_RESULT=" + json.dumps(result))
 

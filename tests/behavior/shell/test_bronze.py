@@ -4,12 +4,13 @@ import pytest
 from chispa import assert_df_equality
 
 from data_platform.io import DeltaStore
+from data_platform.io.layout import AddressLayout
 from shipping.bronze.ingest import ingest
 
 
 @pytest.fixture()
 def store(spark, tmp_path):
-    return DeltaStore(spark, domain="shipping", lake_root=tmp_path / "lake")
+    return DeltaStore(spark, AddressLayout("shipping", tmp_path / "lake"))
 
 
 def _raw(spark):

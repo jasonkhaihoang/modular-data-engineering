@@ -7,7 +7,9 @@ TC-20/TC-31; behavior and pipeline tests use real temporary Delta tables.
 import pytest
 from chispa import assert_df_equality
 
-from data_platform.io import DeltaStore, MemoryStore, paths
+from data_platform.io import MemoryStore
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 
 
 @pytest.fixture()
@@ -49,9 +51,8 @@ def test_memory_overwrite_and_append(spark, memory):
 
 
 @pytest.mark.tc("TC-20")
-def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
-    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
-    store = DeltaStore(spark)
+def test_delta_store_roundtrip(spark, tmp_path):
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path))
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("bronze_vessels", df)
     assert_df_equality(store.read("bronze_vessels"), df, ignore_row_order=True)
@@ -59,12 +60,13 @@ def test_delta_store_roundtrip(spark, tmp_path, monkeypatch):
 
 @pytest.mark.tc("TC-20")
 def test_delta_store_lake_root_override_isolated(spark, tmp_path):
-    store = DeltaStore(spark, lake_root=tmp_path)
+    layout = AddressLayout("shipping", tmp_path)
+    store = DeltaStore(spark, layout)
     df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
     store.write("silver_vessels", df)
     assert (tmp_path / "shipping" / "silver" / "vessels" / "_delta_log").exists()
     assert store.read("silver_vessels").count() == 1
-    assert store.path("silver_vessels") == tmp_path / "shipping" / "silver" / "vessels"
+    assert layout.table_path("silver_vessels") == tmp_path / "shipping" / "silver" / "vessels"
 
 
 @pytest.mark.tc("TC-20")
@@ -87,7 +89,7 @@ def test_memory_merge_rejects_dup_keys(spark, memory):
 
 @pytest.mark.tc("TC-20")
 def test_delta_store_merge_upsert(spark, tmp_path):
-    store = DeltaStore(spark, lake_root=tmp_path)
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path))
     one = spark.createDataFrame([(1, "a"), (2, "b")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])
     two = spark.createDataFrame([(2, "B"), (3, "c")], ["id", "v"])
@@ -100,7 +102,6 @@ def test_delta_store_merge_upsert(spark, tmp_path):
 def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
     """AC-12: MERGE into an existing Delta table still registers it in Unity Catalog."""
     from data_platform.io import uc
-    from data_platform.io.store import DeltaStore
 
     registered: list[tuple[str, str, str]] = []
     monkeypatch.setattr(uc, "ensure_catalog", lambda *a, **k: None)
@@ -112,7 +113,7 @@ def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
             (catalog, schema, table)
         ),
     )
-    store = DeltaStore(spark, catalog_url="http://uc", lake_root=tmp_path)
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path), catalog_url="http://uc")
     one = spark.createDataFrame([(1, "a")], ["id", "v"])
     store.merge("silver_vessels", one, ["id"])
     registered.clear()

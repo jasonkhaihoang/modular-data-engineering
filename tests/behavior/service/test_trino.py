@@ -3,11 +3,13 @@
 import json
 import os
 import urllib.request
+from pathlib import Path
 
 import pytest
 
 from data_platform.io import paths, trino
-from data_platform.io.store import DeltaStore
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 
 pytestmark = pytest.mark.service
 
@@ -34,13 +36,21 @@ def _uc_up() -> bool:
         return False
 
 
+def _layout(domain: str) -> AddressLayout:
+    return AddressLayout(domain, paths.lake_root_from_env())
+
+
+def _gold_path(domain: str, name: str) -> Path:
+    return _layout(domain).table_path(f"gold_{name}")
+
+
 @pytest.fixture(scope="module")
 def registered():
     if not _trino_up():
         pytest.skip("Trino not reachable at " + TRINO_URL)
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    if not all((paths.lake_path("shipping", "gold", name) / "_delta_log").exists() for name in GOLD):
+    if not all((_gold_path("shipping", name) / "_delta_log").exists() for name in GOLD):
         pytest.skip("gold tables missing — run `make run-shipping` first")
     trino.register_gold_tables(
         "shipping", GOLD, env="dev", url=TRINO_URL, catalog_url=CATALOG_URL
@@ -66,7 +76,7 @@ def test_trino_reads_via_uc_iceberg_rest(registered):
 @pytest.mark.tc("TC-29")
 def test_trino_count_matches_lake(spark, registered):
     """TC-29, AC-13: Trino count matches the lake row count for every shipping gold product."""
-    store = DeltaStore(spark)
+    store = DeltaStore(spark, _layout("shipping"))
     for name in GOLD:
         via_trino = trino.query(
             f"SELECT count(*) FROM shipping_dev.gold.{name}", registered
@@ -104,7 +114,7 @@ def finance_registered():
         pytest.skip("Trino not reachable at " + TRINO_URL)
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    if not all((paths.lake_path("finance", "gold", name) / "_delta_log").exists() for name in FINANCE_GOLD):
+    if not all((_gold_path("finance", name) / "_delta_log").exists() for name in FINANCE_GOLD):
         pytest.skip("finance gold tables missing — run `make run-finance` first")
     trino.register_gold_tables(
         "finance", FINANCE_GOLD, env="dev", url=TRINO_URL, catalog_url=CATALOG_URL
@@ -115,7 +125,7 @@ def finance_registered():
 @pytest.mark.tc("TC-51")
 def test_trino_finance_count_matches_lake(spark, finance_registered):
     """TC-51, AC-13: Trino finance gold counts match the finance lake."""
-    store = DeltaStore(spark, domain="finance")
+    store = DeltaStore(spark, _layout("finance"))
     for name in FINANCE_GOLD:
         via_trino = trino.query(
             f"SELECT count(*) FROM finance_dev.gold.{name}", finance_registered

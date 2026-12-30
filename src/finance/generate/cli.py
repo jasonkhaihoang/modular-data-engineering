@@ -14,7 +14,9 @@ def main(argv: list[str] | None = None) -> dict[str, int]:
     parser = argparse.ArgumentParser(prog="finance-generate")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--scale", choices=["tiny", "small"], default="tiny")
-    parser.add_argument("--raw-dir", type=Path, default=paths.LAKE_ROOT / "finance" / "raw")
+    parser.add_argument(
+        "--raw-dir", type=Path, default=paths.lake_root_from_env() / "finance" / "raw"
+    )
     args = parser.parse_args(argv)
 
     data = generate_all(args.seed, args.scale)
