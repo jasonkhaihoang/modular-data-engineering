@@ -142,7 +142,7 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
 
 Behavior and pipeline fixtures live under pytest temp directories as real Delta
 tables (Parquet data + `_delta_log`), read/written through `DeltaStore`/Spark
-Delta with a `lake_root` override (or a scoped `paths.LAKE_ROOT` in seam tests).
+Delta with an explicit `AddressLayout(domain, lake_root)` and no global path.
 
 - `data/lake/` is never modified by tests; both shipping and finance
   pipeline behavior determinism tests assert zero production lake changes.

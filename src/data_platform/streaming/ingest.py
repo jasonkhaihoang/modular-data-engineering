@@ -32,6 +32,7 @@ from data_platform.cdc.schema import (
 )
 from data_platform.cdc.topics import topic_name
 from data_platform.io import paths, writers
+from data_platform.io.layout import AddressLayout
 
 BRONZE_TRIGGER = "5 minutes"
 INGEST_TS = "_ingest_ts"
@@ -283,9 +284,8 @@ def split_cdc_batch(
 
 
 def bronze_path(domain: str, entity: str, lake_root: str | Path | None = None) -> Path:
-    if lake_root is not None:
-        return Path(lake_root) / domain / "bronze" / entity
-    return paths.lake_path(domain, "bronze", entity)
+    root = Path(lake_root) if lake_root is not None else paths.lake_root_from_env()
+    return AddressLayout(domain, root).layer_path("bronze", entity)
 
 
 def bronze_quarantine_path(domain: str, entity: str, lake_root: str | Path | None = None) -> Path:

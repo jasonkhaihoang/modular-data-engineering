@@ -2,22 +2,22 @@
 
 import pytest
 
-from data_platform.io import paths, uc
-from data_platform.io.store import delta_path
+from data_platform.io import uc
+from data_platform.io.layout import AddressLayout
 
 
 @pytest.mark.tc("TC-20")
-def test_delta_path_validation_and_override(monkeypatch, tmp_path):
-    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path / "prod")
-    assert delta_path("gold_lc_exposure", domain="finance") == (
+def test_delta_path_validation_and_override(tmp_path):
+    assert AddressLayout("finance", tmp_path / "prod").table_path("gold_lc_exposure") == (
         tmp_path / "prod" / "finance" / "gold" / "lc_exposure"
     )
-    assert delta_path("gold_lc_exposure", domain="finance", lake_root=tmp_path / "tmp") == (
+    assert AddressLayout("finance", tmp_path / "tmp").table_path("gold_lc_exposure") == (
         tmp_path / "tmp" / "finance" / "gold" / "lc_exposure"
     )
+    layout = AddressLayout("finance", tmp_path / "prod")
     for bad in ("", "gold", "unknown_entity", "raw"):
         with pytest.raises(ValueError, match="unknown logical table"):
-            delta_path(bad)
+            layout.table_path(bad)
 
 
 @pytest.mark.tc("TC-52")

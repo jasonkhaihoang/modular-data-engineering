@@ -7,8 +7,9 @@ import urllib.request
 
 import pytest
 
-from data_platform.io import paths, uc
-from data_platform.io.store import DeltaStore
+from data_platform.io import uc
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 
 pytestmark = pytest.mark.service
 
@@ -28,21 +29,21 @@ def _uc_up() -> bool:
 def uc_store(spark, tmp_path_factory):
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    saved_root = paths.LAKE_ROOT
-    paths.LAKE_ROOT = tmp_path_factory.mktemp("uc_lake")
+    root = tmp_path_factory.mktemp("uc_lake")
+    for table in PROBE_TABLES:
+        uc.delete_table(CATALOG_URL, uc.uc_name(table))
+    store = DeltaStore(
+        spark, AddressLayout("shipping", root), env="dev", catalog_url=CATALOG_URL
+    )
+    df = spark.createDataFrame(
+        [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
+        ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
+    )
     try:
-        for table in PROBE_TABLES:
-            uc.delete_table(CATALOG_URL, uc.uc_name(table))
-        store = DeltaStore(spark, domain="shipping", env="dev", catalog_url=CATALOG_URL)
-        df = spark.createDataFrame(
-            [("SGSIN", "2024-01-01", 1, 10, 5.0, 100.0)],
-            ["locode", "month", "vessel_calls", "total_teu", "avg_dwell_hrs", "on_time_pct"],
-        )
         for table in PROBE_TABLES:
             store.write(table, df)
         yield store
     finally:
-        paths.LAKE_ROOT = saved_root
         for table in PROBE_TABLES:
             uc.delete_table(CATALOG_URL, uc.uc_name(table))
 
@@ -82,30 +83,30 @@ def test_uc_spark_reads_three_part_name(uc_store):
 def uc_finance_store(spark, tmp_path_factory):
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    saved_root = paths.LAKE_ROOT
-    paths.LAKE_ROOT = tmp_path_factory.mktemp("uc_finance_lake")
+    root = tmp_path_factory.mktemp("uc_finance_lake")
+    for table in PROBE_TABLES:
+        uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
+    store = DeltaStore(
+        spark, AddressLayout("finance", root), env="dev", catalog_url=CATALOG_URL
+    )
+    df = spark.createDataFrame(
+        [("A1", "US", "A", "USD", 1, 1000.0, 300.0, 30.0)],
+        [
+            "applicant_id",
+            "country",
+            "credit_rating",
+            "currency",
+            "lc_count",
+            "total_issued",
+            "total_drawn",
+            "utilization_pct",
+        ],
+    )
     try:
-        for table in PROBE_TABLES:
-            uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
-        store = DeltaStore(spark, domain="finance", env="dev", catalog_url=CATALOG_URL)
-        df = spark.createDataFrame(
-            [("A1", "US", "A", "USD", 1, 1000.0, 300.0, 30.0)],
-            [
-                "applicant_id",
-                "country",
-                "credit_rating",
-                "currency",
-                "lc_count",
-                "total_issued",
-                "total_drawn",
-                "utilization_pct",
-            ],
-        )
         for table in PROBE_TABLES:
             store.write(table, df)
         yield store
     finally:
-        paths.LAKE_ROOT = saved_root
         for table in PROBE_TABLES:
             uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
 

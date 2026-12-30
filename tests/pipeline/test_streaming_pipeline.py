@@ -174,7 +174,7 @@ def test_rt_examples(spark, tmp_path):
 @pytest.mark.tc("TC-61")
 def test_streaming_pipeline_deterministic(spark, tmp_path):
     """TC-61, AC-25: two runs over the same fixed CDF fixtures produce equal frames."""
-    root = paths.LAKE_ROOT
+    root = paths.lake_root_from_env()
     before = (
         {str(p) for p in root.rglob("*") if p.is_file()} if root.exists() else set()
     )

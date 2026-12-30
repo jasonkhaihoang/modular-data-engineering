@@ -11,9 +11,11 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from data_platform import batch
-from data_platform.io import uc
+from data_platform.io import paths, uc
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
-from data_platform.io.store import DeltaStore, TableStore
+from data_platform.io.table_store import TableStore
 from finance.bronze.ingest import ingest
 from finance.cdc import CDC_ENTITIES as _CDC_ENTITIES
 from finance.contracts.check import assert_product
@@ -213,7 +215,7 @@ def run_synthetic(
         if lake_root is not None
         else Path(tempfile.mkdtemp(prefix="finance_pipeline_lake_"))
     )
-    store = DeltaStore(spark, domain="finance", lake_root=lake)
+    store = DeltaStore(spark, AddressLayout("finance", lake))
     try:
         run_demo(spark, store, seed, scale, now=now)
         batch.run_dbt("run", select="tag:silver tag:gold", lake_root=lake, project="finance")
@@ -242,7 +244,12 @@ def run_demo_cli(
     if catalog_url:
         uc.ensure_catalog(catalog_url, catalog)
     spark = get_spark("finance-mart-demo", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(spark, domain="finance", env=env, catalog_url=catalog_url)
+    store = DeltaStore(
+        spark,
+        AddressLayout("finance", paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
     try:
         run_demo(spark, store, seed, scale)
         run_silver()
@@ -270,7 +277,12 @@ def run_real(
     if catalog_url:
         uc.ensure_catalog(catalog_url, catalog)
     spark = get_spark("finance-mart-pipeline", catalog_url=catalog_url, catalog=catalog)
-    store = DeltaStore(spark, domain="finance", env=env, catalog_url=catalog_url)
+    store = DeltaStore(
+        spark,
+        AddressLayout("finance", paths.lake_root_from_env()),
+        env=env,
+        catalog_url=catalog_url,
+    )
     try:
         run_batch_ingest(store)
         run_silver()

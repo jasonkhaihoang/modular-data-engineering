@@ -4,6 +4,7 @@ import pytest
 import json
 
 from data_platform.io import DeltaStore
+from data_platform.io.layout import AddressLayout
 from shipping.generate.cli import main
 from shipping.pipeline import ENTITIES, seed_store
 
@@ -23,7 +24,7 @@ def test_cli_writes_parquet_and_manifest(spark, tmp_path):
 
 @pytest.mark.tc("TC-2")
 def test_seed_store_writes_raw_delta(spark, tmp_path):
-    store = DeltaStore(spark, domain="shipping", lake_root=tmp_path / "lake")
+    store = DeltaStore(spark, AddressLayout("shipping", tmp_path / "lake"))
     seed_store(spark, store, 7, "tiny")
     for entity in ENTITIES:
         assert store.exists(f"raw_{entity}")

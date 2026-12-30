@@ -6,7 +6,7 @@ from typing import Callable
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from data_platform.io.store import TableStore
+from data_platform.io.table_store import TableStore
 from data_platform.quarantine import quarantine_frame
 from finance.contracts.check import enforce_source
 

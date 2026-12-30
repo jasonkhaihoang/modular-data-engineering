@@ -70,7 +70,7 @@ entrypoint / test harness (wires concrete adapters)
 - **Locality**: what maintainers get from depth — change, bugs and verification concentrate in one place.
 - **ETL**: Extract (seam/adapter) + Transform (calculation) + Load (seam/adapter), wrapped in a shell (orchestrator).
 
-As the codebase is refactored, seam definitions and adapters currently co-located under `io/` are split into separate modules so shells import seams and entrypoints wire adapters.
+Seam definitions live in `data_platform/io/table_store.py`; adapters live in `data_platform/io/delta_store.py` and `data_platform/io/memory_store.py`; pure logical-table address resolution lives in `data_platform/io/layout.py`. Shells import seams; entrypoints and test harnesses wire adapters.
 
 ## 2. System view
 

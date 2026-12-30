@@ -6,8 +6,10 @@ from datetime import datetime
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
+from data_platform.io import paths
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
-from data_platform.io.store import DeltaStore
 from shipping.pipeline import run_batch_ingest
 
 ENV = os.environ.get("ENV", "dev")
@@ -16,7 +18,10 @@ ENV = os.environ.get("ENV", "dev")
 def task_batch_ingest():
     spark = get_spark("shipping-batch-ingest-airflow")
     try:
-        run_batch_ingest(DeltaStore(spark, domain="shipping", env=ENV))
+        store = DeltaStore(
+            spark, AddressLayout("shipping", paths.lake_root_from_env()), env=ENV
+        )
+        run_batch_ingest(store)
     finally:
         spark.stop()
 

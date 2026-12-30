@@ -10,7 +10,7 @@ FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
 
 def _lake_files():
-    root = paths.LAKE_ROOT
+    root = paths.lake_root_from_env()
     if not root.exists():
         return set()
     return {str(p) for p in root.rglob("*") if p.is_file()}

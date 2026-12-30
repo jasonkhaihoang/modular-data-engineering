@@ -5,13 +5,14 @@ from __future__ import annotations
 import pytest
 
 from data_platform.io import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.watermark import ingest_watermark, watermark_table
 from shipping.contracts.check import enforce_source
 
 
 @pytest.fixture()
 def store(spark, tmp_path):
-    return DeltaStore(spark, domain="shipping", lake_root=tmp_path / "lake")
+    return DeltaStore(spark, AddressLayout("shipping", tmp_path / "lake"))
 
 
 COLS = ["locode", "year", "rank", "score", "updated_at"]

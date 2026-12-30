@@ -15,7 +15,8 @@ from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
 
-from data_platform.io import paths, writers
+from data_platform.io import writers
+from data_platform.io.layout import AddressLayout
 from data_platform.streaming.iceberg import (
     DEFAULT_CATALOG as DEFAULT_ICEBERG_CATALOG,
     create_table_sql,
@@ -335,6 +336,7 @@ def stream_rt(
     starting_version: int | None = None,
     trigger_minutes: int | None = None,
     source_catalog: str | None = None,
+    layout: AddressLayout | None = None,
 ):
     """Run the Delta CDF → RT micro-batch streaming query for one product."""
     assert_streaming_owned(product.name)
@@ -344,7 +346,9 @@ def stream_rt(
     def table_path(logical: str) -> Path:
         if hasattr(store, "path"):
             return store.path(logical)
-        return paths.lake_path(product.domain, *logical.split("_", 1))
+        if layout is None:
+            raise ValueError("stream_rt needs store.path or an explicit AddressLayout")
+        return layout.table_path(logical)
 
     def read_source(reader):
         if source_catalog:

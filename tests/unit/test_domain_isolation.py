@@ -6,8 +6,8 @@ import pytest
 import ast
 from pathlib import Path
 
-from data_platform.io import paths, uc
-from data_platform.io.store import delta_path
+from data_platform.io import uc
+from data_platform.io.layout import AddressLayout
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -25,9 +25,10 @@ def _imports(package: str) -> set[str]:
 
 
 @pytest.mark.tc("TC-52")
-def test_catalog_and_path_isolation(monkeypatch, tmp_path):
+def test_catalog_and_path_isolation(tmp_path):
     """TC-52: catalogs/paths are domain-scoped, tables disjoint, no cross-domain imports."""
-    monkeypatch.setattr(paths, "LAKE_ROOT", tmp_path)
+    shipping_layout = AddressLayout("shipping", tmp_path)
+    finance_layout = AddressLayout("finance", tmp_path)
     assert uc.catalog_name("shipping") == "shipping_dev"
     assert uc.catalog_name("finance") == "finance_dev"
     assert uc.catalog_name("shipping") != uc.catalog_name("finance")
@@ -40,11 +41,13 @@ def test_catalog_and_path_isolation(monkeypatch, tmp_path):
     assert uc.uc_name("gold_port_performance", domain="shipping") == (
         "shipping_dev.gold.port_performance"
     )
-    assert delta_path("gold_lc_exposure", domain="finance") == tmp_path / "finance" / "gold" / "lc_exposure"
-    assert delta_path("gold_document_discrepancies_and_causes", domain="finance") == (
+    assert finance_layout.table_path("gold_lc_exposure") == (
+        tmp_path / "finance" / "gold" / "lc_exposure"
+    )
+    assert finance_layout.table_path("gold_document_discrepancies_and_causes") == (
         tmp_path / "finance" / "gold" / "document_discrepancies_and_causes"
     )
-    assert delta_path("gold_port_performance", domain="shipping") == (
+    assert shipping_layout.table_path("gold_port_performance") == (
         tmp_path / "shipping" / "gold" / "port_performance"
     )
     finance_root = tmp_path / "finance"

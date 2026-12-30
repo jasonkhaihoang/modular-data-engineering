@@ -7,6 +7,7 @@ import time
 import urllib.request
 
 from data_platform.io import paths, uc
+from data_platform.io.layout import AddressLayout
 
 DEFAULT_URL = "http://localhost:8081"
 DEFAULT_DOMAIN = "shipping"
@@ -85,7 +86,9 @@ def register_gold_tables(
                     catalog=catalog,
                     schema="gold",
                     table=table,
-                    table_path=paths.lake_path(domain, "gold", table),
+                    table_path=AddressLayout(
+                        domain, paths.lake_root_from_env()
+                    ).table_path(f"gold_{table}"),
                 )
     counts: dict[str, int] = {}
     for table in tables:

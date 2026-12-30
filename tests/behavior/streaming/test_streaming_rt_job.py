@@ -14,7 +14,9 @@ from __future__ import annotations
 import pytest
 from delta.tables import DeltaTable
 
-from data_platform.io import DeltaStore, writers
+from data_platform.io import writers
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.streaming import DeltaRtSink, stream_rt
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
@@ -133,7 +135,7 @@ def separate_session(spark):
 def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
     """TC-59, TC-60: real stream_rt job resolves snapshots, merges keys, resumes checkpoint, replays."""
     lake = tmp_path / "lake"
-    store = DeltaStore(separate_session, domain="shipping", lake_root=lake)
+    store = DeltaStore(separate_session, AddressLayout("shipping", lake))
     events_path = lake / "shipping" / "silver" / "container_events"
     voyages_path = lake / "shipping" / "silver" / "voyages"
     _write_versions(spark, events_path, EVENT_COLS, [SHIPPING_EVENTS_V0, SHIPPING_EVENTS_V1])
@@ -191,7 +193,7 @@ def test_stream_rt_job_shipping_checkpoint_restart_and_replay(spark, separate_se
 def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, separate_session, tmp_path):
     """TC-79: finance ops queue resolves snapshots, updates reason, retracts formatted-out rows, replays."""
     lake = tmp_path / "lake"
-    store = DeltaStore(separate_session, domain="finance", lake_root=lake)
+    store = DeltaStore(separate_session, AddressLayout("finance", lake))
     pres_path = lake / "finance" / "silver" / "presentations"
     _write_versions(spark, pres_path, PRES_COLS, [FINANCE_PRES_V0])
 

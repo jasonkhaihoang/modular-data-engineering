@@ -6,15 +6,21 @@ from datetime import datetime
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
+from data_platform.io import paths
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
-from data_platform.io.store import DeltaStore
 from shipping.pipeline import run_gold, run_silver, run_verify
 
 ENV = os.environ.get("ENV", "dev")
 
 
 def _store():
-    return DeltaStore(get_spark("shipping-batch-transform-airflow"), domain="shipping", env=ENV)
+    return DeltaStore(
+        get_spark("shipping-batch-transform-airflow"),
+        AddressLayout("shipping", paths.lake_root_from_env()),
+        env=ENV,
+    )
 
 
 def task_silver():
