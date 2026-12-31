@@ -59,6 +59,7 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   - Shared setup: `unit-contract`, `test-behavior`, `test-governance-service`, and `test-pipeline` use `.github/actions/setup-python-env`, which installs Python 3.11 and restores a cached `.venv` keyed by Python version + `pyproject.toml`; `static-check` keeps runner Python + pinned `ruff` only.
   - `static-check`: always-on lint/coding-standard job (`scripts/static_check.py`
     + `ruff==0.14.10`); no test-selection dependency, app dependencies or services.
+- `@claude` mentions: `.github/workflows/claude.yml` runs Claude Code when the repo owner, a member or a collaborator mentions `@claude` in an issue or PR. It needs the Claude GitHub App and the `CLAUDE_CODE_OAUTH_TOKEN` repository secret; it is not a merge gate.
 - PR concurrency: workflow group `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels any superseded in-progress run for the same PR/ref when a new commit is pushed.
 
 ## Non-goals
