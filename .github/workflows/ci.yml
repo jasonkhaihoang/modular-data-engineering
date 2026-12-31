@@ -70,21 +70,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Create virtualenv and install dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Cache Spark Maven dependencies
         uses: actions/cache@v4
         with:
@@ -110,21 +100,11 @@ jobs:
         include: ${{ fromJSON(needs.select-tests.outputs.behavior_matrix) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Create virtualenv and install dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Cache Spark Maven dependencies
         uses: actions/cache@v4
         with:
@@ -135,16 +115,16 @@ jobs:
           restore-keys: |
             spark-maven-${{ runner.os }}-${{ matrix.services }}-
       - name: Map silo.localhost to loopback
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
         run: echo "127.0.0.1 silo.localhost" | sudo tee -a /etc/hosts
       - name: Prepare local lake directory
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
         run: mkdir -p data/lake data/silo
       - name: Start Silo, Unity Catalog and Trino
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
         run: docker compose up -d minio minio-init unitycatalog trino
       - name: Wait for Silo, Unity Catalog and Trino
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
         run: |
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:8082/api/2.1/unity-catalog/catalogs >/dev/null \
@@ -157,29 +137,29 @@ jobs:
           docker compose logs minio minio-init unitycatalog trino
           exit 1
       - name: Configure Unity Catalog Silo storage
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
+        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo'
         run: make silo-uc-setup
       - name: Seed shipping and finance gold
-        if: matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'serving' || matrix.services == 'semantic'
         run: |
           python scripts/retry_transient.py -- make demo-shipping
           python scripts/retry_transient.py -- make demo-finance
       - name: Seed near-real-time Iceberg tables
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: |
           python scripts/retry_transient.py -- make streaming-rt DOMAIN=shipping PRODUCT=gold_port_performance_rt
           python scripts/retry_transient.py -- make streaming-rt DOMAIN=finance PRODUCT=gold_document_late_presentation_ops_rt
       - name: Generate Cube models from Ossie inputs
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: make semantic-models ENV=dev
       - name: Generate Grafana RT dashboards
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: make bi-grafana-dashboards
       - name: Start Cube semantic layer and BI surfaces
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: docker compose up -d cube superset superset-provision grafana
       - name: Wait for Cube
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: |
           for i in $(seq 1 60); do
             if curl -fsS http://localhost:4000/livez >/dev/null \
@@ -191,7 +171,7 @@ jobs:
           docker compose logs cube trino unitycatalog
           exit 1
       - name: Wait for Superset and Grafana
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: |
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:18088/health >/dev/null \
@@ -203,7 +183,7 @@ jobs:
           docker compose logs cube superset superset-provision grafana trino unitycatalog
           exit 1
       - name: Wait for Superset provisioning
-        if: matrix.services == 'semantic' || matrix.services == 'all'
+        if: matrix.services == 'semantic'
         run: |
           for i in $(seq 1 90); do
             container_id=$(docker compose ps -aq superset-provision)
@@ -223,10 +203,10 @@ jobs:
           docker compose logs superset-provision
           exit 1
       - name: Start Kafka and Apicurio
-        if: matrix.services == 'streaming' || matrix.services == 'all' || matrix.services == 'silo-streaming'
+        if: matrix.services == 'streaming' || matrix.services == 'silo-streaming'
         run: docker compose --profile streaming up -d kafka apicurio
       - name: Wait for Kafka and Apicurio
-        if: matrix.services == 'streaming' || matrix.services == 'all' || matrix.services == 'silo-streaming'
+        if: matrix.services == 'streaming' || matrix.services == 'silo-streaming'
         run: |
           for i in $(seq 1 90); do
             k=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose --profile streaming ps -q kafka)" 2>/dev/null || echo starting)
@@ -261,39 +241,31 @@ jobs:
           JOB_NAME: ${{ matrix.name }}
           TEST_TARGETS: ${{ toJSON(matrix.tests) }}
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
-          LAKE_ROOT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 's3a://lake' || '' }}
-          S3_ENDPOINT_URL: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
-          S3_UC_ENDPOINT_URL: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
-          TRINO_S3_ENDPOINT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
-          S3_ACCESS_KEY_ID: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'siloadmin' || '' }}
-          S3_SECRET_ACCESS_KEY: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'siloadmin' || '' }}
-          S3_REGION: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'us-east-1' || '' }}
-          S3_PATH_STYLE_ACCESS: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'true' || '' }}
-          S3_STS_ENDPOINT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
-          S3_STS_ROLE_ARN: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'arn:aws:iam:::role/uc-tables' || '' }}
+          LAKE_ROOT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 's3a://lake' || '' }}
+          S3_ENDPOINT_URL: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
+          S3_UC_ENDPOINT_URL: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
+          TRINO_S3_ENDPOINT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
+          S3_ACCESS_KEY_ID: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'siloadmin' || '' }}
+          S3_SECRET_ACCESS_KEY: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'siloadmin' || '' }}
+          S3_REGION: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'us-east-1' || '' }}
+          S3_PATH_STYLE_ACCESS: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'true' || '' }}
+          S3_STS_ENDPOINT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
+          S3_STS_ROLE_ARN: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'arn:aws:iam:::role/uc-tables' || '' }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
       - name: Stop serving services
-        if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'all' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo')
+        if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo')
         run: docker compose down -v
       - name: Stop streaming services
-        if: always() && (matrix.services == 'streaming' || matrix.services == 'all' || matrix.services == 'silo-streaming')
+        if: always() && (matrix.services == 'streaming' || matrix.services == 'silo-streaming')
         run: docker compose --profile streaming down -v
 
   test-governance-service:
+    needs: select-tests
+    if: contains(fromJSON(needs.select-tests.outputs.jobs), 'test-governance-service')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Create virtualenv and install dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-python-env
       - name: Map silo.localhost to loopback
         run: echo "127.0.0.1 silo.localhost" | sudo tee -a /etc/hosts
       - name: Prepare local lake directory
@@ -329,7 +301,8 @@ jobs:
           S3_SECRET_ACCESS_KEY: siloadmin
           S3_STS_ENDPOINT: http://silo.localhost:9000
           S3_STS_ROLE_ARN: arn:aws:iam:::role/uc-tables
-        run: python scripts/retry_transient.py -- .venv/bin/python -m pytest tests/behavior/service/test_governance_service.py -q -rs -m service
+          TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
+        run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py test-governance-service
       - name: Stop governance stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.governance.yml down -v
@@ -344,21 +317,11 @@ jobs:
         include: ${{ fromJSON(needs.select-tests.outputs.pipeline_matrix) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Create virtualenv and install dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[dev,dbt,streaming]"
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Cache Spark Maven dependencies
         uses: actions/cache@v4
         with:

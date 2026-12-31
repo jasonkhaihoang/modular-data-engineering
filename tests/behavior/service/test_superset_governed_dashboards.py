@@ -12,39 +12,14 @@ from __future__ import annotations
 import json
 import math
 import os
-import urllib.request
 
 import pytest
 
 from data_platform.bi import SupersetProvisioner, build_chart_sql, rendered_queries
 from data_platform.bi.spec import FORBIDDEN_SQL_TOKENS, load_governed_specs
-from data_platform.io import trino
-from data_platform.semantic.cube import CubeClient, cube_available, cube_ready
+from data_platform.semantic.cube import CubeClient
 
 pytestmark = pytest.mark.service
-
-SUPERSET_URL = os.environ.get("SUPERSET_URL", "http://localhost:18088")
-CUBE_API_URL = os.environ.get("CUBE_API_URL", "http://localhost:4000")
-TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
-UNITY_CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
-
-
-def _up(url: str, path: str, timeout: float = 3.0) -> bool:
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + path, timeout=timeout) as response:
-            return response.status == 200
-    except Exception:
-        return False
-
-
-def _trino_tables(catalog: str) -> set[str]:
-    try:
-        return {
-            str(row[0])
-            for row in trino.query(f"SHOW TABLES FROM {catalog}.gold", TRINO_URL)
-        }
-    except Exception:
-        return set()
 
 
 def _close(left, right: float, *, rel: float = 1e-6, abs_: float = 1e-6) -> None:
@@ -55,29 +30,9 @@ def _close(left, right: float, *, rel: float = 1e-6, abs_: float = 1e-6) -> None
 
 
 @pytest.fixture(scope="module")
-def live_stack():
-    if not _up(SUPERSET_URL, "/health"):
-        pytest.skip(f"Superset not reachable at {SUPERSET_URL}")
-    if not cube_available(CUBE_API_URL):
-        pytest.skip(f"Cube not reachable at {CUBE_API_URL}")
-    if not _up(TRINO_URL, "/v1/info"):
-        pytest.skip(f"Trino not reachable at {TRINO_URL}")
-    if not _up(UNITY_CATALOG_URL, "/api/2.1/unity-catalog/catalogs"):
-        pytest.skip(f"Unity Catalog not reachable at {UNITY_CATALOG_URL}")
-    if not cube_ready(CUBE_API_URL):
-        pytest.skip(f"Cube is not ready (Trino connection check failed) at {CUBE_API_URL}")
-    return {
-        "superset": SUPERSET_URL,
-        "cube": CUBE_API_URL,
-        "trino": TRINO_URL,
-        "uc": UNITY_CATALOG_URL,
-    }
-
-
-@pytest.fixture(scope="module")
-def provisioner(live_stack: dict[str, str]) -> SupersetProvisioner:
+def provisioner(superset_service: dict) -> SupersetProvisioner:
     return SupersetProvisioner(
-        base_url=live_stack["superset"],
+        base_url=superset_service["superset"],
         cube_sqlalchemy_uri=os.environ.get(
             "SUPERSET_CUBE_SQLALCHEMY_URI",
             "postgresql://cube:cube@cube:15432/postgres",
@@ -102,7 +57,7 @@ def _assert_semantic_chart_params(params_json: object) -> None:
 
 @pytest.mark.tc("TC-73")
 def test_governed_dashboards_provision_idempotently_from_versioned_specs(
-    live_stack: dict[str, str], provisioner: SupersetProvisioner
+    provisioner: SupersetProvisioner,
 ) -> None:
     """TC-73, AC-29: full governed dashboard set provisions idempotently via Cube SQL."""
     specs = load_governed_specs()
@@ -160,20 +115,17 @@ def test_governed_dashboards_provision_idempotently_from_versioned_specs(
 
 @pytest.mark.tc("TC-73")
 def test_governed_kpi_values_match_cube_and_trino_gold(
-    live_stack: dict[str, str], provisioner: SupersetProvisioner
+    superset_service: dict,
+    provisioner: SupersetProvisioner,
+    shipping_port_parity: dict,
+    finance_discrepancy_parity: dict,
 ) -> None:
     """TC-73, AC-29: rendered governed KPI SQL matches Cube SQL and Trino gold."""
     # Ensure provisioning has run even when this test is selected alone.
     for spec in load_governed_specs():
         provisioner.provision(spec)
 
-    cube = CubeClient(live_stack["cube"])
-    shipping_tables = _trino_tables("shipping_dev")
-    finance_tables = _trino_tables("finance_dev")
-    if "port_performance" not in shipping_tables:
-        pytest.skip("shipping_dev.gold.port_performance is not seeded")
-    if "document_discrepancies_and_causes" not in finance_tables:
-        pytest.skip("finance_dev.gold.document_discrepancies_and_causes is not seeded")
+    cube = CubeClient(superset_service["cube"])
 
     # Shipping port-performance KPI chart generated from governed.yaml.
     shipping_spec = next(
@@ -183,11 +135,7 @@ def test_governed_kpi_values_match_cube_and_trino_gold(
     shipping_rows = cube.sql(build_chart_sql(shipping_chart))
     assert shipping_rows
     shipping_cube = shipping_rows[0].get("vessel_calls")
-    shipping_trino = trino.query(
-        "SELECT SUM(vessel_calls) FROM shipping_dev.gold.port_performance",
-        live_stack["trino"],
-    )[0][0]
-    _close(shipping_cube, shipping_trino)
+    _close(shipping_cube, shipping_port_parity["total_vessel_calls"])
 
     # Finance discrepancy KPI/cohort chart generated from governed.yaml.
     finance_spec = next(
@@ -196,17 +144,11 @@ def test_governed_kpi_values_match_cube_and_trino_gold(
     finance_chart = next(chart for chart in finance_spec.charts if chart.id == "disc_cohort_table")
     finance_rows = cube.sql(build_chart_sql(finance_chart))
     finance_cube_map = {str(row["doc_type"]): row for row in finance_rows}
-    finance_trino_rows = trino.query(
-        "SELECT doc_type, COUNT(*), "
-        "SUM(CASE WHEN discrepancy_code <> 'NONE' THEN 1 ELSE 0 END), "
-        "CASE WHEN COUNT(*) = 0 THEN 0.0 ELSE "
-        "LEAST(100.0, GREATEST(0.0, 100.0 * SUM(CASE WHEN discrepancy_code <> 'NONE' THEN 1 ELSE 0 END) / COUNT(*))) END "
-        "FROM finance_dev.gold.document_discrepancies_and_causes GROUP BY doc_type",
-        live_stack["trino"],
-    )
+    finance_trino_rows = finance_discrepancy_parity["discrepancy_by_doc_type"]
     assert finance_trino_rows
-    for doc_type, presentation_count, discrepancy_count, rate in finance_trino_rows:
+    for doc_type, expected in finance_trino_rows.items():
         row = finance_cube_map[str(doc_type)]
+        _, presentation_count, discrepancy_count, rate = expected
         _close(row["presentation_count"], presentation_count)
         _close(row["discrepancy_count"], discrepancy_count)
         _close(row["discrepancy_rate_pct"], rate)

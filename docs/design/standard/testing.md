@@ -62,12 +62,7 @@ pytest targets. `scripts/select_tests.py` resolves changed files (explicit
 `TEST_TARGETS` JSON. Rules are first-match per file: trivial docs such as
 `docs/plans/**`, `docs/roadmap/**` and `docs/adr/**` select no tests; unmatched
 paths fall back to all jobs. Tests under `tests/behavior/` run through the `test-behavior` dynamic
-matrix (one runner per test file, including `tests/behavior/service/`); tests
-under `tests/pipeline/` run through `test-pipeline`. New files under either
-directory are discovered automatically and become matrix entries without
-editing the workflow. Service-backed behavior files carry matrix service
-metadata (`serving`, `streaming`, or `all` for a new unclassified service
-file), so their runner starts the needed Compose services.
+matrix: non-service files get one runner per file; service-backed files are grouped by service profile (`serving`, `streaming`, `silo-streaming`, `airflow-silo`, `semantic`) so the selected files in a profile share one runner, Compose stack, seed, and parity snapshot. `tests/behavior/service/test_governance_service.py` runs only in the dedicated `test-governance-service` job selected via `test-map.json`. New files under `tests/behavior/` are discovered automatically, but a new service test file must be assigned to a service profile instead of falling back to `services=all`. Tests under `tests/pipeline/` run through `test-pipeline` with one runner per file.
 
 "Source changes" means files outside the test tree (`src/`, `dbt/`, `cdc/`,
 `trino/`, config, etc.). Editing or adding a test file selects that test file
@@ -270,8 +265,10 @@ Rules:
   GitHub Actions: `unit-contract` plus the dynamic `test-behavior` and
   `test-pipeline` matrices directly on Linux workers. CI selects only the
   tests matched by `test-map.json` for the changed files; each matrix entry
-  is one runner, so files under `tests/behavior/` and `tests/pipeline/` run in
-  parallel (including service-backed behavior files).
+  is one runner, so non-service files under `tests/behavior/` and
+  `tests/pipeline/` run per file while service-backed files grouped by profile
+  share one runner and seeded stack. Service tests share session fixtures from
+  `tests/behavior/service/conftest.py` for readiness and Trino parity snapshots.
 - Local Linux parity: `Dockerfile.test` + `make test-container` runs the
   non-service suite in a plain Linux container on Docker Desktop (Python 3.11 +
   Java 17 + repo deps; no Docker daemon/socket/DinD). Service-backed tests run

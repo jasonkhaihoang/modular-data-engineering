@@ -26,4 +26,5 @@ Full rules: `docs/design/standard/testing.md`.
 
 - Authority: `docs/business/` (strategy and ontology), `docs/functional/`, `docs/design/`, and `docs/adr/`; `CONTEXT.md` routes platform and domain language to these docs. `docs/explainers/` is ephemeral; plans live as dated files under `docs/plans/`; verification evidence lives under `docs/verification/`.
 - Keep canonical docs fresh in the same change: update the owning functional spec + coverage, design/architecture docs/ADRs, `docs/REPO_MAP.md`, roadmap, and runbooks whenever code, behavior, configuration, boundaries, or evidence changes. A PR that changes documented behavior or procedures without updating its canonical docs is incomplete.
+- PR gate: before merge, every claimed issue `AC-N` must have observed passing evidence (local or CI); skipped or unrun checks never count. Do not close or mark the issue done until every verified `AC-N` is checked off with its evidence summary.
 - Workflow: `docs/design/standard/plans.md` — integration branch, per-slice PRs, required evidence, and verification under `docs/verification/`.

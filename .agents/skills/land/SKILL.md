@@ -1,12 +1,14 @@
 ---
 name: land
 description: >-
-  Run post-merge close-out after a PR lands: verify the merge on main, close
-  each ticket the PR delivered with its evidence summary, delete per-issue
-  worktrees and branches, remove the ephemeral dated design doc, and confirm a
-  clean tree. Invoke when a PR has merged, when the user says "land this,"
-  "close out," "clean up after the merge," or when the conductor reaches its
-  final step. Pairs with pr (which opens the loop); land closes it.
+  Use when closing or marking any ticket/issue done, or after a PR lands:
+  verify the merge on main, check off each verified AC-N with its evidence
+  summary, close delivered tickets, delete per-issue worktrees and branches,
+  remove the ephemeral dated design doc, and confirm a clean tree. Always
+  invoke this skill for issue closure, including when the user says "close the
+  issue," "mark it done," "land this," "close out," "clean up after the
+  merge," or when the conductor reaches its final step. Pairs with pr (which
+  opens the loop); land closes it.
 ---
 
 # Land
@@ -31,6 +33,10 @@ Done when: head commit is an ancestor of updated `main`, CI status known.
 
 For every issue the PR body lists as delivered (its AC-N thread):
 
+- Before closing, tick/check every verified `AC-N` checkbox in the issue body
+  (or update the tracker's equivalent per-AC status) and confirm no `AC-N`
+  remains pending, skipped, or unrun. If any criterion is unverified, do not
+  close the issue: report it as a blocker or file a follow-up.
 - Post a closing comment carrying the merge SHA plus the one-line evidence
   summary per AC-N from the issue's evidence walk (counts observed, tables
   landed — the verdicts, not the full walk).
@@ -39,8 +45,8 @@ For every issue the PR body lists as delivered (its AC-N thread):
 - File anything left open as a new follow-up issue rather than leaving it in
   a comment: partial landings produce new tickets, never silent residue.
 
-Done when: every delivered issue is closed with a merge-SHA comment, and every
-known leftover has its own issue number.
+Done when: every delivered issue has each verified `AC-N` checked and is closed
+with a merge-SHA comment, and every known leftover has its own issue number.
 
 ## 3. Remove the ephemeral scaffolding
 
