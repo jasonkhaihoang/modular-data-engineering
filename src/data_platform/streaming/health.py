@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -14,6 +15,7 @@ from data_platform.io.object_store import ObjectStore
 from data_platform.io.paths import lake_root_from_env, normalize_root
 
 HEALTH_SUBDIR = ("_ops", "streaming")
+logger = logging.getLogger(__name__)
 
 
 def health_dir(root: str | Path | None = None) -> str | Path:
@@ -125,7 +127,12 @@ def status_is_fresh(
 
 
 class Heartbeat:
-    """Background heartbeat independent of micro-batch completion."""
+    """Background heartbeat independent of micro-batch completion.
+
+    Status writes are best effort: a failed write is logged and retried on the
+    next interval, and never stops the stream or hides its error. Writes are
+    serialized so a late heartbeat cannot replace the final status.
+    """
 
     def __init__(
         self,
@@ -146,6 +153,7 @@ class Heartbeat:
         self._thread: threading.Thread | None = None
         self._state: dict = {"mode": mode}
         self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
         self._store = store
 
     def start(self) -> "Heartbeat":
@@ -161,26 +169,32 @@ class Heartbeat:
 
     def stop(self, *, status: str = "stopped", error: str | None = None) -> None:
         self._stop.set()
+        self._write(status=status, error=error, final=True)
         if self._thread is not None:
             self._thread.join(timeout=2)
-        self._write(status=status, error=error)
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
             self._write(status=self._state.get("status", "running"))
 
-    def _write(self, *, status: str, error: str | None = None) -> None:
-        with self._lock:
-            state = dict(self._state)
-        write_status(
-            self.job,
-            status=status,
-            domain=self.domain,
-            error=error,
-            root=self.root,
-            store=self._store,
-            **state,
-        )
+    def _write(self, *, status: str, error: str | None = None, final: bool = False) -> None:
+        with self._write_lock:
+            if self._stop.is_set() and not final:
+                return
+            with self._lock:
+                state = dict(self._state)
+            try:
+                write_status(
+                    self.job,
+                    status=status,
+                    domain=self.domain,
+                    error=error,
+                    root=self.root,
+                    store=self._store,
+                    **state,
+                )
+            except Exception:
+                logger.warning("could not write health status for %s", self.job, exc_info=True)
 
 
 def wait_interval(seconds: float = 0.05) -> None:

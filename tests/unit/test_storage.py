@@ -151,6 +151,8 @@ def test_trino_catalog_templates_render_endpoint_from_environment(tmp_path):
     import subprocess
 
     out = tmp_path / "catalog"
+    out.mkdir()
+    (out / "memory.properties").write_text("connector.name=memory\n")
     env = {
         "TRINO_S3_ENDPOINT": "https://silo.prod.example:9443",
         "TRINO_CATALOG_TEMPLATE_DIR": str(REPO / "trino" / "catalog"),
@@ -173,6 +175,8 @@ def test_trino_catalog_templates_render_endpoint_from_environment(tmp_path):
         assert props["s3.endpoint"] == "https://silo.prod.example:9443"
         assert "${TRINO_S3_ENDPOINT}" not in (out / f"{catalog}.properties").read_text()
     assert out.joinpath("uniform_gate.properties").exists()
+    # Catalogs built into the Trino image must not be served.
+    assert not out.joinpath("memory.properties").exists()
 
     fallback = tmp_path / "fallback"
     subprocess.run(

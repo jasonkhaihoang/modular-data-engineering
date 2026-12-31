@@ -47,6 +47,9 @@ class S3ObjectStore:
             aws_secret_access_key=config.secret_access_key,
             region_name=config.region,
             config=Config(
+                connect_timeout=5,
+                read_timeout=10,
+                retries={"max_attempts": 3, "mode": "standard"},
                 s3={"addressing_style": "path" if config.path_style_access else "virtual"}
             ),
         )

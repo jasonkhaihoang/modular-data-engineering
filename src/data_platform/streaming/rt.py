@@ -9,6 +9,7 @@ use temp Delta sinks with identical natural-key MERGE semantics.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -26,6 +27,7 @@ MAX_TRIGGER_MINUTES = 50
 RT_SUFFIX = "_rt"
 STREAMING_LAYERS = ("silver", "gold")
 CHANGES_VIEW = "rt_changes"
+logger = logging.getLogger(__name__)
 
 
 def validate_trigger_minutes(minutes: int) -> int:
@@ -227,8 +229,35 @@ def _latest_source_version(spark: SparkSession, source_catalog: str, upstream: s
     try:
         rows = spark.sql(f"DESCRIBE HISTORY {table}").select("version").limit(1).collect()
     except Exception:
+        logger.warning("could not read the latest version of %s", table, exc_info=True)
         return None
     return int(rows[0]["version"]) if rows else None
+
+
+def rewind_idle_offset(text: str, latest: int) -> str | None:
+    """Return offset text rewound from `latest + 1` to `latest`, or None if unchanged.
+
+    An offset further ahead than `latest + 1` means the source history went
+    backwards (for example a recreated table), so it is rejected, not rewound.
+    """
+    lines = text.splitlines()
+    if not lines:
+        return None
+    try:
+        payload = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return None
+    version = payload.get("reservoirVersion") if isinstance(payload, dict) else None
+    if not isinstance(version, int) or version <= latest:
+        return None
+    if version > latest + 1:
+        raise ValueError(
+            f"checkpoint offset version {version} is ahead of latest source version {latest}; "
+            "the source table may have been recreated"
+        )
+    payload["reservoirVersion"] = latest
+    lines[-1] = json.dumps(payload, separators=(",", ":"))
+    return "\n".join(lines) + "\n"
 
 
 def _normalize_idle_checkpoint(
@@ -254,19 +283,9 @@ def _normalize_idle_checkpoint(
     if latest is None:
         return
     name = str(max(numeric, key=numeric.get))
-    lines = texts[name].splitlines()
-    if not lines:
-        return
-    try:
-        payload = json.loads(lines[-1])
-    except json.JSONDecodeError:
-        return
-    version = payload.get("reservoirVersion")
-    if not isinstance(version, int) or version <= latest:
-        return
-    payload["reservoirVersion"] = latest
-    lines[-1] = json.dumps(payload, separators=(",", ":"))
-    _write_offset_text(checkpoint_dir, name, "\n".join(lines) + "\n", store=store)
+    rewound = rewind_idle_offset(texts[name], latest)
+    if rewound is not None:
+        _write_offset_text(checkpoint_dir, name, rewound, store=store)
 
 
 def stream_rt(

@@ -131,7 +131,8 @@ def run_rt_job(args) -> dict:
     )
     root = _lake_root(args)
     layout = AddressLayout(args.domain, root)
-    object_store = _object_store_for(root)
+    checkpoint_root = _checkpoint_root(args, args.domain, root)
+    object_store = _object_store_for(checkpoint_root)
     conf = catalog_conf(
         alias=args.catalog,
         rest_uri_value=args.rest_uri,
@@ -150,9 +151,7 @@ def run_rt_job(args) -> dict:
     )
     try:
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
-        checkpoint = storage.join_path(
-            _checkpoint_root(args, args.domain, root), f"{product.entity}-rt"
-        )
+        checkpoint = storage.join_path(checkpoint_root, f"{product.entity}-rt")
         query = stream_rt(
             spark,
             product,
@@ -294,8 +293,8 @@ def run_transform_service(args) -> dict:
         store=_object_store_for(health.health_dir()),
     ).start()
     root = _lake_root(args)
-    object_store = _object_store_for(root)
     checkpoint_root = _checkpoint_root(args, args.domain, root)
+    object_store = _object_store_for(checkpoint_root)
     layout = AddressLayout(args.domain, root)
     sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
     queries = []

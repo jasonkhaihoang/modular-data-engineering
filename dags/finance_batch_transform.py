@@ -22,7 +22,7 @@ CATALOG = BINDING.catalog_name(ENV)
 def _store():
     return DeltaStore(
         get_spark(
-            f"{BINDING.domain}-batch_transform-airflow",
+            f"{BINDING.domain}-batch-transform-airflow",
             catalog_url=CATALOG_URL,
             catalog=CATALOG,
         ),

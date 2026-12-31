@@ -90,9 +90,9 @@ def test_airflow_compose_uses_silo_env_and_no_local_lake():
         assert env["DBT_THRIFT_HOST"] == "spark-thriftserver"
     for name in ("shipping_stream_transform", "finance_stream_transform"):
         env = compose["services"][name]["environment"]
-        assert env["UNITY_CATALOG_URL"] == "${UNITY_CATALOG_URL:-http://unitycatalog:8080}"
+        assert env["UNITY_CATALOG_URL"] == "${STREAMING_UNITY_CATALOG_URL:-http://unitycatalog:8080}"
         assert env["UC_ICEBERG_REST_URI"] == (
-            "${UC_ICEBERG_REST_URI:-http://unitycatalog:8080/api/2.1/unity-catalog/iceberg}"
+            "${STREAMING_UC_ICEBERG_REST_URI:-http://unitycatalog:8080/api/2.1/unity-catalog/iceberg}"
         )
     compose_text = (REPO / "docker-compose.yml").read_text()
     assert "${PWD}/data/lake" not in compose_text

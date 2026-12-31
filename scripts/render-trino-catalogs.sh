@@ -9,6 +9,8 @@ catalog_dir="${TRINO_CATALOG_DIR:-/etc/trino/catalog}"
 placeholder='${TRINO_S3_ENDPOINT}'
 
 mkdir -p "$catalog_dir"
+# Drop the image's built-in catalogs (jmx, memory, tpcds, tpch): serve templates only.
+rm -f "$catalog_dir"/*.properties
 for template in "$template_dir"/*.properties; do
   [ -e "$template" ] || continue
   name="$(basename "$template")"
