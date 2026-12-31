@@ -18,8 +18,8 @@ Single place for module status, planned work and cross-cutting tracks. Update th
 
 M5 and M6 are intentionally split: M5 delivers S3-compatible lakehouse storage (local/CI Silo fixture), credential vending and Entra ID governance on Docker Compose; M6 delivers the Kubernetes namespace topology and environment deployment. GitHub-hosted CI and service-backed tests stay on Docker Compose and do not run Kubernetes.
 
-- **M5 dev/prod Silo storage ([#84](https://github.com/jasonkhaihoang/modular-data-engineering/issues/84)):** dev batch + serving lake runs on pinned Silo (`s3://lake`); unit and non-service behavior tests keep local temp Delta roots; service-backed UC/Trino/governance tests run on Silo.
-- **M5 STS vending ([#70](https://github.com/jasonkhaihoang/modular-data-engineering/issues/70)):** UC AssumeRole (`sts_endpoint` + `role_arn`) short-lived credentials validated against Silo; production uses the same env contract with a deployed STS role.
+- **M5 dev/prod Silo storage ([#84](https://github.com/jasonkhaihoang/modular-data-engineering/issues/84)):** delivered in PR #85 — dev batch + serving lake runs on pinned Silo (`s3://lake`); unit and non-service behavior tests keep local temp Delta roots; service-backed UC/Trino/governance tests run on Silo.
+- **M5 STS vending ([#70](https://github.com/jasonkhaihoang/modular-data-engineering/issues/70)):** delivered in PR #85 — UC AssumeRole (`sts_endpoint` + `role_arn`) short-lived credentials validated against Silo; production uses the same env contract with a deployed STS role.
 - **M5 governance gate — Silo fixture from Docker Hub ([#71](https://github.com/jasonkhaihoang/modular-data-engineering/issues/71)):** use the public `docker.io/pgsty/silo` image pinned by immutable tag/digest in dev/governance Compose/CI, pull directly from Docker Hub (no GHCR mirror workflow), preserve MinIO-compatible S3/STS vending semantics, and record MinIO CE's archived/unavailable status in the architecture/ADR.
 
 ## Cross-cutting tracks
