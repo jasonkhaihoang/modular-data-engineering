@@ -243,6 +243,16 @@ def test_unprofiled_service_test_file_is_rejected():
     assert "not mapped to a service profile" in result.stderr
 
 
+def test_unrelated_and_docs_changes_skip_governance_job():
+    for files in (("docs/plans/example.md",), ("tests/behavior/service/test_uc.py",)):
+        result = _select(*files)
+        assert "test-governance-service" not in result["jobs"]
+        assert all(
+            entry["name"] != "behavior-service-governance"
+            for entry in result["behavior_matrix"]
+        )
+
+
 def test_all_behavior_does_not_route_service_files_to_all_services():
     result = _select("unmapped/new-file.txt")
     service_entries = [

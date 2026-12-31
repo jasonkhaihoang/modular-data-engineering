@@ -10,11 +10,8 @@ wire) through the versioned ``cube-sql`` datasource only.
 
 from __future__ import annotations
 
-import base64
 import json
 import math
-import os
-import urllib.request
 
 import pytest
 
@@ -28,20 +25,6 @@ from data_platform.semantic.cube import CubeClient
 
 pytestmark = pytest.mark.service
 
-GRAFANA_URL = os.environ.get("GRAFANA_URL", "http://localhost:3000")
-GRAFANA_USER = os.environ.get("GRAFANA_ADMIN_USER", "admin")
-GRAFANA_PASSWORD = os.environ.get("GRAFANA_ADMIN_PASSWORD", "admin")
-
-
-def _grafana_get(path: str):
-    token = base64.b64encode(f"{GRAFANA_USER}:{GRAFANA_PASSWORD}".encode()).decode()
-    request = urllib.request.Request(
-        GRAFANA_URL.rstrip("/") + path,
-        headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        return json.loads(response.read().decode("utf-8"))
-
 
 def _close(left, right, *, rel: float = 1e-6, abs_: float = 1e-6) -> None:
     assert left is not None, "expected numeric value"
@@ -52,10 +35,10 @@ def _close(left, right, *, rel: float = 1e-6, abs_: float = 1e-6) -> None:
 
 @pytest.mark.tc("TC-74")
 def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
-    grafana_service: dict
+    grafana_service: dict, grafana_get
 ) -> None:
     """TC-74, AC-29: Grafana provisions RT dashboards over Cube SQL API only."""
-    search = _grafana_get("/api/search?type=dash-db")
+    search = grafana_get("/api/search?type=dash-db")
     by_uid = {item.get("uid"): item for item in search}
     assert "shipping-rt-operations" in by_uid
     assert "finance-rt-operations" in by_uid
@@ -65,7 +48,7 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
     for domain, spec in expected_by_domain.items():
         uid = f"{domain}-rt-operations"
         assert sum(1 for item in search if item.get("uid") == uid) == 1
-        payload = _grafana_get(f"/api/dashboards/uid/{uid}")
+        payload = grafana_get(f"/api/dashboards/uid/{uid}")
         dashboard = payload["dashboard"]
         assert dashboard["title"] == spec.title
         assert dashboard["panels"]
@@ -98,7 +81,7 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
     assert "shipping_line_responsible" in finance_sql
     assert "requires_buyer_waiver" not in finance_sql
 
-    datasource = _grafana_get(f"/api/datasources/uid/{GRAFANA_DATASOURCE_UID}")
+    datasource = grafana_get(f"/api/datasources/uid/{GRAFANA_DATASOURCE_UID}")
     assert datasource["type"] in {"postgres", "grafana-postgresql-datasource"}
     assert datasource["url"] == "cube:15432"
     assert "trino" not in json.dumps(datasource).lower()
@@ -107,13 +90,14 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
 @pytest.mark.tc("TC-74")
 def test_grafana_rt_queries_match_cube_and_trino(
     grafana_service: dict,
+    grafana_get,
     shipping_rt_parity: dict,
     finance_rt_parity: dict,
 ) -> None:
     """TC-74, AC-29: RT dashboard queries match Cube/Trino and derived responsibility."""
     cube = CubeClient(grafana_service["cube"])
     dashboards = {
-        domain: _grafana_get(f"/api/dashboards/uid/{domain}-rt-operations")["dashboard"]
+        domain: grafana_get(f"/api/dashboards/uid/{domain}-rt-operations")["dashboard"]
         for domain in ("shipping", "finance")
     }
 

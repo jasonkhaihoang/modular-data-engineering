@@ -13,7 +13,6 @@ from __future__ import annotations
 import math
 import os
 import time
-import urllib.request
 from pathlib import Path
 
 import pytest
@@ -64,18 +63,6 @@ ALLOWED_REASONS = {
 
 
 # --- service availability / fixtures -------------------------------------------
-
-
-def _up(url: str, path: str, timeout: float = 3.0) -> bool:
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + path, timeout=timeout):
-            return True
-    except Exception:
-        return False
-
-
-def _uc_up() -> bool:
-    return _up(CATALOG_URL, "/api/2.1/unity-catalog/catalogs")
 
 
 @pytest.fixture(scope="module")
@@ -583,10 +570,14 @@ def _catalog_snapshot() -> dict[str, list[str]]:
 
 
 @pytest.mark.tc("TC-72")
-def test_cube_read_only_boundary_leaves_lake_and_catalog_unchanged(
-    cube_client, shipping_gold_parity
-):
+def test_cube_read_only_boundary_leaves_lake_and_catalog_unchanged(cube_client):
     """TC-72, AC-28: no pre-aggregations; Cube reads leave lake/catalog snapshots unchanged."""
+    tables = {
+        str(row[0])
+        for row in trino.query("SHOW TABLES FROM shipping_dev.gold", TRINO_URL)
+    }
+    if "port_performance" not in tables:
+        pytest.skip("shipping_dev.gold.port_performance is not seeded")
 
     def assert_no_pre_aggregations() -> None:
         members = cube_meta_members(cube_client.meta())
@@ -595,7 +586,7 @@ def test_cube_read_only_boundary_leaves_lake_and_catalog_unchanged(
 
     assert_no_pre_aggregations()
     lake_before = _lake_snapshot()
-    catalog_before = _catalog_snapshot() if _uc_up() else None
+    catalog_before = _catalog_snapshot()
 
     # Read queries through Cube REST/SQL are our read-only integration contract.
     rest_rows = cube_client.load(
@@ -623,7 +614,7 @@ def test_cube_read_only_boundary_leaves_lake_and_catalog_unchanged(
 
 @pytest.mark.tc("TC-78")
 def test_finance_discrepancy_views_match_trino_and_reconcile(
-    cube_client, finance_gold_parity
+    cube_client, finance_discrepancy_parity
 ):
     """TC-78, AC-28: finance discrepancy views match Trino and reconcile cause slices."""
     measures = ["presentation_count", "discrepancy_count", "discrepancy_rate_pct"]
@@ -643,7 +634,7 @@ def test_finance_discrepancy_views_match_trino_and_reconcile(
         + ", ".join(f"MEASURE({measure}) AS {measure}" for measure in measures)
         + " FROM finance_document_discrepancies GROUP BY doc_type"
     )
-    trino_rows = finance_gold_parity["discrepancy_by_doc_type"]
+    trino_rows = finance_discrepancy_parity["discrepancy_by_doc_type"]
     assert rest and trino_rows
     rest_map = _rows_by_dimension(rest, "finance_document_discrepancies.doc_type")
     sql_map = _rows_by_dimension(sql_rows, "doc_type")
@@ -703,7 +694,7 @@ def test_finance_discrepancy_views_match_trino_and_reconcile(
         "GROUP BY doc_type, discrepancy_code, discrepancy_reason"
     )
     assert slices, "expected non-NONE discrepancy cause slices"
-    trino_slices = finance_gold_parity["discrepancy_slices"]
+    trino_slices = finance_discrepancy_parity["discrepancy_slices"]
     cube_slice_counts = {
         (
             str(_member_value(row, "doc_type")),

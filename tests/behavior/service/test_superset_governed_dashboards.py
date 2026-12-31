@@ -117,8 +117,8 @@ def test_governed_dashboards_provision_idempotently_from_versioned_specs(
 def test_governed_kpi_values_match_cube_and_trino_gold(
     superset_service: dict,
     provisioner: SupersetProvisioner,
-    shipping_gold_parity: dict,
-    finance_gold_parity: dict,
+    shipping_port_parity: dict,
+    finance_discrepancy_parity: dict,
 ) -> None:
     """TC-73, AC-29: rendered governed KPI SQL matches Cube SQL and Trino gold."""
     # Ensure provisioning has run even when this test is selected alone.
@@ -135,7 +135,7 @@ def test_governed_kpi_values_match_cube_and_trino_gold(
     shipping_rows = cube.sql(build_chart_sql(shipping_chart))
     assert shipping_rows
     shipping_cube = shipping_rows[0].get("vessel_calls")
-    _close(shipping_cube, shipping_gold_parity["total_vessel_calls"])
+    _close(shipping_cube, shipping_port_parity["total_vessel_calls"])
 
     # Finance discrepancy KPI/cohort chart generated from governed.yaml.
     finance_spec = next(
@@ -144,11 +144,11 @@ def test_governed_kpi_values_match_cube_and_trino_gold(
     finance_chart = next(chart for chart in finance_spec.charts if chart.id == "disc_cohort_table")
     finance_rows = cube.sql(build_chart_sql(finance_chart))
     finance_cube_map = {str(row["doc_type"]): row for row in finance_rows}
-    finance_trino_rows = finance_gold_parity["discrepancy_by_doc_type"]
+    finance_trino_rows = finance_discrepancy_parity["discrepancy_by_doc_type"]
     assert finance_trino_rows
     for doc_type, expected in finance_trino_rows.items():
         row = finance_cube_map[str(doc_type)]
-        presentation_count, discrepancy_count, rate = expected
+        _, presentation_count, discrepancy_count, rate = expected
         _close(row["presentation_count"], presentation_count)
         _close(row["discrepancy_count"], discrepancy_count)
         _close(row["discrepancy_rate_pct"], rate)

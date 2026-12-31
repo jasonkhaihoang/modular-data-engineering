@@ -85,9 +85,14 @@ def _require_trino_tables(
         pytest.skip(f"{catalog}.gold missing {missing}; {hint}")
 
 
-def _trino_map(sql: str, trino_url: str, key_index: int = 0) -> dict[str, list]:
+@pytest.fixture(scope="session")
+def grafana_get():
+    return _grafana_get
+
+
+def _trino_map(sql: str, trino_url: str) -> dict[str, list]:
     return {
-        str(row[key_index]): list(row)
+        str(row[0]): list(row)
         for row in trino.query(sql, trino_url)
     }
 
@@ -147,7 +152,13 @@ def superset_service(semantic_core: dict[str, str]) -> dict[str, Any]:
         _ready,
         message="Superset governed dashboards were not provisioned in time",
     )
-    return {**semantic_core, "superset": SUPERSET_URL, "status": status}
+    return {
+        **semantic_core,
+        "superset": SUPERSET_URL,
+        "status": status,
+        "governed_titles": sorted(governed_titles),
+        "governed_chart_titles": sorted(governed_chart_titles),
+    }
 
 
 @pytest.fixture(scope="session")
@@ -167,7 +178,12 @@ def grafana_service(semantic_core: dict[str, str]) -> dict[str, Any]:
         _ready,
         message="Grafana RT operations dashboards were not provisioned in time",
     )
-    return {**semantic_core, "grafana": GRAFANA_URL, "dashboards": dashboards}
+    return {
+        **semantic_core,
+        "grafana": GRAFANA_URL,
+        "dashboards": dashboards,
+        "expected_grafana_uids": sorted(expected_uids),
+    }
 
 
 @pytest.fixture(scope="session")
@@ -180,17 +196,14 @@ def semantic_stack(
         "grafana": grafana_service["grafana"],
         "superset_status": superset_service["status"],
         "grafana_dashboards": grafana_service["dashboards"],
+        "expected_grafana_uids": grafana_service["expected_grafana_uids"],
     }
 
 
 @pytest.fixture(scope="session")
-def shipping_gold_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
+def shipping_port_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
     trino_url = semantic_core["trino"]
-    _require_trino_tables(
-        "shipping_dev",
-        ("port_performance", "voyage_economics", "container_journeys"),
-        trino_url,
-    )
+    _require_trino_tables("shipping_dev", ("port_performance",), trino_url)
     return {
         "port_by_locode": _trino_map(
             "SELECT locode, SUM(vessel_calls), SUM(total_teu), AVG(avg_dwell_hrs), "
@@ -201,6 +214,22 @@ def shipping_gold_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
             "SELECT SUM(vessel_calls) FROM shipping_dev.gold.port_performance",
             trino_url,
         )[0],
+    }
+
+
+@pytest.fixture(scope="session")
+def shipping_gold_parity(
+    semantic_core: dict[str, str],
+    shipping_port_parity: dict[str, Any],
+) -> dict[str, Any]:
+    trino_url = semantic_core["trino"]
+    _require_trino_tables(
+        "shipping_dev",
+        ("voyage_economics", "container_journeys"),
+        trino_url,
+    )
+    return {
+        **shipping_port_parity,
         "voyage": _trino_single(
             "SELECT AVG(utilization_pct), AVG(delay_hrs), SUM(teu_proxy) "
             "FROM shipping_dev.gold.voyage_economics",
@@ -219,7 +248,7 @@ def finance_gold_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
     trino_url = semantic_core["trino"]
     _require_trino_tables(
         "finance_dev",
-        ("lc_exposure", "portfolio_summary", "document_discrepancies_and_causes"),
+        ("lc_exposure", "portfolio_summary"),
         trino_url,
     )
     return {
@@ -237,6 +266,18 @@ def finance_gold_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
             "FROM finance_dev.gold.portfolio_summary GROUP BY currency",
             trino_url,
         ),
+    }
+
+
+@pytest.fixture(scope="session")
+def finance_discrepancy_parity(semantic_core: dict[str, str]) -> dict[str, Any]:
+    trino_url = semantic_core["trino"]
+    _require_trino_tables(
+        "finance_dev",
+        ("document_discrepancies_and_causes",),
+        trino_url,
+    )
+    return {
         "discrepancy_by_doc_type": _trino_map(
             "SELECT doc_type, count(*), "
             "SUM(CASE WHEN discrepancy_code <> 'NONE' THEN 1 ELSE 0 END), "
