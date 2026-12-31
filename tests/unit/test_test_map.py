@@ -166,7 +166,7 @@ def test_service_test_files_get_service_matrix_metadata():
     result = _select("tests/behavior/service/test_uc.py")
     assert result["behavior_matrix"] == [
         {
-            "name": "behavior/service/test_uc.py",
+            "name": "behavior-service-serving",
             "tests": ["tests/behavior/service/test_uc.py"],
             "services": "serving",
             "extra_args": ["-m", "service"],
@@ -175,7 +175,7 @@ def test_service_test_files_get_service_matrix_metadata():
     result = _select("tests/behavior/service/test_kafka_cdc.py")
     assert result["behavior_matrix"] == [
         {
-            "name": "behavior/service/test_kafka_cdc.py",
+            "name": "behavior-service-streaming",
             "tests": ["tests/behavior/service/test_kafka_cdc.py"],
             "services": "streaming",
             "extra_args": ["-m", "service"],
@@ -190,12 +190,72 @@ def test_semantic_service_test_files_get_semantic_matrix_metadata():
     assert result["targets"]["behavior-service-semantic"] == [test_file]
     assert result["behavior_matrix"] == [
         {
-            "name": "behavior/service/test_cube_semantic.py",
+            "name": "behavior-service-semantic",
             "tests": [test_file],
             "services": "semantic",
             "extra_args": ["-m", "service"],
         }
     ]
+
+
+def test_service_profile_groups_multiple_selected_files():
+    result = _select(
+        "tests/behavior/service/test_uc.py",
+        "tests/behavior/service/test_trino.py",
+    )
+    assert result["jobs"] == ["behavior-service-serving"]
+    assert result["behavior_matrix"] == [
+        {
+            "name": "behavior-service-serving",
+            "tests": [
+                "tests/behavior/service/test_trino.py",
+                "tests/behavior/service/test_uc.py",
+            ],
+            "services": "serving",
+            "extra_args": ["-m", "service"],
+        }
+    ]
+
+
+def test_governance_service_file_is_dedicated_and_not_in_generic_matrix():
+    test_file = "tests/behavior/service/test_governance_service.py"
+    result = _select(test_file)
+    assert result["jobs"] == ["test-governance-service"]
+    assert result["targets"] == {"test-governance-service": [test_file]}
+    assert result["behavior_matrix"] == []
+    assert result["pipeline_matrix"] == []
+    assert result["matched_rules"] == ["behavior-service-governance-tests"]
+
+
+def test_unprofiled_service_test_file_is_rejected():
+    new_file = REPO / "tests/behavior/service/test_unprofiled_probe.py"
+    new_file.write_text("def test_probe():\n    assert True\n")
+    try:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--files", str(new_file.relative_to(REPO))],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        new_file.unlink(missing_ok=True)
+    assert result.returncode != 0
+    assert "not mapped to a service profile" in result.stderr
+
+
+def test_all_behavior_does_not_route_service_files_to_all_services():
+    result = _select("unmapped/new-file.txt")
+    service_entries = [
+        entry
+        for entry in result["behavior_matrix"]
+        if entry["services"] != "none"
+    ]
+    assert {entry["name"] for entry in service_entries} == {
+        "behavior-service-serving",
+        "behavior-service-semantic",
+        "behavior-service-streaming",
+    }
+    assert all(entry["services"] != "all" for entry in result["behavior_matrix"])
 
 
 def test_split_behavior_test_files_select_their_own_jobs():

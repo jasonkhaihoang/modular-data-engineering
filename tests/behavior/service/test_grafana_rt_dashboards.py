@@ -14,8 +14,6 @@ import base64
 import json
 import math
 import os
-import time
-import urllib.error
 import urllib.request
 
 import pytest
@@ -26,25 +24,13 @@ from data_platform.bi import (
     load_rt_dashboard_specs,
 )
 from data_platform.bi.spec import FORBIDDEN_SQL_TOKENS
-from data_platform.io import trino
-from data_platform.semantic.cube import CubeClient, cube_available, cube_ready
+from data_platform.semantic.cube import CubeClient
 
 pytestmark = pytest.mark.service
 
 GRAFANA_URL = os.environ.get("GRAFANA_URL", "http://localhost:3000")
 GRAFANA_USER = os.environ.get("GRAFANA_ADMIN_USER", "admin")
 GRAFANA_PASSWORD = os.environ.get("GRAFANA_ADMIN_PASSWORD", "admin")
-CUBE_API_URL = os.environ.get("CUBE_API_URL", "http://localhost:4000")
-TRINO_URL = os.environ.get("TRINO_URL", "http://localhost:8081")
-UNITY_CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
-
-
-def _up(url: str, path: str, timeout: float = 3.0) -> bool:
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + path, timeout=timeout) as response:
-            return response.status == 200
-    except Exception:
-        return False
 
 
 def _grafana_get(path: str):
@@ -57,16 +43,6 @@ def _grafana_get(path: str):
         return json.loads(response.read().decode("utf-8"))
 
 
-def _trino_tables(catalog: str) -> set[str]:
-    try:
-        return {
-            str(row[0])
-            for row in trino.query(f"SHOW TABLES FROM {catalog}.gold", TRINO_URL)
-        }
-    except Exception:
-        return set()
-
-
 def _close(left, right, *, rel: float = 1e-6, abs_: float = 1e-6) -> None:
     assert left is not None, "expected numeric value"
     assert math.isclose(float(left), float(right), rel_tol=rel, abs_tol=abs_), (
@@ -74,61 +50,9 @@ def _close(left, right, *, rel: float = 1e-6, abs_: float = 1e-6) -> None:
     )
 
 
-@pytest.fixture(scope="module")
-def live_stack():
-    if not _up(GRAFANA_URL, "/api/health"):
-        pytest.skip(f"Grafana not reachable at {GRAFANA_URL}")
-    if not cube_available(CUBE_API_URL):
-        pytest.skip(f"Cube not reachable at {CUBE_API_URL}")
-    if not _up(TRINO_URL, "/v1/info"):
-        pytest.skip(f"Trino not reachable at {TRINO_URL}")
-    if not _up(UNITY_CATALOG_URL, "/api/2.1/unity-catalog/catalogs"):
-        pytest.skip(f"Unity Catalog not reachable at {UNITY_CATALOG_URL}")
-    if not cube_ready(CUBE_API_URL):
-        pytest.skip(f"Cube is not ready (Trino connection check failed) at {CUBE_API_URL}")
-    deadline = time.time() + 30.0
-    expected = {"shipping-rt-operations", "finance-rt-operations"}
-    while time.time() < deadline:
-        try:
-            results = _grafana_get("/api/search?type=dash-db")
-            if expected <= {item.get("uid") for item in results}:
-                return {
-                    "grafana": GRAFANA_URL,
-                    "cube": CUBE_API_URL,
-                    "trino": TRINO_URL,
-                    "uc": UNITY_CATALOG_URL,
-                }
-        except Exception:
-            pass
-        time.sleep(1.0)
-    pytest.fail(
-        "Grafana is up but versioned RT dashboards were not provisioned; "
-        "run `make bi-grafana-dashboards` before starting Grafana"
-    )
-
-
-@pytest.fixture(scope="module")
-def rt_tables(live_stack):
-    """Require seeded native Iceberg RT tables (fixtures never create tables)."""
-    missing = [
-        f"{catalog}.gold.{table}"
-        for catalog, table in (
-            ("shipping_dev", "port_performance_rt"),
-            ("finance_dev", "document_late_presentation_ops_rt"),
-        )
-        if table not in _trino_tables(catalog)
-    ]
-    if missing:
-        pytest.skip(
-            f"missing seeded native Iceberg RT tables {missing}; run the streaming "
-            "RT pipeline and `make run-shipping` / `make run-finance` first"
-        )
-    yield
-
-
 @pytest.mark.tc("TC-74")
 def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
-    live_stack: dict[str, str]
+    grafana_service: dict
 ) -> None:
     """TC-74, AC-29: Grafana provisions RT dashboards over Cube SQL API only."""
     search = _grafana_get("/api/search?type=dash-db")
@@ -182,10 +106,12 @@ def test_grafana_rt_dashboards_provisioned_from_versioned_specs(
 
 @pytest.mark.tc("TC-74")
 def test_grafana_rt_queries_match_cube_and_trino(
-    live_stack: dict[str, str], rt_tables
+    grafana_service: dict,
+    shipping_rt_parity: dict,
+    finance_rt_parity: dict,
 ) -> None:
     """TC-74, AC-29: RT dashboard queries match Cube/Trino and derived responsibility."""
-    cube = CubeClient(live_stack["cube"])
+    cube = CubeClient(grafana_service["cube"])
     dashboards = {
         domain: _grafana_get(f"/api/dashboards/uid/{domain}-rt-operations")["dashboard"]
         for domain in ("shipping", "finance")
@@ -197,11 +123,7 @@ def test_grafana_rt_queries_match_cube_and_trino(
     }
     shipping_sql = shipping_panels["Shipping RT ops — Vessel calls"]
     shipping_cube = cube.sql(shipping_sql)[0]["vessel_calls"]
-    shipping_trino = trino.query(
-        "SELECT SUM(vessel_calls) FROM shipping_dev.gold.port_performance_rt",
-        live_stack["trino"],
-    )[0][0]
-    _close(shipping_cube, shipping_trino)
+    _close(shipping_cube, shipping_rt_parity["total_vessel_calls"])
 
     finance_panels = {
         panel["title"]: panel["targets"][0]["rawSql"]
@@ -215,9 +137,6 @@ def test_grafana_rt_queries_match_cube_and_trino(
         expected_responsible = reason in {"CARRIER_DELAY", "PORT_DELAY"}
         assert bool(row["shipping_line_responsible"]) is expected_responsible, reason
         assert "requires_buyer_waiver" not in row
-    trino_count = trino.query(
-        "SELECT COUNT(*), SUM(amount) FROM finance_dev.gold.document_late_presentation_ops_rt",
-        live_stack["trino"],
-    )[0]
+    trino_count = finance_rt_parity["totals"]
     _close(sum(int(row["late_presentation_count"]) for row in finance_rows), trino_count[0])
     _close(sum(float(row["late_presentation_amount"]) for row in finance_rows), trino_count[1])

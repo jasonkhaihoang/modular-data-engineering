@@ -27,15 +27,20 @@ M5 and M6 are intentionally split: M5 delivers S3-compatible lakehouse storage (
 ## Cross-cutting tracks
 
 ### CI/CD — test suite integration
-Status: active (GitHub Actions merged in PR #35); next optimization: group/cache service-backed setup.
+Status: active (GitHub Actions merged in PR #35); service-backed tests grouped by profile and governance selected in its dedicated job (#90); next optimization: reduce seed runtime (#91).
 
 - GitHub Actions runs on pull requests and manual `workflow_dispatch` (no push-to-`main` runs): `select-tests` resolves changed paths
   through `test-map.json`; `unit-contract` is explicit; `test-behavior` and
-  `test-pipeline` are dynamic matrices over selected test files. New files under
-  `tests/behavior/` and `tests/pipeline/` become matrix entries automatically.
-- Behavioral matrices run in parallel; service-backed entries in
-  `test-behavior` start the needed Compose services (UC/Trino + seed, or
-  Kafka/Apicurio). `cancel-in-progress` cancels superseded PR runs.
+  `test-pipeline` are dynamic matrices over selected test files. Non-service
+  behavior files get one matrix entry per file; service-backed files share one
+  runner/stack/seed per profile (`serving`, `streaming`, `semantic`);
+  `test_governance_service.py` runs only in the selected dedicated
+  `test-governance-service` job. New service files must be mapped to a profile
+  (no `services=all` fallback).
+- Behavioral matrices run in parallel; service profiles start the needed
+  Compose services (UC/Trino + seed, or semantic stack, or streaming) once per
+  profile. Shared setup caches the virtualenv via
+  `.github/actions/setup-python-env`.
 - Keep the unit + contract suite < 5 min; behavior/pipeline suites may run
   longer and stay split across matrix runners.
 - Keep contract validation (ODCS YAML vs JSON schema, ODCS ↔ Avro schema alignment) in CI.

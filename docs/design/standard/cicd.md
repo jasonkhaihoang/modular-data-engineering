@@ -48,13 +48,15 @@ CI/CD is delivery process, not a functional capability: it has no spec under
   `pull_request` and manual `workflow_dispatch` only — no post-merge `push` →
   `main` run, since PR checks already validate the change and duplicate `main`
   runs waste runner capacity. Use `workflow_dispatch` to re-check `main` manually
-  when needed. Test jobs create `.venv` (matching local `make` defaults) and
-  install `.[dev,dbt,streaming]` (streaming job uses `.[dev,streaming]`);
+  when needed. Test jobs restore/create `.venv` through the shared
+  `.github/actions/setup-python-env` action and install `.[dev,dbt,streaming]`;
   `static-check` runs on the runner Python with only the pinned `ruff` installed.
   - `select-tests`: resolves changed files through [`test-map.json`](../../../test-map.json) using `scripts/select_tests.py` and exposes selected `jobs`/`targets`/`matrix` outputs; every test job has `needs: select-tests` and runs only when selected. Trivial docs changes select no jobs; unmatched paths fall back to all jobs.
-  - `test-behavior`: dynamic matrix over every selected test file under `tests/behavior/` (including `tests/behavior/service/`); each matrix entry gets its own runner, and service-backed entries start the needed Compose services (`serving`, `streaming`, `semantic`, or `all` for a new unclassified service file). The semantic branch seeds batch gold + native Iceberg RT tables (`make streaming-rt` for shipping/finance), generates Cube models + Grafana dashboards, and starts Cube, Superset, `superset-provision` and Grafana before running tests. New test files under `tests/behavior/` are discovered automatically.
+  - `test-behavior`: dynamic matrix of non-service behavior test files (one runner per file) plus one grouped runner per service profile (`serving`, `streaming`, `semantic`). Service-backed files are mapped to a profile in `test-map.json`; each profile gets one runner/stack/seed instead of one per file, and an unprofiled service test fails selection instead of falling back to `services=all`. The semantic profile seeds batch gold + native Iceberg RT tables once (`make streaming-rt` for shipping/finance), generates Cube models + Grafana dashboards, and starts Cube, Superset, `superset-provision` and Grafana before running its selected test files.
+  - `test-governance-service`: dedicated governance overlay job selected through `test-governance-service` in `test-map.json` (`GOVERNANCE_SERVICE=1`); `test_governance_service.py` is never added to the generic `test-behavior` matrix. Unrelated/docs-only changes skip it.
   - `test-pipeline`: dynamic matrix over every selected test file under `tests/pipeline/`; new test files are discovered automatically.
   - `unit-contract`: explicit unit/contract job.
+  - Shared setup: `unit-contract`, `test-behavior`, `test-governance-service`, and `test-pipeline` use `.github/actions/setup-python-env`, which installs Python 3.11 and restores a cached `.venv` keyed by Python version + `pyproject.toml`; `static-check` keeps runner Python + pinned `ruff` only.
   - `static-check`: always-on lint/coding-standard job (`scripts/static_check.py`
     + `ruff==0.14.10`); no test-selection dependency, app dependencies or services.
 - PR concurrency: workflow group `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: true` cancels any superseded in-progress run for the same PR/ref when a new commit is pushed.

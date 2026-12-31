@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Tests under tests/behavior and tests/pipeline are expanded into dynamic matrices (one entry per test file, including service-backed files); new test files are discovered automatically. Use scripts/select_tests.py to resolve paths; run selected tests with scripts/run_selected_tests.py <job>.",
+  "description": "Changed-path to test/job map for targeted CI and local test selection. Rules are first-match per changed file; unmatched files fall back to all jobs. Tests under tests/behavior and tests/pipeline are expanded into dynamic matrices; non-service behavior files get one entry per file, service-backed files are grouped by service profile (serving/streaming/semantic), and governance tests run only in the dedicated test-governance-service job. New service test files must be assigned to a profile. Use scripts/select_tests.py to resolve paths; run selected tests with scripts/run_selected_tests.py <job>.",
   "jobs": {
     "unit-contract": {
       "tests": [
@@ -117,6 +117,15 @@
         "-m",
         "service"
       ]
+    },
+    "test-governance-service": {
+      "tests": [
+        "tests/behavior/service/test_governance_service.py"
+      ],
+      "extra_args": [
+        "-m",
+        "service"
+      ]
     }
   },
   "rules": [
@@ -175,6 +184,7 @@
       "id": "ci-and-build-config",
       "match": [
         ".github/workflows/ci.yml",
+        ".github/actions/**",
         "pyproject.toml",
         "Makefile",
         "Dockerfile*",
@@ -236,7 +246,8 @@
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-serving": "default",
         "behavior-service-streaming": "default",
-        "behavior-service-semantic": "default"
+        "behavior-service-semantic": "default",
+        "test-governance-service": "default"
       }
     },
     {
@@ -500,6 +511,17 @@
       }
     },
     {
+      "id": "behavior-service-governance-tests",
+      "match": [
+        "tests/behavior/service/test_governance_service.py"
+      ],
+      "targets": {
+        "test-governance-service": [
+          "$file"
+        ]
+      }
+    },
+    {
       "id": "behavior-service-dynamic-tests",
       "match": [
         "tests/behavior/service/test_*.py"
@@ -514,7 +536,8 @@
       "targets": {
         "behavior-service-serving": "default",
         "behavior-service-streaming": "default",
-        "behavior-service-semantic": "default"
+        "behavior-service-semantic": "default",
+        "test-governance-service": "default"
       }
     },
     {
