@@ -15,6 +15,13 @@ DEFAULT_MAP = REPO / "test-map.json"
 BEHAVIOR_PREFIX = "tests/behavior/"
 PIPELINE_PREFIX = "tests/pipeline/"
 UNIT_JOB = "unit-contract"
+SERVICE_PROFILE_JOBS = {
+    "serving": "behavior-service-serving",
+    "streaming": "behavior-service-streaming",
+    "semantic": "behavior-service-semantic",
+    "governance": "test-governance-service",
+}
+BEHAVIOR_SERVICE_PROFILES = ("serving", "streaming", "semantic")
 
 
 def _glob_regex(pattern: str) -> re.Pattern[str]:
@@ -153,39 +160,56 @@ def _expand_test_files(targets: list[str]) -> set[str]:
     return files
 
 
-def _service_kind(test_file: str, jobs: dict[str, dict]) -> str:
-    serving = _expand_test_files(jobs.get("behavior-service-serving", {}).get("tests", []))
-    streaming = _expand_test_files(jobs.get("behavior-service-streaming", {}).get("tests", []))
-    semantic = _expand_test_files(jobs.get("behavior-service-semantic", {}).get("tests", []))
-    if test_file in serving:
-        return "serving"
-    if test_file in streaming:
-        return "streaming"
-    if test_file in semantic:
-        return "semantic"
+def _service_profile(test_file: str, jobs: dict[str, dict]) -> str | None:
+    for profile, job_name in SERVICE_PROFILE_JOBS.items():
+        files = _expand_test_files(jobs.get(job_name, {}).get("tests", []))
+        if test_file in files:
+            return profile
     if test_file.startswith("tests/behavior/service/"):
-        return "all"
-    return "none"
+        raise ValueError(
+            f"service test file {test_file} is not mapped to a service profile "
+            "in test-map.json"
+        )
+    return None
 
 
-def _matrix_entry(test_file: str, jobs: dict[str, dict]) -> dict:
-    services = _service_kind(test_file, jobs)
+def _matrix_entry(test_file: str) -> dict:
     return {
         "name": test_file.removeprefix("tests/"),
         "tests": [test_file],
-        "services": services,
-        "extra_args": ["-m", "service"] if services != "none" else [],
+        "services": "none",
+        "extra_args": [],
+    }
+
+
+def _service_matrix_entry(profile: str, test_files: list[str]) -> dict:
+    return {
+        "name": f"behavior-service-{profile}",
+        "tests": sorted(test_files),
+        "services": profile,
+        "extra_args": ["-m", "service"],
     }
 
 
 def _build_matrices(test_files: set[str], jobs: dict[str, dict]) -> tuple[list[dict], list[dict]]:
     behavior: list[dict] = []
     pipeline: list[dict] = []
+    grouped_service: dict[str, list[str]] = {}
     for test_file in sorted(test_files):
         if test_file.startswith(BEHAVIOR_PREFIX):
-            behavior.append(_matrix_entry(test_file, jobs))
+            profile = _service_profile(test_file, jobs)
+            if profile is None:
+                behavior.append(_matrix_entry(test_file))
+            elif profile in BEHAVIOR_SERVICE_PROFILES:
+                grouped_service.setdefault(profile, []).append(test_file)
+            # Governance tests are run only by the dedicated governance job.
         elif test_file.startswith(PIPELINE_PREFIX):
-            pipeline.append(_matrix_entry(test_file, jobs))
+            pipeline.append(_matrix_entry(test_file))
+    for profile in BEHAVIOR_SERVICE_PROFILES:
+        files = grouped_service.get(profile)
+        if files:
+            behavior.append(_service_matrix_entry(profile, files))
+    behavior.sort(key=lambda entry: entry["name"])
     return behavior, pipeline
 
 
