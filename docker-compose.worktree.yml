@@ -8,6 +8,10 @@
 # `!override` replaces the base port list instead of appending to it (Compose
 # v2.24+). All defaults can be changed with the WORKTREE_* environment vars.
 services:
+  minio:
+    ports: !override
+      - "${WORKTREE_SILO_PORT:-19000}:9000"
+      - "${WORKTREE_SILO_CONSOLE_PORT:-19001}:9001"
   unitycatalog:
     ports: !override
       - "${WORKTREE_UC_PORT:-18082}:8080"

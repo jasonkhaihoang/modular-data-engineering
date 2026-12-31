@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,6 +38,10 @@ COMPOSE = [
     "-f",
     "docker-compose.governance.yml",
 ]
+S3_STS_ENDPOINT = os.environ.get("S3_STS_ENDPOINT", "http://minio:9000")
+S3_STS_ROLE_ARN = os.environ.get("S3_STS_ROLE_ARN", "arn:aws:iam:::role/uc-tables")
+S3_ACCESS_KEY_ID = os.environ.get("S3_ACCESS_KEY_ID", "siloadmin")
+S3_SECRET_ACCESS_KEY = os.environ.get("S3_SECRET_ACCESS_KEY", "siloadmin")
 
 
 def _service_enabled() -> bool:
@@ -145,7 +150,56 @@ def admin() -> str:
 
 
 @pytest.fixture(scope="module")
-def seeded_uc(admin: str) -> None:
+def silo_sts(admin: str) -> dict:
+    requests = [
+        (
+            "POST",
+            "/api/2.1/unity-catalog/credentials",
+            {
+                "name": "silo_gate_sts",
+                "purpose": "STORAGE",
+                "s3_compatible_access_key": {
+                    "access_key_id": S3_ACCESS_KEY_ID,
+                    "secret_access_key": S3_SECRET_ACCESS_KEY,
+                    "sts_endpoint": S3_STS_ENDPOINT,
+                    "role_arn": S3_STS_ROLE_ARN,
+                },
+            },
+        ),
+        (
+            "POST",
+            "/api/2.1/unity-catalog/external-locations",
+            {
+                "name": "silo_gate_lake",
+                "url": "s3://lake",
+                "credential_name": "silo_gate_sts",
+                "endpoint": S3_STS_ENDPOINT,
+                "path_style_access": True,
+            },
+        ),
+    ]
+    for method, path, body in requests:
+        request = urllib.request.Request(
+            UNITY_CATALOG_URL + path,
+            data=json.dumps(body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {admin}",
+            },
+            method=method,
+        )
+        try:
+            urllib.request.urlopen(request, timeout=15).read()
+        except urllib.error.HTTPError as exc:
+            text = exc.read().decode()
+            if exc.code == 409 or "ALREADY_EXISTS" in text:
+                continue
+            raise
+    return {"endpoint": S3_STS_ENDPOINT, "role_arn": S3_STS_ROLE_ARN}
+
+
+@pytest.fixture(scope="module")
+def seeded_uc(admin: str, silo_sts) -> None:
     for catalog in ("shipping_dev", "finance_dev"):
         uc.ensure_catalog(UNITY_CATALOG_URL, catalog, token=admin)
         for schema in ("bronze", "silver", "gold"):
@@ -163,7 +217,7 @@ def seeded_uc(admin: str) -> None:
             schema,
             table,
             columns,
-            f"file:///opt/uc-data/lake/{catalog}/{schema}/{table}",
+            f"s3://lake/gate/{catalog}/{schema}/{table}",
             catalog=catalog,
             token=admin,
         )
@@ -303,55 +357,13 @@ def test_superset_and_grafana_oidc_login_redirect_to_local_idp(admin):
     assert "/gate/oauth2/v2.0/authorize" in location
 
 
-@pytest.mark.tc("TC-86")
-def test_minio_uc_credential_vending(admin):
-    """AC-26/AC-33: UC vends Silo/MinIO-compatible credentials for the service-backed gate."""
+@pytest.mark.tc("TC-86", "TC-91")
+def test_silo_sts_uc_credential_vending(admin, silo_sts):
+    """AC-26/AC-35: UC vends STS-backed Silo session credentials for the governance gate."""
     status, _ = _http_status(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/credentials", admin
     )
     assert status == 200
-    requests = [
-        (
-            "POST",
-            "/api/2.1/unity-catalog/credentials",
-            {
-                "name": "minio_gate",
-                "purpose": "STORAGE",
-                "s3_compatible_access_key": {
-                    "access_key_id": "siloadmin",
-                    "secret_access_key": "siloadmin",
-                },
-            },
-        ),
-        (
-            "POST",
-            "/api/2.1/unity-catalog/external-locations",
-            {
-                "name": "minio_lake",
-                "url": "s3://lake",
-                "credential_name": "minio_gate",
-                "endpoint": "http://minio:9000",
-                "path_style_access": True,
-            },
-        ),
-    ]
-    for method, path, body in requests:
-        request = urllib.request.Request(
-            UNITY_CATALOG_URL + path,
-            data=json.dumps(body).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin}",
-            },
-            method=method,
-        )
-        try:
-            urllib.request.urlopen(request, timeout=15).read()
-        except urllib.error.HTTPError as exc:
-            text = exc.read().decode()
-            if exc.code == 409 or "ALREADY_EXISTS" in text:
-                continue
-            raise
 
     request = urllib.request.Request(
         UNITY_CATALOG_URL + "/api/2.1/unity-catalog/temporary-path-credentials",
@@ -364,13 +376,14 @@ def test_minio_uc_credential_vending(admin):
     )
     with urllib.request.urlopen(request, timeout=15) as response:
         vended = json.loads(response.read())
-    rendered = json.dumps(vended)
-    assert "siloadmin" in rendered
-    assert "http://minio:9000" in rendered
+    credentials = vended["aws_temp_credentials"]
+    assert credentials["access_key_id"] != S3_ACCESS_KEY_ID
+    assert credentials["secret_access_key"] != S3_SECRET_ACCESS_KEY
+    assert credentials["session_token"]
+    assert vended.get("expiration_time", 0) > int(time.time() * 1000)
     assert vended.get("external_location_settings", {}).get("s3_compatible", {}).get(
         "endpoint"
-    ) == "http://minio:9000"
-    assert vended.get("expiration_time")
+    ) == silo_sts["endpoint"]
     trino_s3_config = (
         __import__("pathlib").Path(__file__).resolve().parents[3]
         / "trino"

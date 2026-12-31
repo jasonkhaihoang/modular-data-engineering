@@ -16,46 +16,9 @@ services:
       timeout: 3s
       retries: 12
 
-  minio:
-    # Pinned Silo (MinIO-compatible) fixture. MinIO CE is archived/unavailable.
-    # Refresh only by updating this immutable tag + digest explicitly.
-    image: docker.io/pgsty/silo:RELEASE.2026-12-26T00-00-00Z@sha256:4689ceceda2aa0fd266c3c25036442a5c3af47abff78598a29c6df567c0942b8
-    hostname: minio
-    command: ["server", "/data", "--console-address", ":9001"]
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: siloadmin
-      MINIO_ROOT_PASSWORD: siloadmin
-    volumes:
-      - ./data/silo:/data
-    healthcheck:
-      test: ["CMD", "silo", "healthcheck", "--address", ":9000"]
-      interval: 5s
-      timeout: 3s
-      retries: 18
-
-  minio-init:
-    image: amazon/aws-cli:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    restart: "no"
-    environment:
-      AWS_ACCESS_KEY_ID: siloadmin
-      AWS_SECRET_ACCESS_KEY: siloadmin
-      AWS_DEFAULT_REGION: us-east-1
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        until aws --endpoint-url=http://minio:9000 s3api head-bucket --bucket lake 2>/dev/null || aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
-
   unitycatalog:
     depends_on:
       oidc:
-        condition: service_healthy
-      minio:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -S -O /dev/null http://localhost:8080/api/2.1/unity-catalog/catalogs 2>&1 | grep -qE 'HTTP/[0-9.]+ (200|401)'"]

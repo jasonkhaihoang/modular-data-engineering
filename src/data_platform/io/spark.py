@@ -6,10 +6,12 @@ import sys
 from pyspark.sql import SparkSession
 
 from data_platform.auth import UC_TOKEN, EntraOidcConfig
+from data_platform.io.storage import S3Config
 
 UC_SPARK_PACKAGE = "io.unitycatalog:unitycatalog-spark_4.0_2.13:0.8.0"
 DELTA_ICEBERG_PACKAGE = "io.delta:delta-iceberg_2.13:4.4.1"
 KAFKA_SPARK_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.5"
+HADOOP_AWS_PACKAGE = "org.apache.hadoop:hadoop-aws:3.4.1"
 
 
 def get_spark(
@@ -30,9 +32,15 @@ def get_spark(
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.default.parallelism", "2")
     )
+    s3 = S3Config.load()
+    if s3:
+        for key, value in s3.spark_conf().items():
+            builder = builder.config(key, value)
     for key, value in (extra_conf or {}).items():
         builder = builder.config(key, value)
     packages: list[str] = list(extra_packages or [])
+    if s3:
+        packages.append(HADOOP_AWS_PACKAGE)
     if catalog_url:
         if not catalog:
             raise ValueError("catalog is required when catalog_url is provided")

@@ -62,10 +62,30 @@ echo "==> Generating Cube models and Grafana dashboards"
 make semantic-models bi-grafana-dashboards
 
 echo "==> Starting core serving stack"
-docker compose up -d --build unitycatalog trino cube superset superset-provision grafana
+docker compose up -d --build minio minio-init unitycatalog trino cube superset superset-provision grafana
+
+for _ in $(seq 1 60); do
+  silo_init_id="$(docker compose ps -aq minio-init 2>/dev/null || true)"
+  if [ -n "$silo_init_id" ]; then
+    silo_state="$(docker inspect -f '{{.State.Status}}' "$silo_init_id" 2>/dev/null || true)"
+    silo_code="$(docker inspect -f '{{.State.ExitCode}}' "$silo_init_id" 2>/dev/null || true)"
+    if [ "$silo_state" = "exited" ] && [ "$silo_code" = "0" ]; then
+      break
+    fi
+    if [ "$silo_state" = "exited" ] && [ "$silo_code" != "0" ]; then
+      echo "error: Silo bucket bootstrap (minio-init) failed with exit $silo_code" >&2
+      exit 1
+    fi
+  fi
+  sleep 2
+done
 
 wait_http "Unity Catalog" "http://localhost:8082/api/2.1/unity-catalog/catalogs"
 wait_http "Trino" "http://localhost:8081/v1/info"
+
+echo "==> Configuring Unity Catalog Silo storage credential/location"
+make silo-uc-setup
+
 wait_http "Cube" "http://localhost:4000/readyz"
 wait_http "Superset" "http://localhost:18088/health"
 wait_http "Grafana" "http://localhost:3000/api/health"

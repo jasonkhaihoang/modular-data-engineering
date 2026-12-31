@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import urllib.request
+import uuid
 
 import pytest
 
@@ -17,6 +18,17 @@ CATALOG_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
 PROBE_TABLES = ("bronze_uc_probe", "silver_uc_probe", "gold_uc_probe")
 
 
+def _require_silo() -> None:
+    if not os.environ.get("S3_ENDPOINT_URL") or not str(
+        os.environ.get("LAKE_ROOT", "s3a://lake")
+    ).startswith("s3"):
+        pytest.skip("service-backed UC tests require the Silo S3 environment")
+
+
+def _probe_root(domain: str) -> str:
+    return f"{os.environ.get('LAKE_ROOT', 's3a://lake')}/_service_uc/{uuid.uuid4().hex}/{domain}"
+
+
 def _uc_up() -> bool:
     try:
         with urllib.request.urlopen(CATALOG_URL + "/api/2.1/unity-catalog/catalogs", timeout=5):
@@ -27,9 +39,10 @@ def _uc_up() -> bool:
 
 @pytest.fixture(scope="module")
 def uc_store(spark, tmp_path_factory):
+    _require_silo()
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    root = tmp_path_factory.mktemp("uc_lake")
+    root = _probe_root("shipping")
     for table in PROBE_TABLES:
         uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="shipping"))
     store = DeltaStore(
@@ -48,17 +61,18 @@ def uc_store(spark, tmp_path_factory):
             uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="shipping"))
 
 
-@pytest.mark.tc("TC-27")
+@pytest.mark.tc("TC-27", "TC-90")
 def test_uc_tables_registered_with_managed_locations(uc_store):
     tables = uc.list_tables(CATALOG_URL, catalog="shipping_dev")
     for table in PROBE_TABLES:
         assert uc.uc_name(table, domain="shipping") in tables
     info = uc.get_table(CATALOG_URL, "shipping_dev.gold.uc_probe")
     assert info["data_source_format"] == "DELTA"
-    assert info["storage_location"].startswith("file:///")
+    assert info["storage_location"].startswith("s3://lake/")
+    assert "/shipping/gold/uc_probe" in info["storage_location"]
 
 
-@pytest.mark.tc("TC-28")
+@pytest.mark.tc("TC-28", "TC-90")
 def test_uc_spark_reads_three_part_name(uc_store):
     script = (
         "import os\n"
@@ -82,9 +96,10 @@ def test_uc_spark_reads_three_part_name(uc_store):
 
 @pytest.fixture(scope="module")
 def uc_finance_store(spark, tmp_path_factory):
+    _require_silo()
     if not _uc_up():
         pytest.skip("Unity Catalog not reachable at " + CATALOG_URL)
-    root = tmp_path_factory.mktemp("uc_finance_lake")
+    root = _probe_root("finance")
     for table in PROBE_TABLES:
         uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
     store = DeltaStore(
@@ -112,7 +127,7 @@ def uc_finance_store(spark, tmp_path_factory):
             uc.delete_table(CATALOG_URL, uc.uc_name(table, domain="finance"))
 
 
-@pytest.mark.tc("TC-50")
+@pytest.mark.tc("TC-50", "TC-90")
 def test_uc_finance_registered(uc_finance_store):
     """TC-50, AC-12: finance tables are listed under finance_dev.gold.*."""
     tables = uc.list_tables(CATALOG_URL, catalog="finance_dev")
@@ -120,7 +135,7 @@ def test_uc_finance_registered(uc_finance_store):
         assert uc.uc_name(table, domain="finance") in tables
     info = uc.get_table(CATALOG_URL, "finance_dev.gold.uc_probe")
     assert info["data_source_format"] == "DELTA"
-    assert info["storage_location"].startswith("file:///")
+    assert info["storage_location"].startswith("s3://lake/")
     assert "/finance/gold/uc_probe" in info["storage_location"]
 
 

@@ -45,6 +45,44 @@ def _req(
         ) from None
 
 
+def ensure_credential(
+    base_url: str,
+    name: str,
+    payload: dict,
+    *,
+    token: str | None = None,
+) -> None:
+    _req(
+        base_url,
+        "POST",
+        "/api/2.1/unity-catalog/credentials",
+        {
+            "name": name,
+            "purpose": "STORAGE",
+            "s3_compatible_access_key": payload,
+        },
+        token=token,
+    )
+
+
+def ensure_external_location(
+    base_url: str,
+    name: str,
+    url: str,
+    credential_name: str,
+    *,
+    endpoint: str | None = None,
+    path_style_access: bool | None = None,
+    token: str | None = None,
+) -> None:
+    body: dict = {"name": name, "url": url, "credential_name": credential_name}
+    if endpoint:
+        body["endpoint"] = endpoint
+    if path_style_access is not None:
+        body["path_style_access"] = path_style_access
+    _req(base_url, "POST", "/api/2.1/unity-catalog/external-locations", body, token=token)
+
+
 def ensure_catalog(
     base_url: str,
     name: str = CATALOG,

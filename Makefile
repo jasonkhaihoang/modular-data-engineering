@@ -1,4 +1,4 @@
-.PHONY: run-shipping run-finance demo-shipping demo-finance static-check test test-container test-service test-live install install-hooks worktree-setup platform-up platform-down clean trino-register trino-register-finance thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down streaming-jobs-up streaming-jobs-down stream-restart stream-status cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
+.PHONY: run-shipping run-finance demo-shipping demo-finance static-check test test-container test-service test-live install install-hooks worktree-setup platform-up platform-down clean trino-register trino-register-finance silo-uc-setup thriftserver dbt-silver dbt-gold dbt-build dbt-test streaming-up streaming-down streaming-jobs-up streaming-jobs-down stream-restart stream-status cdc-setup streaming-bronze streaming-rt test-streaming semantic-generate semantic-models semantic-up semantic-down semantic-test semantic-service-test bi-grafana-dashboards bi-governed-render bi-governed-provision bi-prototype-up bi-prototype-provision bi-prototype-status bi-prototype-down bi-prototype-cleanup test-bi-prototype
 
 platform-up:
 	scripts/start-platform.sh
@@ -21,6 +21,21 @@ SCHEMA_REGISTRY_URL ?= http://localhost:8088/apis/ccompat/v7
 CONNECT_URL ?= http://localhost:8083
 UC_ICEBERG_REST_URI ?= http://localhost:8082/api/2.1/unity-catalog/iceberg
 LAKE_ROOT ?= data/lake
+DEV_LAKE_ROOT ?= s3a://lake
+SILO_HOST_IP ?= $(shell (ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $$1}') | head -1)
+ifeq ($(SILO_HOST_IP),)
+SILO_HOST_IP := localhost
+endif
+S3_ENDPOINT_URL ?= http://localhost:9000
+S3_UC_ENDPOINT_URL ?= http://$(SILO_HOST_IP):9000
+S3_ACCESS_KEY_ID ?= siloadmin
+S3_SECRET_ACCESS_KEY ?= siloadmin
+S3_REGION ?= us-east-1
+S3_PATH_STYLE_ACCESS ?= true
+S3_STS_ENDPOINT ?= http://minio:9000
+S3_STS_ROLE_ARN ?= arn:aws:iam:::role/uc-tables
+DEV_S3_CLIENT_ENV = S3_ENDPOINT_URL=$(S3_ENDPOINT_URL) S3_UC_ENDPOINT_URL=$(S3_UC_ENDPOINT_URL) S3_ACCESS_KEY_ID=$(S3_ACCESS_KEY_ID) S3_SECRET_ACCESS_KEY=$(S3_SECRET_ACCESS_KEY) S3_REGION=$(S3_REGION) S3_PATH_STYLE_ACCESS=$(S3_PATH_STYLE_ACCESS) S3_STS_ENDPOINT=$(S3_STS_ENDPOINT) S3_STS_ROLE_ARN=$(S3_STS_ROLE_ARN)
+DEV_S3_ENV = LAKE_ROOT=$(DEV_LAKE_ROOT) $(DEV_S3_CLIENT_ENV)
 
 install:
 	pip install -e ".[dev]"
@@ -43,44 +58,47 @@ worktree-setup:
 	scripts/worktree-setup.sh
 
 test-service:
-	$(PY) -m pytest tests/behavior/service -m service -q
+	$(DEV_S3_ENV) $(PY) -m pytest tests/behavior/service -m service -q
 
 test-live:
 	$(PY) -m pytest -m live -q
 
 run-shipping:
-	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --env $(ENV)
 
 run-finance:
-	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --env $(ENV)
 
 demo-shipping:
-	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --demo --scale tiny --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --demo --scale tiny --env $(ENV)
 
 demo-finance:
-	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --demo --scale tiny --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --demo --scale tiny --env $(ENV)
 
 thriftserver:
-	PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh
+	$(DEV_S3_ENV) PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh
 
 dbt-silver:
-	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer silver --project $(DOMAIN)
+	$(DEV_S3_ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer silver --project $(DOMAIN)
 
 dbt-gold:
-	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer gold --project $(DOMAIN)
+	$(DEV_S3_ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch run --layer gold --project $(DOMAIN)
 
 dbt-build:
-	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch build --select "tag:silver tag:gold" --project $(DOMAIN)
+	$(DEV_S3_ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch build --select "tag:silver tag:gold" --project $(DOMAIN)
 
 dbt-test:
-	UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch test --project $(DOMAIN)
+	$(DEV_S3_ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m data_platform.batch test --project $(DOMAIN)
+
+silo-uc-setup:
+	$(DEV_S3_ENV) $(PY) scripts/configure_silo_uc.py --catalog-url $(UNITY_CATALOG_URL) --lake-root $(DEV_LAKE_ROOT)
 
 trino-register:
-	DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
+	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
 		$(PY) -m data_platform.io.trino
 
 trino-register-finance:
-	DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
+	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) TRINO_URL=$(TRINO_URL) \
 		$(PY) -m data_platform.io.trino --domain finance \
 		--tables lc_exposure,portfolio_summary,document_discrepancies_and_causes
 
@@ -116,7 +134,7 @@ streaming-bronze:
 		--bootstrap $(KAFKA_BOOTSTRAP) --available-now
 
 streaming-rt:
-	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
+	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) $(DEV_S3_CLIENT_ENV) \
 		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
 		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
 		--catalog-url $(UNITY_CATALOG_URL) --source-catalog $(DOMAIN)_$(ENV) \
