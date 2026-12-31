@@ -31,6 +31,10 @@ Done when: head commit is an ancestor of updated `main`, CI status known.
 
 For every issue the PR body lists as delivered (its AC-N thread):
 
+- Before closing, tick/check every verified `AC-N` checkbox in the issue body
+  (or update the tracker's equivalent per-AC status) and confirm no `AC-N`
+  remains pending, skipped, or unrun. If any criterion is unverified, do not
+  close the issue: report it as a blocker or file a follow-up.
 - Post a closing comment carrying the merge SHA plus the one-line evidence
   summary per AC-N from the issue's evidence walk (counts observed, tables
   landed — the verdicts, not the full walk).
@@ -39,8 +43,8 @@ For every issue the PR body lists as delivered (its AC-N thread):
 - File anything left open as a new follow-up issue rather than leaving it in
   a comment: partial landings produce new tickets, never silent residue.
 
-Done when: every delivered issue is closed with a merge-SHA comment, and every
-known leftover has its own issue number.
+Done when: every delivered issue has each verified `AC-N` checked and is closed
+with a merge-SHA comment, and every known leftover has its own issue number.
 
 ## 3. Remove the ephemeral scaffolding
 
