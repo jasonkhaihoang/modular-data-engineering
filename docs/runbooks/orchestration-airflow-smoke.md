@@ -17,11 +17,13 @@ faked or asserted in tests. The functional contract lives in
   mounted into the Airflow image), plus a populated `data/reference/` (vendored).
 - Airflow Compose services from `docker-compose.yml`: `postgres` (Airflow
   metadata DB), `airflow-scheduler`, `airflow-webserver` (`http://localhost:8080`),
-  and `spark-thriftserver`. Airflow containers use the shared Silo env contract
+  and one Thrift Server per domain: `spark-thriftserver` (shipping, host port
+  10000) and `spark-thriftserver-finance` (finance, host port 10001). Airflow containers use the shared Silo env contract
   (`LAKE_ROOT=s3a://lake`, `S3_ENDPOINT_URL=http://silo.localhost:9000`,
-  `UNITY_CATALOG_URL=http://unitycatalog:8080`, `DBT_THRIFT_HOST=spark-thriftserver`).
+  `UNITY_CATALOG_URL=http://unitycatalog:8080`, `DBT_THRIFT_HOST_SHIPPING=spark-thriftserver`,
+  `DBT_THRIFT_HOST_FINANCE=spark-thriftserver-finance`).
 - On a memory-constrained Docker Desktop VM (≈4 GB), stop `trino`,
-  `unitycatalog`, and streaming services while the batch DAG runs, or raise the
+  and streaming services while the batch DAG runs (keep `unitycatalog`: dbt needs it), or raise the
   VM memory (see `docs/REPO_MAP.md`).
 
 ## 2. Start the Airflow stack
@@ -29,8 +31,13 @@ faked or asserted in tests. The functional contract lives in
 ```bash
 make platform-up
 docker compose up -d --build postgres airflow-scheduler airflow-webserver spark-thriftserver
+docker compose up -d spark-thriftserver-finance   # only for finance DAGs
 docker compose ps
 ```
+
+The DAGs read existing bronze, so seed first if the lake is empty:
+`make demo-shipping`, and `DBT_THRIFT_PORT_FINANCE=10001 make demo-finance`.
+`shipping_batch_ingest` also needs a parquet export at `data/reference/cppi`.
 
 Wait until `postgres`, `spark-thriftserver` and `unitycatalog` are healthy and
 the webserver is reachable at `http://localhost:8080` (default local admin
@@ -39,6 +46,8 @@ credentials come from the stock Airflow image; DAG definitions are in
 `dags/finance_batch_ingest.py` and `dags/finance_batch_transform.py`).
 
 ## 3. Trigger a domain DAG
+
+New DAGs start paused: run `airflow dags unpause <dag-id>` in the scheduler first.
 
 Trigger the batch DAGs for one domain (`shipping` or `finance`):
 
@@ -76,7 +85,7 @@ docker compose exec airflow-scheduler \
 ## 5. Stop / clean up
 
 ```bash
-docker compose stop airflow-scheduler airflow-webserver spark-thriftserver
+docker compose stop airflow-scheduler airflow-webserver spark-thriftserver spark-thriftserver-finance
 ```
 
 Leave `postgres` volumes in place unless you intend to reset Airflow metadata

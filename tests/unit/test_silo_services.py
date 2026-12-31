@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from data_platform import batch
 from data_platform.io import paths, storage
 
 REPO = Path(__file__).resolve().parents[2]
@@ -87,7 +88,18 @@ def test_airflow_compose_uses_silo_env_and_no_local_lake():
             assert env[key] == value, (name, key)
         assert "silo.localhost:host-gateway" in service["extra_hosts"]
         assert env["UNITY_CATALOG_URL"] == "${AIRFLOW_UNITY_CATALOG_URL:-http://unitycatalog:8080}"
-        assert env["DBT_THRIFT_HOST"] == "spark-thriftserver"
+        assert env["DBT_THRIFT_HOST_SHIPPING"] == "spark-thriftserver"
+        assert env["DBT_THRIFT_HOST_FINANCE"] == "spark-thriftserver-finance"
+        assert env["REFERENCE_ROOT"] == "${PWD}/data/reference"
+        assert "./data:${PWD}/data" not in service["volumes"]
+    for name, domain in (
+        ("spark-thriftserver", "shipping"),
+        ("spark-thriftserver-finance", "finance"),
+    ):
+        env = compose["services"][name]["environment"]
+        assert env["UNITY_CATALOG_URL"] == "${THRIFT_UNITY_CATALOG_URL:-http://unitycatalog:8080}"
+        assert env["UC_CATALOG"] == f"{domain}_${{ENV:-dev}}"
+        assert env["LAKE_ROOT"] == SILO_ENV["LAKE_ROOT"]
     for name in ("shipping_stream_transform", "finance_stream_transform"):
         env = compose["services"][name]["environment"]
         assert env["UNITY_CATALOG_URL"] == "${STREAMING_UNITY_CATALOG_URL:-http://unitycatalog:8080}"
@@ -99,3 +111,24 @@ def test_airflow_compose_uses_silo_env_and_no_local_lake():
     assert "LAKE_ROOT: ${PWD}" not in compose_text
     assert "http://minio:9000" not in compose_text
     assert "--warehouse" not in compose_text
+
+
+@pytest.mark.tc("TC-96")
+def test_thrift_endpoint_is_selected_per_domain():
+    env = {
+        "DBT_THRIFT_HOST": "shared",
+        "DBT_THRIFT_PORT": "10005",
+        "DBT_THRIFT_HOST_FINANCE": "finance-thrift",
+        "DBT_THRIFT_PORT_FINANCE": "10001",
+    }
+    assert batch.thrift_endpoint("finance", env) == ("finance-thrift", 10001)
+    assert batch.thrift_endpoint("shipping", env) == ("shared", 10005)
+    assert batch.thrift_endpoint("shipping", {}) == ("localhost", 10000)
+
+
+@pytest.mark.tc("TC-96")
+def test_dbt_refuses_thrift_server_bound_to_another_catalog(monkeypatch):
+    monkeypatch.setattr(batch, "_current_catalog", lambda: "shipping_dev")
+    batch._assert_catalog("shipping_dev")
+    with pytest.raises(RuntimeError, match="finance_dev"):
+        batch._assert_catalog("finance_dev")

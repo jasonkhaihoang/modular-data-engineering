@@ -13,6 +13,16 @@ x-silo-client-env: &silo-client-env
   S3_STS_ENDPOINT: ${S3_STS_ENDPOINT:-http://silo.localhost:9000}
   S3_STS_ROLE_ARN: ${S3_STS_ROLE_ARN:-arn:aws:iam:::role/uc-tables}
 
+x-spark-thrift-env: &spark-thrift-env
+  <<: *silo-client-env
+  PYTHONPATH: ${PWD}/src
+  UNITY_CATALOG_URL: ${THRIFT_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+  THRIFT_BIND_HOST: 0.0.0.0
+  DBT_THRIFT_PORT: "10000"
+  THRIFTSERVER_BASE_DIR: /tmp/thriftserver
+  THRIFTSERVER_IVY_DIR: ${PWD}/.dbt_deps/ivy
+  SPARK_DRIVER_HOST: localhost
+
 services:
   minio:
     # Pinned Silo (MinIO-compatible) S3 store for dev/prod lake and UC vending.
@@ -265,10 +275,14 @@ services:
       retries: 12
       start_period: 15s
 
-  spark-thriftserver:
+  # One Thrift Server per domain: each is bound to that domain's UC catalog.
+  spark-thriftserver: &spark-thriftserver
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
     hostname: spark-thriftserver
     extra_hosts: *silo-extra-hosts
+    depends_on:
+      unitycatalog:
+        condition: service_healthy
     ports:
       - "10000:10000"
     working_dir: ${PWD}
@@ -281,13 +295,8 @@ services:
       - ./scripts:${PWD}/scripts
       - ./.dbt_deps:${PWD}/.dbt_deps
     environment:
-      <<: *silo-client-env
-      PYTHONPATH: ${PWD}/src
-      THRIFT_BIND_HOST: 0.0.0.0
-      DBT_THRIFT_PORT: "10000"
-      THRIFTSERVER_BASE_DIR: /tmp/thriftserver
-      THRIFTSERVER_IVY_DIR: ${PWD}/.dbt_deps/ivy
-      SPARK_DRIVER_HOST: localhost
+      <<: *spark-thrift-env
+      UC_CATALOG: shipping_${ENV:-dev}
     command: ["bash", "scripts/start_thriftserver.sh"]
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/10000' 2>/dev/null || exit 1"]
@@ -295,6 +304,19 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  spark-thriftserver-finance:
+    <<: *spark-thriftserver
+    hostname: spark-thriftserver-finance
+    # Started after shipping: both resolve jars into the same Ivy cache.
+    depends_on:
+      spark-thriftserver:
+        condition: service_healthy
+    ports:
+      - "10001:10000"
+    environment:
+      <<: *spark-thrift-env
+      UC_CATALOG: finance_${ENV:-dev}
 
   postgres:
     image: postgres:16
@@ -453,7 +475,9 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
       UNITY_CATALOG_URL: ${AIRFLOW_UNITY_CATALOG_URL:-http://unitycatalog:8080}
-      DBT_THRIFT_HOST: spark-thriftserver
+      REFERENCE_ROOT: ${PWD}/data/reference
+      DBT_THRIFT_HOST_SHIPPING: spark-thriftserver
+      DBT_THRIFT_HOST_FINANCE: spark-thriftserver-finance
       DBT_THRIFT_PORT: "10000"
     volumes:
       - ./dags:/opt/airflow/dags
@@ -462,7 +486,7 @@ services:
       - ./conf:/opt/airflow/conf
       - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
       - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
-      - ./data:${PWD}/data
+      - ./data/reference:${PWD}/data/reference:ro
     command: scheduler
 
   airflow-webserver:
@@ -480,7 +504,9 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
       UNITY_CATALOG_URL: ${AIRFLOW_UNITY_CATALOG_URL:-http://unitycatalog:8080}
-      DBT_THRIFT_HOST: spark-thriftserver
+      REFERENCE_ROOT: ${PWD}/data/reference
+      DBT_THRIFT_HOST_SHIPPING: spark-thriftserver
+      DBT_THRIFT_HOST_FINANCE: spark-thriftserver-finance
       DBT_THRIFT_PORT: "10000"
     volumes:
       - ./dags:/opt/airflow/dags
@@ -489,7 +515,7 @@ services:
       - ./conf:/opt/airflow/conf
       - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
       - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
-      - ./data:${PWD}/data
+      - ./data/reference:${PWD}/data/reference:ro
     ports:
       - "8080:8080"
     command: webserver

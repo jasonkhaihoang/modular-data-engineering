@@ -82,6 +82,26 @@ Verified locally against the Compose Silo/UC/Trino/Kafka/Airflow stack:
 
 ## Pending (prerequisites absent in this environment)
 
+- **Live Airflow DAG runs on Silo (2026-12-31, AC-10/AC-11/AC-34):** isolated Compose
+  stack, tiny demo bronze on `s3a://lake`, DAGs triggered through the scheduler and
+  dbt run by the per-domain Thrift Servers:
+  - `shipping_batch_ingest`: success, from a generated `data/reference/cppi` export.
+  - `shipping_batch_transform`: silver, gold and verify succeeded;
+    `port_performance_rows=66`, `voyage_economics_rows=55`,
+    `container_journeys_rows=207`, all sanity checks true.
+  - `finance_batch_ingest`: success (CDC-only domain, no batch entities).
+  - `finance_batch_transform`: silver, gold and verify succeeded;
+    `lc_exposure_rows=15`, `portfolio_summary_rows=14`,
+    `document_discrepancies_and_causes_rows=51`, all sanity checks true.
+  - These runs exposed and fixed: Thrift Server without UC settings, missing
+    domain catalog on a fresh UC, ignored `DBT_THRIFT_PORT`, unmapped reference
+    path, and an arm64-only `JAVA_HOME` in the Airflow image. dbt now refuses a
+    Thrift Server bound to another domain's catalog.
+- **CI after merging `main` (#93) and the review fixes:** all 28 checks passed on
+  `aa84268` and on `eb3807e`; service jobs ran their tests without skips on
+  `aa84268` where checked (governance 5, Kafka/Silo 1, Airflow 1, streaming 2).
+  See the PR #95 checks for the final head.
+
 - **Production STS live validation (#87 / AC-35):** operator-supplied production
   S3-compatible STS role/endpoint and DNS/TLS hostname are not available here.
   The config/credential path is STS-only and secret-free; live production

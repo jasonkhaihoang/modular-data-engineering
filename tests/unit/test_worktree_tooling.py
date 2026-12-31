@@ -163,6 +163,7 @@ def test_worktree_compose_override_replaces_ports_with_isolated_defaults():
         "superset": ["${WORKTREE_SUPERSET_PORT:-28088}:8088"],
         "grafana": ["${WORKTREE_GRAFANA_PORT:-13000}:3000"],
         "spark-thriftserver": ["${WORKTREE_THRIFT_PORT:-11000}:10000"],
+        "spark-thriftserver-finance": ["${WORKTREE_THRIFT_FINANCE_PORT:-11001}:10000"],
         "kafka": ["${WORKTREE_KAFKA_PORT:-19092}:9092"],
         "apicurio": ["${WORKTREE_APICURIO_PORT:-18084}:8080"],
         "debezium": ["${WORKTREE_DEBEZIUM_PORT:-18083}:8083"],

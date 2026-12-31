@@ -86,7 +86,7 @@ if [ "$LINKED" = 1 ] && [ "${ALLOW_CONCURRENT_STACKS:-0}" != "1" ]; then
       docker ps --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}' 2>/dev/null \
         | awk -F'|' -v current="$PROJECT" '
           BEGIN {
-            split("unitycatalog trino cube superset grafana spark-thriftserver kafka apicurio debezium oltp-shipping oltp-finance airflow-webserver metabase", heavy, " ")
+            split("unitycatalog trino cube superset grafana spark-thriftserver spark-thriftserver-finance kafka apicurio debezium oltp-shipping oltp-finance airflow-webserver metabase", heavy, " ")
             for (i in heavy) heavy_service[heavy[i]] = 1
           }
           $1 != "" && $1 != current && heavy_service[$2] { print $1 }

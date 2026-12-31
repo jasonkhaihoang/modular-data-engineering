@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+from data_platform.io import uc
 from data_platform.io.storage import S3Config
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -158,6 +159,8 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
         .config("spark.driver.host", os.environ.get("SPARK_DRIVER_HOST", "localhost"))
         .config("spark.sql.hive.thriftServer.host", host)
         .config("spark.sql.hive.thriftServer.port", str(port))
+        # HiveServer2 reads its port from the Hadoop/Hive configuration.
+        .config("spark.hadoop.hive.server2.thrift.port", str(port))
     )
     catalog_url = os.environ.get("UNITY_CATALOG_URL", "").strip()
     if catalog_url:
@@ -175,6 +178,10 @@ def build_spark(base_dir: Path, host: str, port: int, ivy_dir: Path):
         from data_platform.auth import UC_TOKEN, EntraOidcConfig
 
         entra = EntraOidcConfig.load()
+        if entra is None:
+            # A fresh Unity Catalog has no domain catalog yet; governed catalogs
+            # are provisioned by an administrator instead.
+            uc.ensure_catalog(catalog_url, catalog, token=os.environ.get(UC_TOKEN) or None)
         auth_conf = (
             entra.spark_catalog_conf(catalog, catalog_url)
             if entra

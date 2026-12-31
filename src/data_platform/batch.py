@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from data_platform.io import storage
@@ -50,6 +51,45 @@ def _tail(path: Path, lines: int = 40) -> str:
         return "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
     except OSError:
         return ""
+
+
+def thrift_endpoint(project: str, env: Mapping[str, str]) -> tuple[str, int]:
+    """Thrift Server for a dbt project: `DBT_THRIFT_HOST_<PROJECT>`/`_PORT_<PROJECT>`, then shared."""
+    suffix = project.upper().replace("-", "_")
+    host = env.get(f"DBT_THRIFT_HOST_{suffix}") or env.get("DBT_THRIFT_HOST") or "localhost"
+    port = env.get(f"DBT_THRIFT_PORT_{suffix}") or env.get("DBT_THRIFT_PORT") or "10000"
+    return host, int(port)
+
+
+def _use_thrift_endpoint(project: str) -> None:
+    global THRIFT_HOST, THRIFT_PORT
+    endpoint = thrift_endpoint(project, os.environ)
+    if endpoint != (THRIFT_HOST, THRIFT_PORT):
+        if _local_proc is not None:
+            stop_thrift_server()
+        THRIFT_HOST, THRIFT_PORT = endpoint
+
+
+def _current_catalog() -> str:
+    from pyhive import hive
+
+    connection = hive.connect(host=THRIFT_HOST, port=THRIFT_PORT, username="dbt", auth="NONE")
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT current_catalog()")
+        return str(cursor.fetchone()[0])
+    finally:
+        connection.close()
+
+
+def _assert_catalog(expected: str) -> None:
+    """Refuse to run dbt on a server bound to no catalog or another domain's catalog."""
+    actual = _current_catalog()
+    if actual != expected:
+        raise RuntimeError(
+            f"Spark Thrift Server {THRIFT_HOST}:{THRIFT_PORT} uses catalog {actual!r}, "
+            f"but this dbt project needs {expected!r}"
+        )
 
 
 def ensure_thrift_server(timeout: float = 120.0) -> str:
@@ -172,12 +212,16 @@ def run_dbt(
 ) -> subprocess.CompletedProcess:
     global _active_lake, _active_catalog
     project_path = project_dir(project)
+    _use_thrift_endpoint(project_path.name)
+    project_catalog = None
     if os.environ.get("UNITY_CATALOG_URL"):
         project_catalog = f"{project_path.name}_{os.environ.get('ENV', 'dev')}"
         if _active_catalog and _active_catalog != project_catalog:
             stop_thrift_server()
         os.environ["UC_CATALOG"] = project_catalog
     ensure_thrift_server()
+    if project_catalog:
+        _assert_catalog(project_catalog)
     root = _lake_root(lake_root)
     reset_catalog = str(root) not in _prepared_lakes or _active_lake != str(root)
     work = Path(tempfile.mkdtemp(prefix="dbt_run_"))
