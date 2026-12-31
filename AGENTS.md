@@ -25,4 +25,5 @@ Full rules: `docs/design/standard/testing.md`.
 ## Documentation and workflow
 
 - Authority: `docs/business/` (strategy and ontology), `docs/functional/`, `docs/design/`, and `docs/adr/`; `CONTEXT.md` routes platform and domain language to these docs. `docs/explainers/` is ephemeral; plans live as dated files under `docs/plans/`; verification evidence lives under `docs/verification/`.
+- Keep canonical docs fresh in the same change: update the owning functional spec + coverage, design/architecture docs/ADRs, `docs/REPO_MAP.md`, roadmap, and runbooks whenever code, behavior, configuration, boundaries, or evidence changes. A PR that changes documented behavior or procedures without updating its canonical docs is incomplete.
 - Workflow: `docs/design/standard/plans.md` — integration branch, per-slice PRs, required evidence, and verification under `docs/verification/`.

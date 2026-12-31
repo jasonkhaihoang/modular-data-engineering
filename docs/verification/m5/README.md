@@ -23,7 +23,11 @@ Local and CI evidence is recorded below; skipped or unrun checks are never marke
 
 ## Silo dev storage + STS vending (AC-34 / AC-35, TC-87–TC-91)
 
-Passed locally against the pinned Silo Compose fixture:
+Passed locally and in CI against the pinned Silo Compose fixture:
+
+- **CI run `52784800530` on PR #85 head `f6a51a2` — all 32 checks passed**,
+  including Silo-backed UC/Trino/governance service jobs, semantic Cube RT probe,
+  dbt/pipeline matrices, and static checks; PR #85 merged.
 
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — **283 passed**
   (including TC-87/TC-88/TC-89 storage path/config/STS env tests and traceability/docs checks).
