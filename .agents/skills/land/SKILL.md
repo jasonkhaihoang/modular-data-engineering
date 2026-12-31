@@ -1,12 +1,14 @@
 ---
 name: land
 description: >-
-  Run post-merge close-out after a PR lands: verify the merge on main, close
-  each ticket the PR delivered with its evidence summary, delete per-issue
-  worktrees and branches, remove the ephemeral dated design doc, and confirm a
-  clean tree. Invoke when a PR has merged, when the user says "land this,"
-  "close out," "clean up after the merge," or when the conductor reaches its
-  final step. Pairs with pr (which opens the loop); land closes it.
+  Use when closing or marking any ticket/issue done, or after a PR lands:
+  verify the merge on main, check off each verified AC-N with its evidence
+  summary, close delivered tickets, delete per-issue worktrees and branches,
+  remove the ephemeral dated design doc, and confirm a clean tree. Always
+  invoke this skill for issue closure, including when the user says "close the
+  issue," "mark it done," "land this," "close out," "clean up after the
+  merge," or when the conductor reaches its final step. Pairs with pr (which
+  opens the loop); land closes it.
 ---
 
 # Land
