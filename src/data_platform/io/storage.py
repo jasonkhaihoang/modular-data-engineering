@@ -61,11 +61,11 @@ class S3Config:
     endpoint: str
     access_key_id: str
     secret_access_key: str
+    sts_endpoint: str
+    sts_role_arn: str
     region: str = "us-east-1"
     path_style_access: bool = True
     uc_endpoint: str | None = None
-    sts_endpoint: str | None = None
-    sts_role_arn: str | None = None
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None) -> "S3Config | None":
@@ -77,22 +77,22 @@ class S3Config:
         secret_key = env.get(S3_SECRET_ACCESS_KEY, "").strip()
         if not access_key or not secret_key:
             raise ValueError(f"{S3_ACCESS_KEY_ID} and {S3_SECRET_ACCESS_KEY} are required when {S3_ENDPOINT_URL} is set")
-        uc_endpoint = env.get(S3_UC_ENDPOINT_URL, "").strip() or None
-        sts_endpoint = env.get(S3_STS_ENDPOINT, "").strip() or None
-        role_arn = env.get(S3_STS_ROLE_ARN, "").strip() or None
-        if bool(sts_endpoint) != bool(role_arn):
-            raise ValueError(f"{S3_STS_ENDPOINT} and {S3_STS_ROLE_ARN} must be set together")
-        if role_arn and not role_arn.startswith("arn:"):
+        sts_endpoint = env.get(S3_STS_ENDPOINT, "").strip()
+        role_arn = env.get(S3_STS_ROLE_ARN, "").strip()
+        if not sts_endpoint or not role_arn:
+            raise ValueError(f"{S3_STS_ENDPOINT} and {S3_STS_ROLE_ARN} are required when {S3_ENDPOINT_URL} is set")
+        if not role_arn.startswith("arn:"):
             raise ValueError(f"{S3_STS_ROLE_ARN} must start with arn:")
+        uc_endpoint = env.get(S3_UC_ENDPOINT_URL, "").strip() or None
         return cls(
             endpoint=_endpoint(endpoint, name=S3_ENDPOINT_URL),
             access_key_id=access_key,
             secret_access_key=secret_key,
+            sts_endpoint=_endpoint(sts_endpoint, name=S3_STS_ENDPOINT),
+            sts_role_arn=role_arn,
             region=env.get(S3_REGION, "").strip() or "us-east-1",
             path_style_access=_bool(env.get(S3_PATH_STYLE_ACCESS, "true")),
             uc_endpoint=_endpoint(uc_endpoint, name=S3_UC_ENDPOINT_URL) if uc_endpoint else None,
-            sts_endpoint=_endpoint(sts_endpoint, name=S3_STS_ENDPOINT) if sts_endpoint else None,
-            sts_role_arn=role_arn,
         )
 
     @property
@@ -115,14 +115,12 @@ class S3Config:
         return conf
 
     def uc_credential_payload(self) -> dict[str, str]:
-        payload = {
+        return {
             "access_key_id": self.access_key_id,
             "secret_access_key": self.secret_access_key,
+            "sts_endpoint": self.sts_endpoint,
+            "role_arn": self.sts_role_arn,
         }
-        if self.sts_role_arn:
-            payload["role_arn"] = self.sts_role_arn
-            payload["sts_endpoint"] = self.sts_endpoint or self.endpoint_for_uc
-        return payload
 
     def uc_external_location_payload(self, url: str, credential_name: str) -> dict:
         return {

@@ -23,9 +23,10 @@ from importlib import import_module
 from pathlib import Path
 
 from data_platform.domain_binding import available_domains, load_binding
-from data_platform.io import paths
-from data_platform.io.delta_store import DeltaStore
+from data_platform.io import paths, storage
+from data_platform.io.delta_store import DeltaStore, delta_exists
 from data_platform.io.layout import AddressLayout
+from data_platform.io.object_store import ObjectStore, S3ObjectStore
 from data_platform.io.spark import KAFKA_SPARK_PACKAGE, get_spark
 from data_platform.streaming import health
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
@@ -56,9 +57,20 @@ def _resolve_product(products: dict, name: str):
     raise ValueError(f"unknown RT product {name!r}; choose from {sorted(products)}")
 
 
-def _lake_root(args) -> Path:
+def _lake_root(args) -> str | Path:
     lake_root = getattr(args, "lake_root", None)
-    return Path(lake_root) if lake_root else paths.lake_root_from_env()
+    return paths.normalize_root(lake_root) if lake_root else paths.lake_root_from_env()
+
+
+def _object_store_for(directory: str | Path) -> ObjectStore | None:
+    return S3ObjectStore.from_env() if storage.is_remote_path(directory) else None
+
+
+def _checkpoint_root(args, domain: str, root: str | Path) -> str | Path:
+    configured = getattr(args, "checkpoint_root", None) or getattr(args, "checkpoint", None)
+    if configured:
+        return paths.normalize_root(configured)
+    return _default_checkpoint_root(domain, root)
 
 
 def run_bronze_job(args) -> dict:
@@ -67,8 +79,8 @@ def run_bronze_job(args) -> dict:
         raise ValueError(f"unknown CDC entity {args.entity!r}; choose from {sorted(topics)}")
     root = _lake_root(args)
     layout = AddressLayout(args.domain, root)
-    checkpoint = args.checkpoint or (
-        root / args.domain / "_streaming" / "checkpoints" / f"{args.entity}-bronze"
+    checkpoint = storage.join_path(
+        _checkpoint_root(args, args.domain, root), f"{args.entity}-bronze"
     )
     spark = get_spark(
         f"mde-streaming-bronze-{args.domain}-{args.entity}",
@@ -100,10 +112,10 @@ def run_bronze_job(args) -> dict:
             "topic": topics[args.entity].name,
             "checkpoint": str(checkpoint),
             "bronze_rows": spark.read.format("delta").load(str(bronze)).count()
-            if (bronze / "_delta_log").exists()
+            if delta_exists(spark, bronze)
             else 0,
             "quarantine_rows": spark.read.format("delta").load(str(quarantine)).count()
-            if (quarantine / "_delta_log").exists()
+            if delta_exists(spark, quarantine)
             else 0,
         }
         return result
@@ -119,6 +131,8 @@ def run_rt_job(args) -> dict:
     )
     root = _lake_root(args)
     layout = AddressLayout(args.domain, root)
+    checkpoint_root = _checkpoint_root(args, args.domain, root)
+    object_store = _object_store_for(checkpoint_root)
     conf = catalog_conf(
         alias=args.catalog,
         rest_uri_value=args.rest_uri,
@@ -137,9 +151,7 @@ def run_rt_job(args) -> dict:
     )
     try:
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
-        checkpoint = args.checkpoint or (
-            root / args.domain / "_streaming" / "checkpoints" / f"{product.entity}-rt"
-        )
+        checkpoint = storage.join_path(checkpoint_root, f"{product.entity}-rt")
         query = stream_rt(
             spark,
             product,
@@ -150,6 +162,7 @@ def run_rt_job(args) -> dict:
             trigger_minutes=args.trigger_minutes,
             source_catalog=args.source_catalog or (warehouse if args.catalog_url else None),
             layout=layout,
+            object_store=object_store,
         )
         query.awaitTermination(args.timeout)
         table = sink.table_name(product)
@@ -172,8 +185,8 @@ def _service_job_name(domain: str, mode: str) -> str:
     return f"{domain}_stream_{mode}"
 
 
-def _default_checkpoint_root(domain: str, lake_root: Path) -> Path:
-    return lake_root / domain / "_streaming" / "checkpoints"
+def _default_checkpoint_root(domain: str, lake_root: str | Path) -> str | Path:
+    return storage.join_path(lake_root, domain, "_streaming", "checkpoints")
 
 
 def _await_service_queries(spark, queries) -> None:
@@ -199,17 +212,19 @@ def run_ingest_service(args) -> dict:
         },
     )
     heartbeat = health.Heartbeat(
-        job, domain=args.domain, mode="ingest", interval=args.heartbeat_interval
+        job,
+        domain=args.domain,
+        mode="ingest",
+        interval=args.heartbeat_interval,
+        store=_object_store_for(health.health_dir()),
     ).start()
-    checkpoint_root = Path(
-        args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
-    )
     root = _lake_root(args)
+    checkpoint_root = _checkpoint_root(args, args.domain, root)
     queries = []
     try:
         store = DeltaStore(spark, AddressLayout(args.domain, root))
         for entity in sorted(topics):
-            checkpoint = checkpoint_root / f"{entity}-bronze"
+            checkpoint = storage.join_path(checkpoint_root, f"{entity}-bronze")
             queries.append(
                 stream_bronze(
                     spark,
@@ -271,18 +286,22 @@ def run_transform_service(args) -> dict:
         extra_conf=conf,
     )
     heartbeat = health.Heartbeat(
-        job, domain=args.domain, mode="transform", interval=args.heartbeat_interval
+        job,
+        domain=args.domain,
+        mode="transform",
+        interval=args.heartbeat_interval,
+        store=_object_store_for(health.health_dir()),
     ).start()
-    checkpoint_root = Path(
-        args.checkpoint_root or _default_checkpoint_root(args.domain, _lake_root(args))
-    )
-    layout = AddressLayout(args.domain, _lake_root(args))
+    root = _lake_root(args)
+    checkpoint_root = _checkpoint_root(args, args.domain, root)
+    object_store = _object_store_for(checkpoint_root)
+    layout = AddressLayout(args.domain, root)
     sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
     queries = []
     try:
         for name in sorted(products):
             product = products[name]
-            checkpoint = checkpoint_root / f"{product.entity}-rt"
+            checkpoint = storage.join_path(checkpoint_root, f"{product.entity}-rt")
             queries.append(
                 stream_rt(
                     spark,
@@ -294,6 +313,7 @@ def run_transform_service(args) -> dict:
                     trigger_minutes=args.trigger_minutes,
                     source_catalog=args.source_catalog or warehouse,
                     layout=layout,
+                    object_store=object_store,
                 )
             )
         names = [query.name for query in queries]
@@ -304,6 +324,9 @@ def run_transform_service(args) -> dict:
         else:
             _await_service_queries(spark, queries)
         heartbeat.stop(status="stopped")
+        tables = {
+            name: sink.table_name(products[name]) for name in sorted(products)
+        }
         return {
             "job": job,
             "domain": args.domain,
@@ -311,6 +334,8 @@ def run_transform_service(args) -> dict:
             "queries": names,
             "checkpoint_root": str(checkpoint_root),
             "products": sorted(products),
+            "tables": tables,
+            "rows": {name: spark.table(table).count() for name, table in tables.items()},
         }
     except Exception as exc:
         heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")

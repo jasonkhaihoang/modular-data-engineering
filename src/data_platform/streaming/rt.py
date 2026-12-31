@@ -8,13 +8,17 @@ use temp Delta sinks with identical natural-key MERGE semantics.
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 
+from data_platform.io import storage
 from data_platform.io.layout import AddressLayout
+from data_platform.io.object_store import ObjectStore
 from data_platform.streaming.rt_sink import RtSink
 
 DEFAULT_TRIGGER_MINUTES = 30
@@ -23,6 +27,7 @@ MAX_TRIGGER_MINUTES = 50
 RT_SUFFIX = "_rt"
 STREAMING_LAYERS = ("silver", "gold")
 CHANGES_VIEW = "rt_changes"
+logger = logging.getLogger(__name__)
 
 
 def validate_trigger_minutes(minutes: int) -> int:
@@ -178,6 +183,111 @@ def _catalog_table(logical: str, catalog: str) -> str:
     return f"{catalog}.{layer}.{entity}"
 
 
+def _require_store(store: ObjectStore | None) -> ObjectStore:
+    if store is None:
+        raise ValueError("an object store is required for remote streaming checkpoints")
+    return store
+
+
+def _has_checkpoint(checkpoint_dir: str | Path, store: ObjectStore | None = None) -> bool:
+    offsets = storage.join_path(checkpoint_dir, "offsets")
+    if storage.is_remote_path(offsets):
+        return _require_store(store).has_entries(str(offsets))
+    local = Path(offsets)
+    return local.exists() and any(local.iterdir())
+
+
+def _offset_texts(
+    checkpoint_dir: str | Path, store: ObjectStore | None = None
+) -> dict[str, str]:
+    offsets = storage.join_path(checkpoint_dir, "offsets")
+    if storage.is_remote_path(offsets):
+        return _require_store(store).list_texts(str(offsets), suffix=None)
+    local = Path(offsets)
+    if not local.exists():
+        return {}
+    return {path.name: path.read_text() for path in local.iterdir() if path.is_file()}
+
+
+def _write_offset_text(
+    checkpoint_dir: str | Path,
+    name: str,
+    text: str,
+    store: ObjectStore | None = None,
+) -> None:
+    offsets = storage.join_path(checkpoint_dir, "offsets")
+    if storage.is_remote_path(offsets):
+        _require_store(store).put_text(
+            str(storage.join_path(offsets, name)), text, content_type="text/plain"
+        )
+    else:
+        Path(offsets, name).write_text(text)
+
+
+def _latest_source_version(spark: SparkSession, source_catalog: str, upstream: str) -> int | None:
+    table = _catalog_table(upstream, source_catalog)
+    try:
+        rows = spark.sql(f"DESCRIBE HISTORY {table}").select("version").limit(1).collect()
+    except Exception:
+        logger.warning("could not read the latest version of %s", table, exc_info=True)
+        return None
+    return int(rows[0]["version"]) if rows else None
+
+
+def rewind_idle_offset(text: str, latest: int) -> str | None:
+    """Return offset text rewound from `latest + 1` to `latest`, or None if unchanged.
+
+    An offset further ahead than `latest + 1` means the source history went
+    backwards (for example a recreated table), so it is rejected, not rewound.
+    """
+    lines = text.splitlines()
+    if not lines:
+        return None
+    try:
+        payload = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return None
+    version = payload.get("reservoirVersion") if isinstance(payload, dict) else None
+    if not isinstance(version, int) or version <= latest:
+        return None
+    if version > latest + 1:
+        raise ValueError(
+            f"checkpoint offset version {version} is ahead of latest source version {latest}; "
+            "the source table may have been recreated"
+        )
+    payload["reservoirVersion"] = latest
+    lines[-1] = json.dumps(payload, separators=(",", ":"))
+    return "\n".join(lines) + "\n"
+
+
+def _normalize_idle_checkpoint(
+    spark: SparkSession,
+    source_catalog: str,
+    product: RtProduct,
+    checkpoint_dir: str | Path,
+    store: ObjectStore | None = None,
+) -> None:
+    """Rewind a checkpoint that points one past the latest catalog-managed commit.
+
+    Delta 4.4's V2 streaming source validates CDF on the next reservoir version
+    at stream start; when a catalog-managed source is idle, that version is
+    `latest + 1` and UC rejects the out-of-range snapshot. Rewinding the
+    checkpoint to the latest commit makes the first validation valid and
+    replays that commit idempotently (MERGE) before resuming normally.
+    """
+    texts = _offset_texts(checkpoint_dir, store=store)
+    numeric = {name: int(name) for name in texts if name.isdigit()}
+    if not numeric:
+        return
+    latest = _latest_source_version(spark, source_catalog, product.upstream)
+    if latest is None:
+        return
+    name = str(max(numeric, key=numeric.get))
+    rewound = rewind_idle_offset(texts[name], latest)
+    if rewound is not None:
+        _write_offset_text(checkpoint_dir, name, rewound, store=store)
+
+
 def stream_rt(
     spark: SparkSession,
     product: RtProduct,
@@ -189,6 +299,7 @@ def stream_rt(
     starting_version: int | None = None,
     trigger_minutes: int | None = None,
     source_catalog: str | None = None,
+    object_store: ObjectStore | None = None,
 ):
     """Run the Delta CDF → RT micro-batch streaming query for one product."""
     assert_streaming_owned(product.name)
@@ -204,8 +315,11 @@ def stream_rt(
         return reader.load(str(table_path(product.upstream)))
 
     reader = spark.readStream.format("delta").option("readChangeFeed", "true")
-    offsets = Path(checkpoint_dir) / "offsets"
-    has_checkpoint = offsets.exists() and any(offsets.iterdir())
+    if source_catalog:
+        _normalize_idle_checkpoint(
+            spark, source_catalog, product, checkpoint_dir, store=object_store
+        )
+    has_checkpoint = _has_checkpoint(checkpoint_dir, store=object_store)
     if starting_version is None and not has_checkpoint:
         starting_version = 0
     if starting_version is not None:

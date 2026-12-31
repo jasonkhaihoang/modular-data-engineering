@@ -1,3 +1,28 @@
+x-silo-extra-hosts: &silo-extra-hosts
+  - "silo.localhost:host-gateway"
+
+x-silo-client-env: &silo-client-env
+  ENV: ${ENV:-dev}
+  LAKE_ROOT: ${LAKE_ROOT:-s3a://lake}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://silo.localhost:9000}
+  S3_UC_ENDPOINT_URL: ${S3_UC_ENDPOINT_URL:-http://silo.localhost:9000}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-siloadmin}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-siloadmin}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
+  S3_STS_ENDPOINT: ${S3_STS_ENDPOINT:-http://silo.localhost:9000}
+  S3_STS_ROLE_ARN: ${S3_STS_ROLE_ARN:-arn:aws:iam:::role/uc-tables}
+
+x-spark-thrift-env: &spark-thrift-env
+  <<: *silo-client-env
+  PYTHONPATH: ${PWD}/src
+  UNITY_CATALOG_URL: ${THRIFT_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+  THRIFT_BIND_HOST: 0.0.0.0
+  DBT_THRIFT_PORT: "10000"
+  THRIFTSERVER_BASE_DIR: /tmp/thriftserver
+  THRIFTSERVER_IVY_DIR: ${PWD}/.dbt_deps/ivy
+  SPARK_DRIVER_HOST: localhost
+
 services:
   minio:
     # Pinned Silo (MinIO-compatible) S3 store for dev/prod lake and UC vending.
@@ -9,8 +34,8 @@ services:
       - "${SILO_PORT:-9000}:9000"
       - "${SILO_CONSOLE_PORT:-9001}:9001"
     environment:
-      MINIO_ROOT_USER: siloadmin
-      MINIO_ROOT_PASSWORD: siloadmin
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-siloadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-siloadmin}
     volumes:
       - ./data/silo:/data
     healthcheck:
@@ -21,29 +46,29 @@ services:
 
   minio-init:
     image: amazon/aws-cli:latest
+    extra_hosts: *silo-extra-hosts
     depends_on:
       minio:
         condition: service_healthy
     restart: "no"
     environment:
-      AWS_ACCESS_KEY_ID: siloadmin
-      AWS_SECRET_ACCESS_KEY: siloadmin
-      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-siloadmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-siloadmin}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        until aws --endpoint-url=http://minio:9000 s3api head-bucket --bucket lake 2>/dev/null || aws --endpoint-url=http://minio:9000 s3 mb s3://lake; do sleep 2; done
+        until aws --endpoint-url=${S3_ENDPOINT_URL:-http://silo.localhost:9000} s3api head-bucket --bucket lake 2>/dev/null || aws --endpoint-url=${S3_ENDPOINT_URL:-http://silo.localhost:9000} s3 mb s3://lake; do sleep 2; done
 
   unitycatalog:
     image: unitycatalog/unitycatalog:v0.8.0
     hostname: unitycatalog
+    extra_hosts: *silo-extra-hosts
     depends_on:
       minio:
         condition: service_healthy
-    # The server creates managed-table dirs under the shared host lake path, so
-    # it must share write access with host Spark on Linux bind mounts (the image's
-    # default uid cannot write a runner-owned data/lake). umask 000 keeps the
-    # dirs/files it creates writable by both sides.
+    # Unity Catalog manages table storage on Silo; umask 000 keeps any local
+    # server state it creates writable by both sides.
     user: "0:0"
     entrypoint: ["/bin/sh", "-c"]
     command: ["umask 000 && exec ./bin/start-uc-server"]
@@ -51,20 +76,13 @@ services:
       - "8082:8080"
     volumes:
       - ucdb:/home/unitycatalog/etc/db
-      - ./data:/opt/uc-data
-      # Same lake seen at the host path so local Spark, UC (managed storage,
-      # Delta API) and Trino agree on table locations (ADR 0008 no-HMS gate).
-      - ./data:${PWD}/data
     environment:
       UC_SERVER_ENV: dev
       # Dev/prod managed-table storage root on Silo S3 (tests use temp local roots).
       UC_STORAGE_ROOT_TABLES: ${UC_STORAGE_ROOT_TABLES:-s3://lake}
-      # Local roots retained for legacy/local fixture tests.
-      UC_SERVER_EXTERNAL_LOCAL_ROOTS: ${UC_SERVER_EXTERNAL_LOCAL_ROOTS:-/opt/uc-data/lake,${PWD}/data/lake}
-      # Credential encryption + S3-compatible vending; role/STS mode is created by
-      # scripts/configure_silo_uc.py from env, static-key is explicit fallback.
+      # Credential encryption + STS-only S3-compatible vending; credential and
+      # external location are created from env by scripts/configure_silo_uc.py.
       UC_SERVER_CREDENTIAL_ENCRYPTION_KEY: ${UC_SERVER_CREDENTIAL_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
-      UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING: ${UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING:-static-key}
       # ADR 0008 no-HMS validation gate: UniForm IcebergCompatV2 requires deletion
       # vectors off; this flag relaxes that check, but V2 catalog-managed tables are
       # still rejected by UC 0.8. The validated path is catalog-managed UniForm
@@ -90,13 +108,17 @@ services:
 
   trino:
     image: trinodb/trino:484
+    extra_hosts: *silo-extra-hosts
+    environment:
+      TRINO_S3_ENDPOINT: ${TRINO_S3_ENDPOINT:-http://silo.localhost:9000}
     ports:
       - "8081:8080"
     volumes:
-      - ./trino/catalog:/etc/trino/catalog:ro
+      - ./trino/catalog:/etc/trino/catalog-template:ro
+      - ./scripts/trino-entrypoint.sh:/etc/trino/trino-entrypoint.sh:ro
+      - ./scripts/render-trino-catalogs.sh:/etc/trino/render-trino-catalogs.sh:ro
       - ./trino/metastore:/var/trino/metastore
-      - ./data:/opt/uc-data:ro
-      - ./data:${PWD}/data:ro
+    entrypoint: ["/usr/sbin/bash", "/etc/trino/trino-entrypoint.sh"]
 
   cube:
     # Shared Cube semantic layer (M4, AC-28): one deployment serves both domains'
@@ -253,36 +275,28 @@ services:
       retries: 12
       start_period: 15s
 
-  spark-thriftserver:
+  # One Thrift Server per domain: each is bound to that domain's UC catalog.
+  spark-thriftserver: &spark-thriftserver
     image: apache/spark:4.0.5-scala2.13-java17-python3-ubuntu
     hostname: spark-thriftserver
+    extra_hosts: *silo-extra-hosts
+    depends_on:
+      unitycatalog:
+        condition: service_healthy
     ports:
       - "10000:10000"
     working_dir: ${PWD}
     volumes:
       # Same host paths inside the container so dbt (host) and the Thrift Server
-      # (container) agree on Delta table locations under data/lake.
+      # (container) agree on repo paths; the lake itself is on Silo (LAKE_ROOT).
       - ./src:${PWD}/src
       - ./conf:${PWD}/conf
       - ./dbt:${PWD}/dbt
       - ./scripts:${PWD}/scripts
       - ./.dbt_deps:${PWD}/.dbt_deps
-      - ./data:${PWD}/data
     environment:
-      PYTHONPATH: ${PWD}/src
-      LAKE_ROOT: ${CONTAINER_LAKE_ROOT:-s3a://lake}
-      S3_ENDPOINT_URL: ${CONTAINER_S3_ENDPOINT_URL:-http://minio:9000}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-siloadmin}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-siloadmin}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
-      S3_STS_ENDPOINT: ${CONTAINER_S3_STS_ENDPOINT:-http://minio:9000}
-      S3_STS_ROLE_ARN: ${S3_STS_ROLE_ARN:-arn:aws:iam:::role/uc-tables}
-      THRIFT_BIND_HOST: 0.0.0.0
-      DBT_THRIFT_PORT: "10000"
-      THRIFTSERVER_BASE_DIR: /tmp/thriftserver
-      THRIFTSERVER_IVY_DIR: ${PWD}/.dbt_deps/ivy
-      SPARK_DRIVER_HOST: localhost
+      <<: *spark-thrift-env
+      UC_CATALOG: shipping_${ENV:-dev}
     command: ["bash", "scripts/start_thriftserver.sh"]
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/10000' 2>/dev/null || exit 1"]
@@ -290,6 +304,19 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  spark-thriftserver-finance:
+    <<: *spark-thriftserver
+    hostname: spark-thriftserver-finance
+    # Started after shipping: both resolve jars into the same Ivy cache.
+    depends_on:
+      spark-thriftserver:
+        condition: service_healthy
+    ports:
+      - "10001:10000"
+    environment:
+      <<: *spark-thrift-env
+      UC_CATALOG: finance_${ENV:-dev}
 
   postgres:
     image: postgres:16
@@ -436,16 +463,22 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.airflow
+    hostname: airflow-scheduler
+    extra_hosts: *silo-extra-hosts
     depends_on:
       postgres:
         condition: service_healthy
     environment:
+      <<: *silo-client-env
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
-      LAKE_ROOT: ${PWD}/data/lake
-      ENV: dev
+      UNITY_CATALOG_URL: ${AIRFLOW_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+      REFERENCE_ROOT: ${PWD}/data/reference
+      DBT_THRIFT_HOST_SHIPPING: spark-thriftserver
+      DBT_THRIFT_HOST_FINANCE: spark-thriftserver-finance
+      DBT_THRIFT_PORT: "10000"
     volumes:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/airflow/src
@@ -453,22 +486,28 @@ services:
       - ./conf:/opt/airflow/conf
       - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
       - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
-      - ./data:${PWD}/data
+      - ./data/reference:${PWD}/data/reference:ro
     command: scheduler
 
   airflow-webserver:
     build:
       context: .
       dockerfile: Dockerfile.airflow
+    hostname: airflow-webserver
+    extra_hosts: *silo-extra-hosts
     depends_on:
       - airflow-scheduler
     environment:
+      <<: *silo-client-env
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       PYTHONPATH: /opt/airflow/src
-      LAKE_ROOT: ${PWD}/data/lake
-      ENV: dev
+      UNITY_CATALOG_URL: ${AIRFLOW_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+      REFERENCE_ROOT: ${PWD}/data/reference
+      DBT_THRIFT_HOST_SHIPPING: spark-thriftserver
+      DBT_THRIFT_HOST_FINANCE: spark-thriftserver-finance
+      DBT_THRIFT_PORT: "10000"
     volumes:
       - ./dags:/opt/airflow/dags
       - ./src:/opt/airflow/src
@@ -476,7 +515,7 @@ services:
       - ./conf:/opt/airflow/conf
       - ./.dbt_deps/ivy:/opt/airflow/.dbt_deps/ivy
       - ./.dbt_deps/ivy:/home/airflow/.ivy2.5.2
-      - ./data:${PWD}/data
+      - ./data/reference:${PWD}/data/reference:ro
     ports:
       - "8080:8080"
     command: webserver
@@ -487,6 +526,7 @@ services:
       context: .
       dockerfile: Dockerfile.streaming
     hostname: shipping_stream_ingest
+    extra_hosts: *silo-extra-hosts
     profiles: ["streaming"]
     depends_on:
       kafka:
@@ -499,11 +539,10 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./conf:/app/conf:ro
-      - ./data:${PWD}/data
     environment:
+      <<: *silo-client-env
       PYTHONPATH: /app/src
-      LAKE_ROOT: ${PWD}/data/lake
-      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      STREAMING_HEALTH_DIR: ${STREAMING_HEALTH_DIR:-}
       KAFKA_BOOTSTRAP: kafka:29092
     command:
       - python
@@ -514,12 +553,8 @@ services:
       - shipping
       - --bootstrap
       - kafka:29092
-      - --lake-root
-      - ${PWD}/data/lake
-      - --checkpoint-root
-      - ${PWD}/data/lake/shipping/_streaming/checkpoints
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'shipping_stream_ingest.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      test: ["CMD-SHELL", "python -m data_platform.streaming.health_cli --job shipping_stream_ingest --max-age 120"]
       interval: 30s
       timeout: 10s
       retries: 4
@@ -530,6 +565,7 @@ services:
       context: .
       dockerfile: Dockerfile.streaming
     hostname: finance_stream_ingest
+    extra_hosts: *silo-extra-hosts
     profiles: ["streaming"]
     depends_on:
       kafka:
@@ -542,11 +578,10 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./conf:/app/conf:ro
-      - ./data:${PWD}/data
     environment:
+      <<: *silo-client-env
       PYTHONPATH: /app/src
-      LAKE_ROOT: ${PWD}/data/lake
-      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
+      STREAMING_HEALTH_DIR: ${STREAMING_HEALTH_DIR:-}
       KAFKA_BOOTSTRAP: kafka:29092
     command:
       - python
@@ -557,12 +592,8 @@ services:
       - finance
       - --bootstrap
       - kafka:29092
-      - --lake-root
-      - ${PWD}/data/lake
-      - --checkpoint-root
-      - ${PWD}/data/lake/finance/_streaming/checkpoints
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'finance_stream_ingest.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      test: ["CMD-SHELL", "python -m data_platform.streaming.health_cli --job finance_stream_ingest --max-age 120"]
       interval: 30s
       timeout: 10s
       retries: 4
@@ -573,6 +604,7 @@ services:
       context: .
       dockerfile: Dockerfile.streaming
     hostname: shipping_stream_transform
+    extra_hosts: *silo-extra-hosts
     profiles: ["streaming"]
     depends_on:
       unitycatalog:
@@ -583,14 +615,12 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./conf:/app/conf:ro
-      - ./data:${PWD}/data
     environment:
+      <<: *silo-client-env
       PYTHONPATH: /app/src
-      LAKE_ROOT: ${PWD}/data/lake
-      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
-      UNITY_CATALOG_URL: http://unitycatalog:8080
-      UC_ICEBERG_REST_URI: http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
-      ENV: dev
+      STREAMING_HEALTH_DIR: ${STREAMING_HEALTH_DIR:-}
+      UNITY_CATALOG_URL: ${STREAMING_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+      UC_ICEBERG_REST_URI: ${STREAMING_UC_ICEBERG_REST_URI:-http://unitycatalog:8080/api/2.1/unity-catalog/iceberg}
     command:
       - python
       - -m
@@ -598,18 +628,8 @@ services:
       - transform
       - --domain
       - shipping
-      - --warehouse
-      - shipping_dev
-      - --catalog-url
-      - http://unitycatalog:8080
-      - --rest-uri
-      - http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
-      - --lake-root
-      - ${PWD}/data/lake
-      - --checkpoint-root
-      - ${PWD}/data/lake/shipping/_streaming/checkpoints
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'shipping_stream_transform.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      test: ["CMD-SHELL", "python -m data_platform.streaming.health_cli --job shipping_stream_transform --max-age 120"]
       interval: 30s
       timeout: 10s
       retries: 4
@@ -620,6 +640,7 @@ services:
       context: .
       dockerfile: Dockerfile.streaming
     hostname: finance_stream_transform
+    extra_hosts: *silo-extra-hosts
     profiles: ["streaming"]
     depends_on:
       unitycatalog:
@@ -630,14 +651,12 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./conf:/app/conf:ro
-      - ./data:${PWD}/data
     environment:
+      <<: *silo-client-env
       PYTHONPATH: /app/src
-      LAKE_ROOT: ${PWD}/data/lake
-      STREAMING_HEALTH_DIR: ${PWD}/data/ops/streaming
-      UNITY_CATALOG_URL: http://unitycatalog:8080
-      UC_ICEBERG_REST_URI: http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
-      ENV: dev
+      STREAMING_HEALTH_DIR: ${STREAMING_HEALTH_DIR:-}
+      UNITY_CATALOG_URL: ${STREAMING_UNITY_CATALOG_URL:-http://unitycatalog:8080}
+      UC_ICEBERG_REST_URI: ${STREAMING_UC_ICEBERG_REST_URI:-http://unitycatalog:8080/api/2.1/unity-catalog/iceberg}
     command:
       - python
       - -m
@@ -645,18 +664,8 @@ services:
       - transform
       - --domain
       - finance
-      - --warehouse
-      - finance_dev
-      - --catalog-url
-      - http://unitycatalog:8080
-      - --rest-uri
-      - http://unitycatalog:8080/api/2.1/unity-catalog/iceberg
-      - --lake-root
-      - ${PWD}/data/lake
-      - --checkpoint-root
-      - ${PWD}/data/lake/finance/_streaming/checkpoints
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, pathlib, sys, time; p=pathlib.Path(os.environ['STREAMING_HEALTH_DIR'])/'finance_stream_transform.json'; sys.exit(0 if p.exists() and time.time()-p.stat().st_mtime < 120 else 1)\""]
+      test: ["CMD-SHELL", "python -m data_platform.streaming.health_cli --job finance_stream_transform --max-age 120"]
       interval: 30s
       timeout: 10s
       retries: 4

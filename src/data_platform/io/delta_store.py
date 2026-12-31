@@ -14,6 +14,14 @@ def _merge_condition(keys: list[str]) -> str:
     return " AND ".join(f"t.{k} = s.{k}" for k in keys)
 
 
+def delta_exists(spark, path: str | Path) -> bool:
+    if storage.is_remote_path(path):
+        from delta.tables import DeltaTable
+
+        return DeltaTable.isDeltaTable(spark, str(path))
+    return (Path(path) / "_delta_log").exists()
+
+
 class DeltaStore:
     def __init__(
         self,
@@ -41,11 +49,7 @@ class DeltaStore:
         return bool(fs.exists(hadoop_path))
 
     def _delta_exists(self, path: Path | str) -> bool:
-        if storage.is_remote_path(path):
-            from delta.tables import DeltaTable
-
-            return DeltaTable.isDeltaTable(self._spark, str(path))
-        return (Path(path) / "_delta_log").exists()
+        return delta_exists(self._spark, path)
 
     @property
     def spark(self) -> SparkSession:

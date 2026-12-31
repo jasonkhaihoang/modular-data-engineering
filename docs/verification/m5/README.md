@@ -44,8 +44,75 @@ Passed locally and in CI against the pinned Silo Compose fixture:
 - Non-service unit/behavior tests keep explicit temporary local Delta roots (the dev pipeline
   env is selected only by Make targets / Compose; pytest fixtures use temp roots).
 
+## Silo environment parity + Airflow/streaming migration (#88 / #89, AC-34 / AC-35, TC-92–TC-96)
+
+Verified locally against the Compose Silo/UC/Trino/Kafka/Airflow stack:
+
+- `make static-check` (static_check.py + ruff): passed.
+- `.venv/bin/python -m pytest tests/unit tests/contract -q`: **292 passed**
+  (including TC-92 endpoint rendering, TC-93 STS-only config/bootstrap, TC-94
+  streaming Silo env/health wiring, TC-96 Airflow Silo/UC wiring, traceability
+  and docs-reference checks).
+- `.venv/bin/python -m pytest tests/behavior/streaming tests/behavior/shell/test_streaming_ingest.py tests/pipeline/test_streaming_pipeline.py -q`:
+  **17 passed** on temporary local Delta roots (non-service tests unchanged).
+- Dev stack: `docker compose up -d minio minio-init unitycatalog trino` +
+  `make silo-uc-setup` succeeded; rendered Trino catalog carries
+  `s3.endpoint=http://silo.localhost:9000` and
+  `iceberg.rest-catalog.vended-credentials-enabled=true`; `make demo-shipping`
+  and `make demo-finance` completed on `s3a://lake`.
+- `tests/behavior/service/test_uc.py tests/behavior/service/test_trino.py -q -m service`:
+  **9 passed** on Silo.
+- `tests/behavior/service/test_streaming_silo.py -q -m service`: **2 passed**
+  (shipping + finance RT transform on Silo write checkpoints + health status on
+  Silo, are readable through UC/Trino with matching Spark/Trino rows, and
+  shipping survives a restart with idempotent rows).
+- `tests/behavior/service/test_streaming_silo_kafka.py -q -m service`: **1 passed**
+  (Kafka→bronze on Silo resumes the same checkpoint after a process restart
+  with no duplicate rows).
+- `tests/behavior/service/test_airflow_silo.py -q -m service`: **1 passed**
+  (Airflow scheduler resolves `LAKE_ROOT=s3a://lake`/STS, writes/reads Silo,
+  reaches UC, and imports the shipping transform DAG with `shipping_dev`).
+- `GOVERNANCE_SERVICE=1 tests/behavior/service/test_governance_service.py -q -m service`:
+  **5 passed** on a fresh governance overlay, including STS-backed UC credential
+  vending with `sts_endpoint=http://silo.localhost:9000`.
+- **CI run `52904216418` on PR #95 head `29aea0b` — all 35 checks passed**:
+  `unit-contract`, `static-check`, `test-governance-service`, all dbt/pipeline
+  matrices, serving UC/Trino, Silo streaming RT and Kafka checkpoint restart,
+  Airflow Silo runtime, and semantic service matrices.
+
 ## Pending (prerequisites absent in this environment)
 
+- **Live Airflow DAG runs on Silo (2026-12-31, AC-10/AC-11/AC-34):** isolated Compose
+  stack, tiny demo bronze on `s3a://lake`, DAGs triggered through the scheduler and
+  dbt run by the per-domain Thrift Servers:
+  - `shipping_batch_ingest`: success, from a generated `data/reference/cppi` export.
+  - `shipping_batch_transform`: silver, gold and verify succeeded;
+    `port_performance_rows=66`, `voyage_economics_rows=55`,
+    `container_journeys_rows=207`, all sanity checks true.
+  - `finance_batch_ingest`: success (CDC-only domain, no batch entities).
+  - `finance_batch_transform`: silver, gold and verify succeeded;
+    `lc_exposure_rows=15`, `portfolio_summary_rows=14`,
+    `document_discrepancies_and_causes_rows=51`, all sanity checks true.
+  - These runs exposed and fixed: Thrift Server without UC settings, missing
+    domain catalog on a fresh UC, ignored `DBT_THRIFT_PORT`, unmapped reference
+    path, and an arm64-only `JAVA_HOME` in the Airflow image. dbt now refuses a
+    Thrift Server bound to another domain's catalog.
+- **CI after merging `main` (#93) and the review fixes:** all 28 checks passed on
+  `aa84268` and on `eb3807e`; service jobs ran their tests without skips on
+  `aa84268` where checked (governance 5, Kafka/Silo 1, Airflow 1, streaming 2).
+  See the PR #95 checks for the final head.
+
+- **Production STS live validation (#87 / AC-35):** operator-supplied production
+  S3-compatible STS role/endpoint and DNS/TLS hostname are not available here.
+  The config/credential path is STS-only and secret-free; live production
+  verification command/response is **pending** and must be recorded here once
+  the production secrets are supplied. Do not mark it passed while unavailable.
+  Verification shape: create the production `s3_compatible_access_key`
+  credential with `sts_endpoint` + `role_arn`, request
+  `POST /api/2.1/unity-catalog/temporary-path-credentials` for a production
+  `s3://...` path and confirm session token + expiry scoped to the path, then
+  run a Trino read against the S3-backed table with vended credentials and
+  confirm the serving catalog has no static object-store keys.
 - **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.
 
 No skipped or unrun live service test is counted as passed.

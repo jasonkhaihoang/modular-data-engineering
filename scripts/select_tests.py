@@ -18,10 +18,18 @@ UNIT_JOB = "unit-contract"
 SERVICE_PROFILE_JOBS = {
     "serving": "behavior-service-serving",
     "streaming": "behavior-service-streaming",
+    "silo-streaming": "behavior-service-silo-streaming",
+    "airflow-silo": "behavior-service-airflow-silo",
     "semantic": "behavior-service-semantic",
     "governance": "test-governance-service",
 }
-BEHAVIOR_SERVICE_PROFILES = ("serving", "streaming", "semantic")
+BEHAVIOR_SERVICE_PROFILES = (
+    "serving",
+    "streaming",
+    "silo-streaming",
+    "airflow-silo",
+    "semantic",
+)
 
 
 def _glob_regex(pattern: str) -> re.Pattern[str]:

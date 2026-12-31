@@ -38,7 +38,7 @@ COMPOSE = [
     "-f",
     "docker-compose.governance.yml",
 ]
-S3_STS_ENDPOINT = os.environ.get("S3_STS_ENDPOINT", "http://minio:9000")
+S3_STS_ENDPOINT = os.environ.get("S3_STS_ENDPOINT", "http://silo.localhost:9000")
 S3_STS_ROLE_ARN = os.environ.get("S3_STS_ROLE_ARN", "arn:aws:iam:::role/uc-tables")
 S3_ACCESS_KEY_ID = os.environ.get("S3_ACCESS_KEY_ID", "siloadmin")
 S3_SECRET_ACCESS_KEY = os.environ.get("S3_SECRET_ACCESS_KEY", "siloadmin")
@@ -384,13 +384,13 @@ def test_silo_sts_uc_credential_vending(admin, silo_sts):
     assert vended.get("external_location_settings", {}).get("s3_compatible", {}).get(
         "endpoint"
     ) == silo_sts["endpoint"]
-    trino_s3_config = (
+    trino_config = (
         __import__("pathlib").Path(__file__).resolve().parents[3]
         / "trino"
-        / "catalog-s3"
-        / "minio_shipping_dev.properties"
+        / "catalog"
+        / "shipping_dev.properties"
     ).read_text()
-    assert "iceberg.rest-catalog.vended-credentials-enabled=true" in trino_s3_config
-    assert "fs.s3.enabled=true" in trino_s3_config
-    assert "s3.endpoint=http://minio:9000" in trino_s3_config
-    assert "access-key" not in trino_s3_config and "secret-key" not in trino_s3_config
+    assert "iceberg.rest-catalog.vended-credentials-enabled=true" in trino_config
+    assert "fs.s3.enabled=true" in trino_config
+    assert "s3.endpoint=${TRINO_S3_ENDPOINT}" in trino_config
+    assert "access-key" not in trino_config and "secret-key" not in trino_config

@@ -30,11 +30,10 @@ services:
       UC_SERVER_ALLOWED_ISSUERS: http://oidc:8080/gate/v2.0
       UC_SERVER_AUDIENCES: unity-catalog-local
       UC_SERVER_CREDENTIAL_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
-      UC_SERVER_S3_COMPATIBLE_STORAGE_STATIC_KEY_VENDING: static-key
 
   trino:
     volumes:
-      - ./trino/catalog-governance:/etc/trino/catalog:ro
+      - ./trino/catalog-governance:/etc/trino/catalog-template:ro
       - ./trino/config-jwt.properties:/etc/trino/config.properties:ro
 
   cube:

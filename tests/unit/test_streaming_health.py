@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import threading
+from argparse import Namespace
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from data_platform.streaming import cli
 from data_platform.streaming.cli import build_parser
-from data_platform.streaming.health import Heartbeat, read_status, status_path, write_status
+from data_platform.streaming.health import (
+    Heartbeat,
+    health_dir,
+    read_status,
+    status_is_fresh,
+    status_path,
+    write_status,
+)
+from data_platform.streaming.health_cli import main as health_main
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -51,6 +64,47 @@ def test_heartbeat_updates_independently(tmp_path):
     assert final["heartbeat_at"] >= first["heartbeat_at"]
 
 
+@pytest.mark.tc("TC-83", "TC-94")
+def test_health_dir_follows_lake_root_and_freshness(tmp_path, monkeypatch):
+    monkeypatch.delenv("STREAMING_HEALTH_DIR", raising=False)
+    monkeypatch.setenv("LAKE_ROOT", "s3a://silo-bucket/lake")
+    assert health_dir() == "s3a://silo-bucket/lake/_ops/streaming"
+    assert status_path("shipping_stream_ingest") == (
+        "s3a://silo-bucket/lake/_ops/streaming/shipping_stream_ingest.json"
+    )
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path / "lake"))
+    assert health_dir() == tmp_path / "lake" / "_ops" / "streaming"
+    monkeypatch.setenv("STREAMING_HEALTH_DIR", "s3a://lake/ops/streaming")
+    assert health_dir() == "s3a://lake/ops/streaming"
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    fresh = {"status": "running", "heartbeat_at": "2026-01-01T00:00:00+00:00"}
+    stale = {"status": "running", "heartbeat_at": "2025-12-31T23:57:00+00:00"}
+    stopped = {"status": "stopped", "heartbeat_at": "2026-01-01T00:00:00+00:00"}
+    assert status_is_fresh(fresh, 120, now=now)
+    assert not status_is_fresh(stale, 120, now=now)
+    assert not status_is_fresh(stopped, 120, now=now)
+    assert not status_is_fresh(None, 120, now=now)
+
+
+@pytest.mark.tc("TC-83")
+def test_health_cli_checks_local_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("STREAMING_HEALTH_DIR", str(tmp_path))
+    write_status("shipping_stream_ingest", status="running", root=tmp_path)
+    assert health_main(["--job", "shipping_stream_ingest", "--max-age", "120"]) == 0
+    write_status("shipping_stream_ingest", status="stopped", root=tmp_path)
+    assert health_main(["--job", "shipping_stream_ingest", "--max-age", "120"]) == 1
+    assert health_main(["--job", "missing", "--max-age", "120"]) == 1
+
+
+@pytest.mark.tc("TC-94")
+def test_remote_health_status_requires_injected_object_store():
+    with pytest.raises(ValueError, match="object store"):
+        write_status("shipping_stream_ingest", root="s3a://lake/_ops/streaming")
+    with pytest.raises(ValueError, match="object store"):
+        read_status("shipping_stream_ingest", root="s3a://lake/_ops/streaming")
+
+
 @pytest.mark.tc("TC-83")
 def test_streaming_service_commands_and_compose_topology():
     parser = build_parser()
@@ -74,3 +128,96 @@ def test_streaming_service_commands_and_compose_topology():
     makefile = (REPO / "Makefile").read_text()
     assert "stream-restart" in makefile
     assert "streaming-jobs-up" in makefile
+
+
+class _RecordingStore:
+    """ObjectStore seam fake: records statuses, with optional failure or blocking."""
+
+    def __init__(self, *, fail_on: int | None = None, block: bool = False):
+        self.statuses: list[str] = []
+        self.calls = 0
+        self.fail_on = fail_on
+        self.block = block
+        self.in_flight = threading.Event()
+        self.release = threading.Event()
+        self.recovered = threading.Event()
+
+    def put_text(self, uri: str, text: str, *, content_type: str = "application/json") -> None:
+        self.calls += 1
+        if self.calls == self.fail_on:
+            raise ConnectionError("transient")
+        if self.block and threading.current_thread().name.startswith("heartbeat-"):
+            self.in_flight.set()
+            assert self.release.wait(5)
+        self.statuses.append(json.loads(text)["status"])
+        if self.fail_on and self.calls > self.fail_on:
+            self.recovered.set()
+
+
+def _remote_heartbeat(store) -> Heartbeat:
+    return Heartbeat(
+        "shipping_stream_ingest",
+        domain="shipping",
+        mode="ingest",
+        interval=0.01,
+        root="s3a://lake/_ops/streaming",
+        store=store,
+    )
+
+
+@pytest.mark.tc("TC-94")
+@pytest.mark.parametrize("fail_on", [1, 2])
+def test_heartbeat_survives_failed_status_write(fail_on):
+    store = _RecordingStore(fail_on=fail_on)
+    heartbeat = _remote_heartbeat(store).start()
+    try:
+        assert store.recovered.wait(5)
+    finally:
+        heartbeat.stop(status="stopped")
+    assert store.statuses[-1] == "stopped"
+
+
+@pytest.mark.tc("TC-94")
+def test_late_heartbeat_cannot_replace_final_status():
+    store = _RecordingStore(block=True)
+    heartbeat = _remote_heartbeat(store).start()
+    assert store.in_flight.wait(5)
+    stopper = threading.Thread(target=heartbeat.stop, kwargs={"status": "failed"})
+    stopper.start()
+    store.release.set()
+    stopper.join(5)
+    assert not stopper.is_alive()
+    assert store.statuses[-1] == "failed"
+    assert store.statuses.count("failed") == 1
+
+
+@pytest.mark.tc("TC-94")
+@pytest.mark.parametrize("command", ["rt", "transform"])
+def test_object_store_follows_checkpoint_location(command, monkeypatch, tmp_path):
+    class Reached(Exception):
+        pass
+
+    seen = []
+
+    def record(directory):
+        seen.append(directory)
+        raise Reached
+
+    monkeypatch.setattr(cli, "_object_store_for", record)
+    monkeypatch.setattr(cli, "get_spark", lambda *a, **k: Namespace(stop=lambda: None))
+    monkeypatch.setattr(cli.health, "Heartbeat", lambda *a, **k: Namespace(start=lambda: None))
+    monkeypatch.setattr(cli.health, "health_dir", lambda: seen.append("health") or tmp_path)
+    flag = "--checkpoint" if command == "rt" else "--checkpoint-root"
+    argv = [command, "--domain", "shipping", "--lake-root", str(tmp_path), flag, "s3a://lake/cp"]
+    if command == "rt":
+        argv += ["--product", "gold_port_performance_rt"]
+    else:
+        monkeypatch.setattr(
+            cli,
+            "_object_store_for",
+            lambda directory: record(directory) if directory != tmp_path else None,
+        )
+    args = build_parser().parse_args(argv)
+    with pytest.raises(Reached):
+        args.func(args)
+    assert seen[-1] == "s3a://lake/cp"

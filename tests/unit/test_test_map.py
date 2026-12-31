@@ -264,6 +264,8 @@ def test_all_behavior_does_not_route_service_files_to_all_services():
         "behavior-service-serving",
         "behavior-service-semantic",
         "behavior-service-streaming",
+        "behavior-service-silo-streaming",
+        "behavior-service-airflow-silo",
     }
     assert all(entry["services"] != "all" for entry in result["behavior_matrix"])
 

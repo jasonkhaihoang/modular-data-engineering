@@ -31,6 +31,9 @@ services:
   spark-thriftserver:
     ports: !override
       - "${WORKTREE_THRIFT_PORT:-11000}:10000"
+  spark-thriftserver-finance:
+    ports: !override
+      - "${WORKTREE_THRIFT_FINANCE_PORT:-11001}:10000"
   kafka:
     ports: !override
       - "${WORKTREE_KAFKA_PORT:-19092}:9092"

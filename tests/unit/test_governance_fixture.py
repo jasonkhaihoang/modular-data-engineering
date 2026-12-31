@@ -21,8 +21,8 @@ def test_governance_compose_pins_silo_and_removes_rustfs():
     assert SILO_IMAGE in text
     assert "rustfs" not in text.lower()
     assert "rustfs" not in governance.lower()
-    assert "MINIO_ROOT_USER: siloadmin" in text
-    assert "MINIO_ROOT_PASSWORD: siloadmin" in text
+    assert "MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-siloadmin}" in text
+    assert "MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-siloadmin}" in text
     assert "silo" in text and "healthcheck" in text
     assert "s3 mb s3://lake" in text
 
