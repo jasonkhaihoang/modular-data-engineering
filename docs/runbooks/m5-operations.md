@@ -6,7 +6,7 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
 
 - Services: `shipping_stream_ingest`, `finance_stream_ingest`, `shipping_stream_transform`, `finance_stream_transform`.
 - **Single active replica per job** (one active replica only). Never start a second replica against the same checkpoint; Spark Structured Streaming checkpoints assume a single active writer. Replay is idempotent through Delta transaction ids and natural-key MERGE, but two active drivers can corrupt checkpoints.
-- Process crash: Compose `restart: unless-stopped` restarts the service; it resumes from the durable checkpoint under `data/lake/<domain>/_streaming/checkpoints`.
+- Process crash: Compose `restart: unless-stopped` restarts the service; it resumes from the durable checkpoint under the configured Silo lake root `<LAKE_ROOT>/<domain>/_streaming/checkpoints` (`s3a://lake/...` in dev/qa/prod).
 - Stalled-but-alive process: Grafana/health heartbeat goes stale; restart manually with:
   ```bash
   make stream-restart DOMAIN=shipping MODE=ingest
@@ -17,7 +17,7 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
 
 ## Health and checks
 
-- Streaming services write heartbeat/status JSON under `data/ops/streaming/<job>.json` (`STREAMING_HEALTH_DIR`), refreshed independently of micro-batches; `make stream-status` prints them.
+- Streaming services write heartbeat/status JSON under `<LAKE_ROOT>/_ops/streaming/<job>.json` on the Silo lake root (or `STREAMING_HEALTH_DIR` when set), refreshed independently of micro-batches; `make stream-status` prints them and container healthchecks run `python -m data_platform.streaming.health_cli --job <job> --max-age 120`.
 - Grafana monitors streaming heartbeat/checkpoint/health via the minimal health surface; batch DAG status remains in Airflow.
 - Freshness/quarantine checks come from `run_verify` and streaming status; quarantine tables remain restricted at UC (not analyst-visible).
 
@@ -31,4 +31,4 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
 ## Secrets and pending live gates
 
 - Secrets live only in deployment env/secret stores; `.env.example` contains variable names only, never values.
-- Live Entra U2M, UC OPA denial, and MinIO/UC credential-vending gates require user-supplied tenant/MinIO configuration. Record them as pending when unavailable; never mark skipped as passed.
+- Live Entra U2M, UC OPA denial, production STS credential vending and production Silo endpoint/TLS validation require user-supplied tenant/production configuration. Record them as pending when unavailable; never mark skipped as passed.

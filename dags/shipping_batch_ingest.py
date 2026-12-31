@@ -14,13 +14,27 @@ from shipping.binding import BINDING
 from shipping.pipeline import run_batch_ingest
 
 ENV = os.environ.get("ENV", "dev")
+CATALOG_URL = os.environ.get("UNITY_CATALOG_URL")
+CATALOG = BINDING.catalog_name(ENV)
+
+
+def _spark():
+    return get_spark(
+        f"{BINDING.domain}-batch-ingest-airflow",
+        catalog_url=CATALOG_URL,
+        catalog=CATALOG,
+    )
 
 
 def task_batch_ingest():
-    spark = get_spark(f"{BINDING.domain}-batch-ingest-airflow")
+    spark = _spark()
     try:
         store = DeltaStore(
-            spark, AddressLayout(BINDING.domain, paths.lake_root_from_env()), env=ENV
+            spark,
+            AddressLayout(BINDING.domain, paths.lake_root_from_env()),
+            env=ENV,
+            catalog_url=CATALOG_URL,
+            catalog=CATALOG,
         )
         run_batch_ingest(store)
     finally:

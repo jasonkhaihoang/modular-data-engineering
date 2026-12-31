@@ -119,8 +119,11 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
   fixed-version Delta CDF fixtures and temp Delta sinks.
 - **Service-backed behavior (included by default, marker `service`):**
   - `tests/behavior/service/`: our code against real pinned internal service
-    containers — UC registration/three-part read, Trino reads/bounds, Kafka/
-    Apicurio topic/partition/Avro roundtrip, Schema Registry alignment, and
+    containers — UC registration/three-part read, Trino reads/bounds, Silo
+    streaming RT checkpoints/health/Trino read (`test_streaming_silo.py`),
+    Kafka→bronze checkpoint restart on Silo (`test_streaming_silo_kafka.py`),
+    Airflow runtime Silo/UC wiring (`test_airflow_silo.py`), Kafka/Apicurio
+    topic/partition/Avro roundtrip, Schema Registry alignment, and
     Cube/Superset/Grafana semantic-stack integration contracts. Service tests
     assert only our observable contracts, never third-party service-internal
     behavior (UC auth denial, Trino write rejection, Cube write rejection or
@@ -132,7 +135,9 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
     service-backed tests are included by default and skip cleanly when
     Compose/Docker services or seeded tables are down. Run them explicitly with
     `pytest tests/behavior/service -m service` (`make test-service`) when
-    services are up.
+    services are up. CI matrices start `serving` (Silo/UC/Trino + seed),
+    `streaming` (Kafka/Apicurio), `silo-streaming` (Silo + Kafka/Apicurio),
+    `airflow-silo` (Silo/UC + Airflow scheduler), `semantic`, or `all`.
 - **Live external (reserved, marker `live`):** opt-in checks against real
   third-party/production services we do not control; run with `pytest -m live`.
   Open-source services we run ourselves belong to service-backed behavior, not
@@ -230,8 +235,9 @@ Rules:
   tests and #46's Grafana RT operations tests; TC-75 is covered by #47's
   stack/runbook tests). Serving auth/catalog config is covered at unit altitude
   (`tests/unit/test_auth.py`, `tests/unit/test_serving_auth.py`,
-  `tests/unit/test_trino.py`); MinIO credential vending, UC token denial and
-  Entra ID token propagation remain M5/user-tenant items (ADR 0008/0009).
+  `tests/unit/test_trino.py`); Silo STS credential vending, UC token denial and
+  Entra ID token propagation are M5 items covered by the governance service gate
+  and env-only config tests (ADR 0008/0009).
 - Test cases pick one of the altitudes above; they do not add a fifth.
 
 ## Fixtures

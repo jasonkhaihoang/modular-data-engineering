@@ -22,19 +22,17 @@ CONNECT_URL ?= http://localhost:8083
 UC_ICEBERG_REST_URI ?= http://localhost:8082/api/2.1/unity-catalog/iceberg
 LAKE_ROOT ?= data/lake
 DEV_LAKE_ROOT ?= s3a://lake
-SILO_HOST_IP ?= $(shell (ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $$1}') | head -1)
-ifeq ($(SILO_HOST_IP),)
-SILO_HOST_IP := localhost
-endif
-S3_ENDPOINT_URL ?= http://localhost:9000
-S3_UC_ENDPOINT_URL ?= http://$(SILO_HOST_IP):9000
+SILO_ENDPOINT ?= http://silo.localhost:9000
+S3_ENDPOINT_URL ?= $(SILO_ENDPOINT)
+S3_UC_ENDPOINT_URL ?= $(SILO_ENDPOINT)
+TRINO_S3_ENDPOINT ?= $(SILO_ENDPOINT)
 S3_ACCESS_KEY_ID ?= siloadmin
 S3_SECRET_ACCESS_KEY ?= siloadmin
 S3_REGION ?= us-east-1
 S3_PATH_STYLE_ACCESS ?= true
-S3_STS_ENDPOINT ?= http://minio:9000
+S3_STS_ENDPOINT ?= $(SILO_ENDPOINT)
 S3_STS_ROLE_ARN ?= arn:aws:iam:::role/uc-tables
-DEV_S3_CLIENT_ENV = S3_ENDPOINT_URL=$(S3_ENDPOINT_URL) S3_UC_ENDPOINT_URL=$(S3_UC_ENDPOINT_URL) S3_ACCESS_KEY_ID=$(S3_ACCESS_KEY_ID) S3_SECRET_ACCESS_KEY=$(S3_SECRET_ACCESS_KEY) S3_REGION=$(S3_REGION) S3_PATH_STYLE_ACCESS=$(S3_PATH_STYLE_ACCESS) S3_STS_ENDPOINT=$(S3_STS_ENDPOINT) S3_STS_ROLE_ARN=$(S3_STS_ROLE_ARN)
+DEV_S3_CLIENT_ENV = S3_ENDPOINT_URL=$(S3_ENDPOINT_URL) S3_UC_ENDPOINT_URL=$(S3_UC_ENDPOINT_URL) TRINO_S3_ENDPOINT=$(TRINO_S3_ENDPOINT) S3_ACCESS_KEY_ID=$(S3_ACCESS_KEY_ID) S3_SECRET_ACCESS_KEY=$(S3_SECRET_ACCESS_KEY) S3_REGION=$(S3_REGION) S3_PATH_STYLE_ACCESS=$(S3_PATH_STYLE_ACCESS) S3_STS_ENDPOINT=$(S3_STS_ENDPOINT) S3_STS_ROLE_ARN=$(S3_STS_ROLE_ARN)
 DEV_S3_ENV = LAKE_ROOT=$(DEV_LAKE_ROOT) $(DEV_S3_CLIENT_ENV)
 
 install:
@@ -120,8 +118,8 @@ stream-restart:
 	scripts/worktree-compose.sh --profile streaming restart $(DOMAIN)_stream_$(MODE)
 
 stream-status:
-	$(PY) -m data_platform.streaming.cli --help >/dev/null
-	find data/ops/streaming -maxdepth 1 -name '*.json' -print -exec cat {} \; 2>/dev/null || true
+	$(DEV_S3_ENV) PYTHONPATH=src $(PY) -m data_platform.streaming.cli --help >/dev/null
+	$(DEV_S3_ENV) $(PY) -m data_platform.streaming.health_cli --list
 
 cdc-setup:
 	PYTHONPATH=src $(PY) -m data_platform.cdc.setup --domain $(DOMAIN) \
@@ -129,16 +127,17 @@ cdc-setup:
 		--connect-url $(CONNECT_URL)
 
 streaming-bronze:
-	PYTHONPATH=src $(PY) -m data_platform.streaming.cli bronze \
-		--domain $(DOMAIN) --entity $(ENTITY) --lake-root $(LAKE_ROOT) \
+	$(DEV_S3_ENV) PYTHONPATH=src $(PY) -m data_platform.streaming.cli bronze \
+		--domain $(DOMAIN) --entity $(ENTITY) --lake-root $(DEV_LAKE_ROOT) \
 		--bootstrap $(KAFKA_BOOTSTRAP) --available-now
 
 streaming-rt:
-	PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) $(DEV_S3_CLIENT_ENV) \
+	$(DEV_S3_ENV) PYTHONPATH=src UC_ICEBERG_REST_URI=$(UC_ICEBERG_REST_URI) \
 		$(PY) -m data_platform.streaming.cli rt --domain $(DOMAIN) \
 		--product $(PRODUCT) --warehouse $(DOMAIN)_$(ENV) \
-		--catalog-url $(UNITY_CATALOG_URL) --source-catalog $(DOMAIN)_$(ENV) \
-		--lake-root $(LAKE_ROOT) --available-now
+		--catalog-url $(UNITY_CATALOG_URL) \
+		--source-catalog $(DOMAIN)_$(ENV) \
+		--lake-root $(DEV_LAKE_ROOT) --available-now
 
 test-streaming:
 	$(PY) -m pytest tests/contract/test_avro_contracts.py tests/unit/test_kafka_cdc.py \

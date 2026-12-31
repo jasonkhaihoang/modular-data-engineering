@@ -89,7 +89,8 @@
     "behavior-service-serving": {
       "tests": [
         "tests/behavior/service/test_uc.py",
-        "tests/behavior/service/test_trino.py"
+        "tests/behavior/service/test_trino.py",
+        "tests/behavior/service/test_streaming_silo.py"
       ],
       "extra_args": [
         "-m",
@@ -100,6 +101,24 @@
       "tests": [
         "tests/behavior/service/test_kafka_cdc.py",
         "tests/behavior/service/test_avro_registry.py"
+      ],
+      "extra_args": [
+        "-m",
+        "service"
+      ]
+    },
+    "behavior-service-silo-streaming": {
+      "tests": [
+        "tests/behavior/service/test_streaming_silo_kafka.py"
+      ],
+      "extra_args": [
+        "-m",
+        "service"
+      ]
+    },
+    "behavior-service-airflow-silo": {
+      "tests": [
+        "tests/behavior/service/test_airflow_silo.py"
       ],
       "extra_args": [
         "-m",
@@ -236,6 +255,8 @@
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-serving": "default",
         "behavior-service-streaming": "default",
+        "behavior-service-silo-streaming": "default",
+        "behavior-service-airflow-silo": "default",
         "behavior-service-semantic": "default"
       }
     },
@@ -465,10 +486,33 @@
       "id": "behavior-service-serving-tests",
       "match": [
         "tests/behavior/service/test_uc.py",
-        "tests/behavior/service/test_trino.py"
+        "tests/behavior/service/test_trino.py",
+        "tests/behavior/service/test_streaming_silo.py"
       ],
       "targets": {
         "behavior-service-serving": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-service-silo-streaming-tests",
+      "match": [
+        "tests/behavior/service/test_streaming_silo_kafka.py"
+      ],
+      "targets": {
+        "behavior-service-silo-streaming": [
+          "$file"
+        ]
+      }
+    },
+    {
+      "id": "behavior-service-airflow-silo-tests",
+      "match": [
+        "tests/behavior/service/test_airflow_silo.py"
+      ],
+      "targets": {
+        "behavior-service-airflow-silo": [
           "$file"
         ]
       }
@@ -514,6 +558,8 @@
       "targets": {
         "behavior-service-serving": "default",
         "behavior-service-streaming": "default",
+        "behavior-service-silo-streaming": "default",
+        "behavior-service-airflow-silo": "default",
         "behavior-service-semantic": "default"
       }
     },
@@ -676,7 +722,8 @@
         "unit-contract": [
           "tests/unit/test_streaming_rt.py",
           "tests/unit/test_rt_sql.py",
-          "tests/unit/test_kafka_cdc.py"
+          "tests/unit/test_kafka_cdc.py",
+          "tests/unit/test_streaming_health.py"
         ],
         "behavior-streaming-ingest": [
           "tests/behavior/shell/test_streaming_ingest.py"
@@ -688,6 +735,12 @@
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-streaming": [
           "tests/behavior/service/test_kafka_cdc.py"
+        ],
+        "behavior-service-serving": [
+          "tests/behavior/service/test_streaming_silo.py"
+        ],
+        "behavior-service-silo-streaming": [
+          "tests/behavior/service/test_streaming_silo_kafka.py"
         ]
       }
     },
@@ -950,7 +1003,11 @@
       ],
       "targets": {
         "unit-contract": [
-          "tests/unit/test_dag.py"
+          "tests/unit/test_dag.py",
+          "tests/unit/test_silo_services.py"
+        ],
+        "behavior-service-airflow-silo": [
+          "tests/behavior/service/test_airflow_silo.py"
         ]
       }
     },

@@ -44,8 +44,51 @@ Passed locally and in CI against the pinned Silo Compose fixture:
 - Non-service unit/behavior tests keep explicit temporary local Delta roots (the dev pipeline
   env is selected only by Make targets / Compose; pytest fixtures use temp roots).
 
+## Silo environment parity + Airflow/streaming migration (#88 / #89, AC-34 / AC-35, TC-92–TC-96)
+
+Verified locally against the Compose Silo/UC/Trino/Kafka/Airflow stack:
+
+- `make static-check` (static_check.py + ruff): passed.
+- `.venv/bin/python -m pytest tests/unit tests/contract -q`: **292 passed**
+  (including TC-92 endpoint rendering, TC-93 STS-only config/bootstrap, TC-94
+  streaming Silo env/health wiring, TC-96 Airflow Silo/UC wiring, traceability
+  and docs-reference checks).
+- `.venv/bin/python -m pytest tests/behavior/streaming tests/behavior/shell/test_streaming_ingest.py tests/pipeline/test_streaming_pipeline.py -q`:
+  **17 passed** on temporary local Delta roots (non-service tests unchanged).
+- Dev stack: `docker compose up -d minio minio-init unitycatalog trino` +
+  `make silo-uc-setup` succeeded; rendered Trino catalog carries
+  `s3.endpoint=http://silo.localhost:9000` and
+  `iceberg.rest-catalog.vended-credentials-enabled=true`; `make demo-shipping`
+  and `make demo-finance` completed on `s3a://lake`.
+- `tests/behavior/service/test_uc.py tests/behavior/service/test_trino.py -q -m service`:
+  **9 passed** on Silo.
+- `tests/behavior/service/test_streaming_silo.py -q -m service`: **2 passed**
+  (shipping + finance RT transform on Silo write checkpoints + health status on
+  Silo, are readable through UC/Trino with matching Spark/Trino rows, and
+  shipping survives a restart with idempotent rows).
+- `tests/behavior/service/test_streaming_silo_kafka.py -q -m service`: **1 passed**
+  (Kafka→bronze on Silo resumes the same checkpoint after a process restart
+  with no duplicate rows).
+- `tests/behavior/service/test_airflow_silo.py -q -m service`: **1 passed**
+  (Airflow scheduler resolves `LAKE_ROOT=s3a://lake`/STS, writes/reads Silo,
+  reaches UC, and imports the shipping transform DAG with `shipping_dev`).
+- `GOVERNANCE_SERVICE=1 tests/behavior/service/test_governance_service.py -q -m service`:
+  **5 passed** on a fresh governance overlay, including STS-backed UC credential
+  vending with `sts_endpoint=http://silo.localhost:9000`.
+
 ## Pending (prerequisites absent in this environment)
 
+- **Production STS live validation (#87 / AC-35):** operator-supplied production
+  S3-compatible STS role/endpoint and DNS/TLS hostname are not available here.
+  The config/credential path is STS-only and secret-free; live production
+  verification command/response is **pending** and must be recorded here once
+  the production secrets are supplied. Do not mark it passed while unavailable.
+  Verification shape: create the production `s3_compatible_access_key`
+  credential with `sts_endpoint` + `role_arn`, request
+  `POST /api/2.1/unity-catalog/temporary-path-credentials` for a production
+  `s3://...` path and confirm session token + expiry scoped to the path, then
+  run a Trino read against the S3-backed table with vended credentials and
+  confirm the serving catalog has no static object-store keys.
 - **Full combined local behavior/pipeline suite**: targeted local behavior/parity tests and full CI matrices passed; combined local bundle exceeded the 10-minute command window.
 
 No skipped or unrun live service test is counted as passed.

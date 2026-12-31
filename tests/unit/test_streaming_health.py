@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from data_platform.streaming.cli import build_parser
-from data_platform.streaming.health import Heartbeat, read_status, status_path, write_status
+from data_platform.streaming.health import (
+    Heartbeat,
+    health_dir,
+    read_status,
+    status_is_fresh,
+    status_path,
+    write_status,
+)
+from data_platform.streaming.health_cli import main as health_main
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -49,6 +58,47 @@ def test_heartbeat_updates_independently(tmp_path):
     assert final["checkpoint_lag"] == 3
     assert final["active_queries"] == 2
     assert final["heartbeat_at"] >= first["heartbeat_at"]
+
+
+@pytest.mark.tc("TC-83", "TC-94")
+def test_health_dir_follows_lake_root_and_freshness(tmp_path, monkeypatch):
+    monkeypatch.delenv("STREAMING_HEALTH_DIR", raising=False)
+    monkeypatch.setenv("LAKE_ROOT", "s3a://silo-bucket/lake")
+    assert health_dir() == "s3a://silo-bucket/lake/_ops/streaming"
+    assert status_path("shipping_stream_ingest") == (
+        "s3a://silo-bucket/lake/_ops/streaming/shipping_stream_ingest.json"
+    )
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path / "lake"))
+    assert health_dir() == tmp_path / "lake" / "_ops" / "streaming"
+    monkeypatch.setenv("STREAMING_HEALTH_DIR", "s3a://lake/ops/streaming")
+    assert health_dir() == "s3a://lake/ops/streaming"
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    fresh = {"status": "running", "heartbeat_at": "2026-01-01T00:00:00+00:00"}
+    stale = {"status": "running", "heartbeat_at": "2025-12-31T23:57:00+00:00"}
+    stopped = {"status": "stopped", "heartbeat_at": "2026-01-01T00:00:00+00:00"}
+    assert status_is_fresh(fresh, 120, now=now)
+    assert not status_is_fresh(stale, 120, now=now)
+    assert not status_is_fresh(stopped, 120, now=now)
+    assert not status_is_fresh(None, 120, now=now)
+
+
+@pytest.mark.tc("TC-83")
+def test_health_cli_checks_local_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("STREAMING_HEALTH_DIR", str(tmp_path))
+    write_status("shipping_stream_ingest", status="running", root=tmp_path)
+    assert health_main(["--job", "shipping_stream_ingest", "--max-age", "120"]) == 0
+    write_status("shipping_stream_ingest", status="stopped", root=tmp_path)
+    assert health_main(["--job", "shipping_stream_ingest", "--max-age", "120"]) == 1
+    assert health_main(["--job", "missing", "--max-age", "120"]) == 1
+
+
+@pytest.mark.tc("TC-94")
+def test_remote_health_status_requires_injected_object_store():
+    with pytest.raises(ValueError, match="object store"):
+        write_status("shipping_stream_ingest", root="s3a://lake/_ops/streaming")
+    with pytest.raises(ValueError, match="object store"):
+        read_status("shipping_stream_ingest", root="s3a://lake/_ops/streaming")
 
 
 @pytest.mark.tc("TC-83")

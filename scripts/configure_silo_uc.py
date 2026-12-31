@@ -28,7 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--location-name", default="silo_lake")
     parser.add_argument("--token", default=os.environ.get("UC_TOKEN"))
     args = parser.parse_args(argv)
-    config = S3Config.load()
+    try:
+        config = S3Config.load()
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if config is None:
         print("S3_ENDPOINT_URL is not set; skipping Silo UC bootstrap", file=sys.stderr)
         return 0

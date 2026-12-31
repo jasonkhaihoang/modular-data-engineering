@@ -9,6 +9,7 @@ dependencies = [
   "PyYAML==6.0.2",
   "fastavro==1.9.7",
   "sqlglot==30.41.0",
+  "boto3>=1.35,<2",
   # Pinned Apache Ossie Cube converter (apache/ossie-converters, cube/ subdirectory).
   # Provenance commit recorded in src/data_platform/semantic/__init__.py and
   # verified by tests/contract/test_semantic_models.py; generated Cube files are

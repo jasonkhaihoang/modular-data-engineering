@@ -157,12 +157,22 @@ def _service_kind(test_file: str, jobs: dict[str, dict]) -> str:
     serving = _expand_test_files(jobs.get("behavior-service-serving", {}).get("tests", []))
     streaming = _expand_test_files(jobs.get("behavior-service-streaming", {}).get("tests", []))
     semantic = _expand_test_files(jobs.get("behavior-service-semantic", {}).get("tests", []))
+    silo_streaming = _expand_test_files(
+        jobs.get("behavior-service-silo-streaming", {}).get("tests", [])
+    )
+    airflow_silo = _expand_test_files(
+        jobs.get("behavior-service-airflow-silo", {}).get("tests", [])
+    )
     if test_file in serving:
         return "serving"
     if test_file in streaming:
         return "streaming"
     if test_file in semantic:
         return "semantic"
+    if test_file in silo_streaming:
+        return "silo-streaming"
+    if test_file in airflow_silo:
+        return "airflow-silo"
     if test_file.startswith("tests/behavior/service/"):
         return "all"
     return "none"

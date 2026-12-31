@@ -1,9 +1,11 @@
 # Orchestration — manual Airflow DAG smoke runbook
 
 How to manually smoke the per-domain Airflow DAGs against the local Compose
-stack. This is a **runbook/manual smoke**, not a pytest or CI acceptance test:
-`tests/unit/test_dag.py` only asserts our DAG definition topology and the
-task-to-`pipeline.py` callable bindings. Live Docker/Airflow execution is not
+stack on the Silo lake root. This is a **runbook/manual smoke**, not a pytest
+acceptance test: `tests/unit/test_dag.py` and `tests/unit/test_silo_services.py`
+assert DAG topology/callable bindings and Silo/UC wiring, and the skippable
+service-backed `tests/behavior/service/test_airflow_silo.py` checks the Airflow
+runtime env/Silo/UC path when Airflow is running. Live DAG execution is not
 faked or asserted in tests. The functional contract lives in
 `docs/functional/platform/orchestration/README.md` and the architecture in
 `docs/design/master/architecture.md`.
@@ -15,8 +17,9 @@ faked or asserted in tests. The functional contract lives in
   mounted into the Airflow image), plus a populated `data/reference/` (vendored).
 - Airflow Compose services from `docker-compose.yml`: `postgres` (Airflow
   metadata DB), `airflow-scheduler`, `airflow-webserver` (`http://localhost:8080`),
-  and `spark-thriftserver` (or let the DAG's `data_platform.batch` shell start a
-  local Thrift Server inside the task container).
+  and `spark-thriftserver`. Airflow containers use the shared Silo env contract
+  (`LAKE_ROOT=s3a://lake`, `S3_ENDPOINT_URL=http://silo.localhost:9000`,
+  `UNITY_CATALOG_URL=http://unitycatalog:8080`, `DBT_THRIFT_HOST=spark-thriftserver`).
 - On a memory-constrained Docker Desktop VM (≈4 GB), stop `trino`,
   `unitycatalog`, and streaming services while the batch DAG runs, or raise the
   VM memory (see `docs/REPO_MAP.md`).
@@ -24,51 +27,45 @@ faked or asserted in tests. The functional contract lives in
 ## 2. Start the Airflow stack
 
 ```bash
-docker compose up -d postgres airflow-scheduler airflow-webserver spark-thriftserver
+make platform-up
+docker compose up -d --build postgres airflow-scheduler airflow-webserver spark-thriftserver
 docker compose ps
 ```
 
-Wait until `postgres` and `spark-thriftserver` are healthy and the webserver is
-reachable at `http://localhost:8080` (default local admin credentials come from
-the stock Airflow image; the DAG definitions are in `dags/shipping.py` and
-`dags/finance.py`).
+Wait until `postgres`, `spark-thriftserver` and `unitycatalog` are healthy and
+the webserver is reachable at `http://localhost:8080` (default local admin
+credentials come from the stock Airflow image; DAG definitions are in
+`dags/shipping_batch_ingest.py`, `dags/shipping_batch_transform.py`,
+`dags/finance_batch_ingest.py` and `dags/finance_batch_transform.py`).
 
 ## 3. Trigger a domain DAG
 
-Trigger the batch DAG for one domain (`shipping` or `finance`):
+Trigger the batch DAGs for one domain (`shipping` or `finance`):
 
 ```bash
-docker compose exec airflow-scheduler airflow dags trigger shipping
-docker compose exec airflow-scheduler airflow dags list-runs -d shipping
+docker compose exec airflow-scheduler airflow dags trigger shipping_batch_ingest
+docker compose exec airflow-scheduler airflow dags trigger shipping_batch_transform
+docker compose exec airflow-scheduler airflow dags list-runs -d shipping_batch_transform
 ```
 
-The DAG chain is:
-
-```text
-generate >> bronze >> silver >> gold >> verify >> streaming
-```
-
-`streaming` is a health check over streaming-owned `*_rt` tables and may report
-`not_materialized` until the streaming CLI has produced the RT table; the batch
-stages `generate → bronze → silver → gold → verify` must all succeed.
+The transform DAG chain is `silver >> gold >> verify`; ingest is the separate
+`shipping_batch_ingest` DAG. `finance_batch_ingest` validates batch sources and
+`finance_batch_transform` runs the same `silver >> gold >> verify` chain.
 
 Check task states from the Airflow UI (`http://localhost:8080`) or CLI:
 
 ```bash
 docker compose exec airflow-scheduler \
-  airflow tasks states-for-dag-run shipping <run-id>
+  airflow tasks states-for-dag-run shipping_batch_transform <run-id>
 ```
-
-Use the `finance` DAG for the finance domain:
-`docker compose exec airflow-scheduler airflow dags trigger finance`.
 
 ## 4. Verify observable outputs
 
 - Every batch task in the triggered run finishes `success`.
-- Gold tables are written under the mounted lake (`data/lake/<domain>/gold/`
-  for the five batch stages, e.g. `port_performance`, `voyage_economics`,
-  `container_journeys` for shipping; `lc_exposure`, `portfolio_summary`,
-  `document_discrepancies_and_causes` for finance).
+- Gold tables are written on the Silo lake root (`s3a://lake/<domain>/gold/`,
+  registered in Unity Catalog under `<domain>_dev.gold.*`): `port_performance`,
+  `voyage_economics`, `container_journeys` for shipping; `lc_exposure`,
+  `portfolio_summary`, `document_discrepancies_and_causes` for finance.
 - `verify` reports non-zero row counts and sanity booleans all true; a false or
   zero-row flag fails the task.
 - For a local baseline comparison (same seed/scale via the shared pipeline

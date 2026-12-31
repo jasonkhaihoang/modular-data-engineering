@@ -11,10 +11,7 @@ and the functional contract in `docs/functional/platform/semantic-layer/README.m
   tests (`export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`,
   `PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH`).
 - Docker Desktop running with the Compose services.
-- Gold/RT data in `data/lake/` and registered in Unity Catalog (`make run-shipping`,
-  `make run-finance`, and the streaming RT product when exercising RT). The
-  semantic stack is read-only over the lake; dashboard provisioning does not
-  rewrite Delta tables.
+- Gold/RT data on the Silo lake (`s3a://lake`, dev endpoint `silo.localhost`) and registered in Unity Catalog (`make run-shipping`, `make run-finance`, and the streaming RT product when exercising RT). The semantic stack is read-only over the lake; dashboard provisioning does not rewrite Delta tables.
 
 ## 2. Generate models and dashboard definitions
 
@@ -179,8 +176,8 @@ make semantic-down             # stop cube, superset, grafana
 docker compose down            # stop/remove the remaining local stack containers (volumes kept unless -v)
 ```
 
-`make clean` removes local build/test scratch directories, not `data/lake/`.
-Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
+`make clean` removes local build/test scratch directories, not the Silo lake data.
+Use `make run-shipping` / `make run-finance` to rebuild lake data deliberately.
 
 ## 7. Known M5/M6 limits (not faked locally)
 
@@ -192,14 +189,14 @@ Use `make run-shipping` / `make run-finance` to rebuild local data deliberately.
   committed. UC token denial and Trino write rejection are UC/Trino service
   behavior, documented as M5 limitations rather than asserted by local service
   tests (our auth contract is the secret-free env config in `tests/unit/test_auth.py`).
-- **MinIO credential vending:** Trino reads the mounted `file://` lake through
-  Unity Catalog Iceberg REST with no standing object-store keys (ADR 0007/0008).
-  Vended MinIO/S3 credentials and bucket lifecycle policy require the M5 MinIO
-  target; nothing local fabricates vending.
+- **Silo credential vending:** Trino reads Silo-backed tables through Unity
+  Catalog Iceberg REST with UC-vended short-lived credentials and no standing
+  object-store keys (ADR 0006/0007). Dev uses the stable `silo.localhost` DNS
+  endpoint; qa/prod override hostname/TLS and STS role via env.
 - **Governance / isolation:** local Compose is a single-host development stack;
   Kubernetes namespace isolation, per-domain quotas and a production identity
   plane are M6 work. M5 keeps Docker Compose orchestration and focuses on
-  MinIO/credential vending/Entra ID governance.
+  Silo/STS credential vending/Entra ID governance.
 - **Data freshness:** `*_rt` views reflect the seeded/streamed native Iceberg
   tables; the stack does not start Kafka/Spark streaming jobs. Run the
   streaming jobs separately when exercising live RT updates. Standard gold

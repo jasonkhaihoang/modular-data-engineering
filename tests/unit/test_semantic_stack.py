@@ -149,7 +149,7 @@ def test_m4_runbook_covers_generation_stack_dashboards_and_m5_limits():
         assert command in text, command
     for endpoint in ("localhost:8082", "localhost:8081", "localhost:4000", "localhost:15432", "localhost:18088", "localhost:3000"):
         assert endpoint in text, endpoint
-    for limit in ("Entra ID", "OIDC", "MinIO", "credential vending"):
+    for limit in ("Entra ID", "OIDC", "Silo", "credential vending"):
         assert limit in text, limit
     for dashboard in (
         "shipping-rt-operations",

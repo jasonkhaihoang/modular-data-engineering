@@ -15,13 +15,21 @@ from finance.binding import BINDING
 from finance.pipeline import run_gold, run_silver, run_verify
 
 ENV = os.environ.get("ENV", "dev")
+CATALOG_URL = os.environ.get("UNITY_CATALOG_URL")
+CATALOG = BINDING.catalog_name(ENV)
 
 
 def _store():
     return DeltaStore(
-        get_spark(f"{BINDING.domain}-batch-transform-airflow"),
+        get_spark(
+            f"{BINDING.domain}-batch_transform-airflow",
+            catalog_url=CATALOG_URL,
+            catalog=CATALOG,
+        ),
         AddressLayout(BINDING.domain, paths.lake_root_from_env()),
         env=ENV,
+        catalog_url=CATALOG_URL,
+        catalog=CATALOG,
     )
 
 

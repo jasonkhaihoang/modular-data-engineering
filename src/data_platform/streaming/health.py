@@ -9,19 +9,34 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_HEALTH_DIR = "data/ops/streaming"
+from data_platform.io import storage
+from data_platform.io.object_store import ObjectStore
+from data_platform.io.paths import lake_root_from_env, normalize_root
+
+HEALTH_SUBDIR = ("_ops", "streaming")
 
 
-def health_dir(root: str | Path | None = None) -> Path:
-    return Path(root or os.environ.get("STREAMING_HEALTH_DIR", DEFAULT_HEALTH_DIR))
+def health_dir(root: str | Path | None = None) -> str | Path:
+    if root is not None:
+        return normalize_root(root)
+    configured = os.environ.get("STREAMING_HEALTH_DIR", "").strip()
+    if configured:
+        return normalize_root(configured)
+    return storage.join_path(lake_root_from_env(), *HEALTH_SUBDIR)
 
 
-def status_path(job: str, root: str | Path | None = None) -> Path:
-    return health_dir(root) / f"{job}.json"
+def status_path(job: str, root: str | Path | None = None) -> str | Path:
+    return storage.join_path(health_dir(root), f"{job}.json")
 
 
 def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _require_store(store: ObjectStore | None) -> ObjectStore:
+    if store is None:
+        raise ValueError("an object store is required for remote health status paths")
+    return store
 
 
 def write_status(
@@ -33,10 +48,10 @@ def write_status(
     queries: list[str] | None = None,
     error: str | None = None,
     root: str | Path | None = None,
+    store: ObjectStore | None = None,
     **extra,
-) -> Path:
+) -> str | Path:
     path = status_path(job, root)
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "job": job,
         "status": status,
@@ -47,17 +62,66 @@ def write_status(
         "error": error,
         **extra,
     }
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True))
-    os.replace(tmp, path)
-    return path
+    text = json.dumps(payload, indent=2, sort_keys=True)
+    if storage.is_remote_path(path):
+        _require_store(store).put_text(str(path), text)
+        return path
+    local = Path(path)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, local)
+    return local
 
 
-def read_status(job: str, root: str | Path | None = None) -> dict | None:
+def read_status(
+    job: str,
+    root: str | Path | None = None,
+    *,
+    store: ObjectStore | None = None,
+) -> dict | None:
     path = status_path(job, root)
-    if not path.exists():
+    if storage.is_remote_path(path):
+        text = _require_store(store).get_text(str(path))
+        return json.loads(text) if text is not None else None
+    local = Path(path)
+    if not local.exists():
         return None
-    return json.loads(path.read_text())
+    return json.loads(local.read_text())
+
+
+def list_statuses(
+    root: str | Path | None = None,
+    *,
+    store: ObjectStore | None = None,
+) -> dict[str, dict]:
+    directory = health_dir(root)
+    if storage.is_remote_path(directory):
+        texts = _require_store(store).list_texts(str(directory))
+    else:
+        texts = {
+            path.name: path.read_text()
+            for path in sorted(Path(directory).glob("*.json"))
+        }
+    return {name.removesuffix(".json"): json.loads(text) for name, text in texts.items()}
+
+
+def status_is_fresh(
+    payload: dict | None, max_age_seconds: float, *, now: datetime | None = None
+) -> bool:
+    if not payload or payload.get("status") != "running":
+        return False
+    stamp = payload.get("heartbeat_at")
+    if not stamp:
+        return False
+    try:
+        beat = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return False
+    if beat.tzinfo is None:
+        beat = beat.replace(tzinfo=timezone.utc)
+    reference = now or datetime.now(timezone.utc)
+    return (reference - beat).total_seconds() <= max_age_seconds
 
 
 class Heartbeat:
@@ -71,6 +135,7 @@ class Heartbeat:
         mode: str,
         interval: float = 15.0,
         root: str | Path | None = None,
+        store: ObjectStore | None = None,
     ):
         self.job = job
         self.domain = domain
@@ -79,8 +144,9 @@ class Heartbeat:
         self.root = root
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._state: dict = {}
+        self._state: dict = {"mode": mode}
         self._lock = threading.Lock()
+        self._store = store
 
     def start(self) -> "Heartbeat":
         self._write(status="running")
@@ -110,9 +176,9 @@ class Heartbeat:
             self.job,
             status=status,
             domain=self.domain,
-            mode=self.mode,
             error=error,
             root=self.root,
+            store=self._store,
             **state,
         )
 

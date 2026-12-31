@@ -33,7 +33,7 @@ def test_trino_config_uses_uc_iceberg_rest():
         assert props["iceberg.security"] == "read_only"
         assert props["iceberg.rest-catalog.vended-credentials-enabled"] == "true"
         assert props["fs.s3.enabled"] == "true"
-        assert props["s3.endpoint"] == "http://minio:9000"
+        assert props["s3.endpoint"] == "${TRINO_S3_ENDPOINT}"
         assert props["s3.path-style-access"] == "true"
         assert "fs.local.enabled" not in props
 
