@@ -75,6 +75,10 @@ Verified locally against the Compose Silo/UC/Trino/Kafka/Airflow stack:
 - `GOVERNANCE_SERVICE=1 tests/behavior/service/test_governance_service.py -q -m service`:
   **5 passed** on a fresh governance overlay, including STS-backed UC credential
   vending with `sts_endpoint=http://silo.localhost:9000`.
+- **CI run `52904216418` on PR #95 head `29aea0b` — all 35 checks passed**:
+  `unit-contract`, `static-check`, `test-governance-service`, all dbt/pipeline
+  matrices, serving UC/Trino, Silo streaming RT and Kafka checkpoint restart,
+  Airflow Silo runtime, and semantic service matrices.
 
 ## Pending (prerequisites absent in this environment)
 

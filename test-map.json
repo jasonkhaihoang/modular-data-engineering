@@ -145,6 +145,7 @@
         "docs/plans/**",
         "docs/roadmap/**",
         "docs/adr/**",
+        "docs/verification/**",
         "README.md",
         ".agents/**",
         ".commandcode/**",
