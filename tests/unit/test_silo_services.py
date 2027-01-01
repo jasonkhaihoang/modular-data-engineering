@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from data_platform import batch
+from data_platform.dbt_plan import thrift_endpoint
 from data_platform.io import paths, storage
+from data_platform.io.thrift_process import ThriftServerProcess
 
 REPO = Path(__file__).resolve().parents[2]
 SILO_ENV = {
@@ -121,14 +122,16 @@ def test_thrift_endpoint_is_selected_per_domain():
         "DBT_THRIFT_HOST_FINANCE": "finance-thrift",
         "DBT_THRIFT_PORT_FINANCE": "10001",
     }
-    assert batch.thrift_endpoint("finance", env) == ("finance-thrift", 10001)
-    assert batch.thrift_endpoint("shipping", env) == ("shared", 10005)
-    assert batch.thrift_endpoint("shipping", {}) == ("localhost", 10000)
+    assert thrift_endpoint("finance", env) == ("finance-thrift", 10001)
+    assert thrift_endpoint("shipping", env) == ("shared", 10005)
+    assert thrift_endpoint("shipping", {}) == ("localhost", 10000)
 
 
 @pytest.mark.tc("TC-96")
 def test_dbt_refuses_thrift_server_bound_to_another_catalog(monkeypatch):
-    monkeypatch.setattr(batch, "_current_catalog", lambda: "shipping_dev")
-    batch._assert_catalog("shipping_dev")
+    server = ThriftServerProcess()
+    monkeypatch.setattr(server, "is_up", lambda: True)
+    monkeypatch.setattr(server, "current_catalog", lambda: "shipping_dev")
+    server.ensure(("localhost", 10000), "shipping_dev", {})
     with pytest.raises(RuntimeError, match="finance_dev"):
-        batch._assert_catalog("finance_dev")
+        server.ensure(("localhost", 10000), "finance_dev", {})

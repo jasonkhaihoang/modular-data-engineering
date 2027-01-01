@@ -119,3 +119,64 @@ def test_adapters_match_table_store_signatures(adapter):
         assert list(inspect.signature(implementation).parameters.values()) == list(
             inspect.signature(getattr(TableStore, name)).parameters.values()
         ), f"{adapter.__name__}.{name}"
+
+
+def _is_environ(node: ast.AST) -> bool:
+    return isinstance(node, ast.Attribute) and ast.unparse(node) in {"os.environ", "os.getenv"}
+
+
+def _import_time_env_reads(tree: ast.Module) -> list[int]:
+    """Lines that read a value from the environment while the module is imported."""
+    found: list[int] = []
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            return
+        if isinstance(node, ast.If) and "__name__" in ast.unparse(node.test):
+            return
+        # `os.environ` passed on whole is still read at call time.
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and _is_environ(node.value):
+            found.append(node.lineno)
+        elif _is_environ(node) and ast.unparse(node) == "os.getenv":
+            found.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return found
+
+
+def _env_writes(tree: ast.Module) -> list[int]:
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Subscript) and _is_environ(target.value)
+    ]
+
+
+def test_environment_is_not_read_at_import_or_mutated():
+    # iceberg.py still fixes its catalog at import. thriftserver.py is the main of its
+    # own process and must set PYSPARK_SUBMIT_ARGS before Spark starts.
+    read_exempt = {"data_platform/streaming/iceberg.py"}
+    write_exempt = {"data_platform/io/thriftserver.py"}
+    reads, writes = {}, {}
+    for path in SRC.rglob("*.py"):
+        name, tree = str(path.relative_to(SRC)), ast.parse(path.read_text())
+        if lines := _import_time_env_reads(tree):
+            reads[name] = lines
+        if lines := _env_writes(tree):
+            writes[name] = lines
+    assert set(reads) == read_exempt, reads
+    assert set(writes) == write_exempt, writes
+
+
+def test_dbt_planning_is_pure():
+    assert not _imports(SRC / "data_platform" / "dbt_plan.py") & {
+        "os",
+        "subprocess",
+        "socket",
+        "tempfile",
+        "pyspark",
+    }
