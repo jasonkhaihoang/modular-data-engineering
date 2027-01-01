@@ -1,20 +1,24 @@
-"""AC-10/AC-11/AC-34, TC-96: service-backed Airflow runtime uses Silo lake and UC path.
+"""AC-10/AC-11/AC-34, TC-96/TC-98: service-backed Airflow runtime and ingest DAG.
 
 Exercises the running Compose Airflow scheduler container: resolves the
 configured Silo lake root and STS config, writes/reads a Silo object, reaches
 Unity Catalog, and imports the shipping batch-transform DAG with the configured
-catalog URL. Skips cleanly when Airflow is not running.
+catalog URL. Also runs the real `shipping_batch_ingest` task on a throwaway lake
+prefix and catalog. Skips cleanly when Airflow is not running.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import urllib.error
 import urllib.request
 import uuid
 
 import pytest
 
+from data_platform.io import uc
 from silo_support import REPO, object_store, require_silo
 
 pytestmark = pytest.mark.service
@@ -58,12 +62,57 @@ print(
 )
 """
 
+LAND_REFERENCE_SCRIPT = r"""
+import os
+
+from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.master("local[1]").getOrCreate()
+rows = [
+    ("SGSIN", 2024, 1, 95.0, "2024-01-01T00:00:00"),
+    ("NLRTM", 2024, 2, 90.0, "2024-01-02T00:00:00"),
+    ("SGSIN", 2025, 3, 88.0, "not-a-timestamp"),
+]
+spark.createDataFrame(rows, "locode string, year int, rank int, score double, updated_at string") \
+    .write.parquet(os.environ["REFERENCE_ROOT"] + "/cppi")
+"""
+
+READ_BRONZE_SCRIPT = r"""
+import json
+
+from data_platform.io.delta_store import DeltaStore
+from data_platform.io.layout import AddressLayout
+from data_platform.io.paths import lake_root_from_env
+from data_platform.io.spark import get_spark
+
+store = DeltaStore(get_spark("airflow-ingest-probe"), AddressLayout("shipping", lake_root_from_env()))
+result = {
+    "bronze": sorted(r["locode"] for r in store.read("bronze_cppi").collect()),
+    "quarantine": sorted(r["reason_code"] for r in store.read("bronze_cppi_quarantine").collect()),
+}
+print("AIRFLOW_INGEST=" + json.dumps(result))
+"""
+
+UC_URL = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
+
+
+def _airflow_exec(
+    *command: str, env: dict[str, str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    flags = [flag for key, value in env.items() for flag in ("-e", f"{key}={value}")]
+    return subprocess.run(
+        [*COMPOSE, "exec", "-T", *flags, "airflow-scheduler", *command],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
 
 def _uc_up() -> bool:
-    url = os.environ.get("UNITY_CATALOG_URL", "http://localhost:8082")
     try:
         with urllib.request.urlopen(
-            url.rstrip("/") + "/api/2.1/unity-catalog/catalogs", timeout=3
+            UC_URL.rstrip("/") + "/api/2.1/unity-catalog/catalogs", timeout=3
         ):
             return True
     except Exception:
@@ -109,23 +158,52 @@ def _require_airflow() -> None:
 def test_airflow_runtime_uses_silo_and_uc():
     _require_airflow()
     probe_uri = f"s3a://lake/_service_airflow_silo/{uuid.uuid4().hex}/probe.txt"
-    result = subprocess.run(
-        [
-            *COMPOSE,
-            "exec",
-            "-T",
-            "-e",
-            f"AIRFLOW_SILO_PROBE_URI={probe_uri}",
-            "airflow-scheduler",
-            "python",
-            "-c",
-            PROBE_SCRIPT,
-        ],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=120,
+    result = _airflow_exec(
+        "python", "-c", PROBE_SCRIPT, env={"AIRFLOW_SILO_PROBE_URI": probe_uri}, timeout=120
     )
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
     assert "AIRFLOW_SILO_OK=" in result.stdout
     assert object_store().get_text(probe_uri) == "airflow-silo-probe"
+
+
+@pytest.mark.tc("TC-98")
+def test_ingest_dag_lands_reference_in_bronze():
+    """TC-98: the Airflow task ingests landed Parquet, quarantines bad rows, registers in UC."""
+    _require_airflow()
+    probe = uuid.uuid4().hex[:12]
+    # A unique ENV gives the run its own `shipping_<env>` catalog.
+    env = {
+        "ENV": f"probe{probe}",
+        "LAKE_ROOT": f"s3a://lake/_service_airflow_ingest/{probe}",
+        "REFERENCE_ROOT": f"/tmp/airflow-ingest-{probe}",
+    }
+    catalog = uc.catalog_name("shipping", env["ENV"])
+
+    def run(*command: str) -> str:
+        result = _airflow_exec(*command, env=env, timeout=420)
+        output = result.stdout + "\n" + result.stderr
+        assert result.returncode == 0, output[-6000:]
+        return result.stdout
+
+    try:
+        run("python", "-c", LAND_REFERENCE_SCRIPT)
+        run("airflow", "tasks", "test", "shipping_batch_ingest", "batch_ingest", "2026-01-01")
+
+        stdout = run("python", "-c", READ_BRONZE_SCRIPT)
+        line = next(x for x in stdout.splitlines() if x.startswith("AIRFLOW_INGEST="))
+        assert json.loads(line.removeprefix("AIRFLOW_INGEST=")) == {
+            "bronze": ["NLRTM", "SGSIN"],
+            "quarantine": ["bad_watermark"],
+        }
+        assert uc.ensure_table_exists(UC_URL, f"{catalog}.bronze.cppi")
+    finally:
+        _airflow_exec("rm", "-rf", env["REFERENCE_ROOT"], env={}, timeout=30)
+        request = urllib.request.Request(
+            f"{UC_URL.rstrip('/')}/api/2.1/unity-catalog/catalogs/{catalog}?force=true",
+            method="DELETE",
+        )
+        try:
+            urllib.request.urlopen(request, timeout=30).close()
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise

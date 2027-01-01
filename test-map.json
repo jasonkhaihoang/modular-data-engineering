@@ -683,7 +683,8 @@
         "behavior-shell": [
           "tests/behavior/shell/test_generate.py"
         ],
-        "behavior-pipeline-e2e-shipping": "default"
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-service-airflow-silo": "default"
       }
     },
     {

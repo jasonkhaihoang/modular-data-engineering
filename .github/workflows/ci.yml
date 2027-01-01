@@ -221,6 +221,8 @@ jobs:
       - name: Start Airflow on Silo
         if: matrix.services == 'airflow-silo'
         run: |
+          # The container's airflow user resolves Spark jars into this mount.
+          mkdir -p .dbt_deps/ivy && chmod 777 .dbt_deps/ivy
           docker compose up -d --build postgres airflow-scheduler
           for i in $(seq 1 60); do
             pg="$(docker compose ps -q postgres)"
