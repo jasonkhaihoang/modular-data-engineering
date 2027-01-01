@@ -122,13 +122,15 @@ _TYPE_NAMES = {
 
 def column_def(name: str, spark_type_name: str, position: int) -> dict:
     text, type_name = _TYPE_NAMES.get(spark_type_name, ("string", "STRING"))
+    # type_json uses Delta's schema names, where the 32-bit type is "integer".
+    delta_type = "integer" if text == "int" else text
     return {
         "name": name,
         "type_text": text,
         "type_name": type_name,
         "position": position,
         "type_json": json.dumps(
-            {"name": name, "type": text, "nullable": True, "metadata": {}}
+            {"name": name, "type": delta_type, "nullable": True, "metadata": {}}
         ),
     }
 

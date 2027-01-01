@@ -21,6 +21,14 @@ def test_uc_column_defs_have_positions():
 
 
 @pytest.mark.tc("TC-26")
+def test_uc_integer_column_uses_delta_name_in_type_json():
+    """Unity Catalog rejects `int` in type_json; Delta's schema name is `integer`."""
+    col = uc.column_def("year", "IntegerType", 0)
+    assert (col["type_text"], col["type_name"]) == ("int", "INT")
+    assert '"type": "integer"' in col["type_json"]
+
+
+@pytest.mark.tc("TC-26")
 def test_uc_name_mapping():
     assert uc.uc_name("bronze_vessels", domain="shipping") == "shipping_dev.bronze.vessels"
     assert (

@@ -5,8 +5,9 @@ stack on the Silo lake root. This is a **runbook/manual smoke**, not a pytest
 acceptance test: `tests/unit/test_dag.py` and `tests/unit/test_silo_services.py`
 assert DAG topology/callable bindings and Silo/UC wiring, and the skippable
 service-backed `tests/behavior/service/test_airflow_silo.py` checks the Airflow
-runtime env/Silo/UC path when Airflow is running. Live DAG execution is not
-faked or asserted in tests. The functional contract lives in
+runtime env/Silo/UC path when Airflow is running and runs the
+`shipping_batch_ingest` task on a throwaway lake prefix and catalog. Live
+execution of the other DAGs is not faked or asserted in tests. The functional contract lives in
 `docs/functional/platform/orchestration/README.md` and the architecture in
 `docs/design/master/architecture.md`.
 
