@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from data_platform.batch import _is_temp_lake
+from data_platform.dbt_plan import is_disposable_lake
 from finance.pipeline import validate_batch_sources as validate_finance_batch_sources
 from shipping.cdc import CDC_ENTITIES as SHIPPING_CDC
 from shipping.pipeline import BATCH_ENTITIES, run_batch_ingest
@@ -44,5 +44,8 @@ def test_dbt_prepare_tables_excludes_bronze():
 
 @pytest.mark.tc("TC-82")
 def test_catalog_reset_only_for_temp_lakes():
-    assert _is_temp_lake(Path(tempfile.mkdtemp())) is True
-    assert _is_temp_lake(REPO / "data" / "lake") is False
+    temp = Path(tempfile.gettempdir())
+    assert is_disposable_lake(temp / "lake", temp, {}) is True
+    assert is_disposable_lake(REPO / "data" / "lake", temp, {}) is False
+    assert is_disposable_lake("s3a://lake", temp, {}) is False
+    assert is_disposable_lake("s3a://lake", temp, {"DBT_ALLOW_CATALOG_RESET": "true"}) is True

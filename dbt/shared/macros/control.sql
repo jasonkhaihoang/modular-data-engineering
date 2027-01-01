@@ -12,7 +12,7 @@
 
 {%- macro refresh_external_delta(schema_name, identifier, path, properties=none) -%}
   {%- if (env_var('DBT_RESET_CATALOG', 'false') | lower) == 'true' -%}
-    {#- A new temp lake root must rebind stale catalog entries for bronze/upstream tables. -#}
+    {#- Temp lakes share one catalog: rebind entries that may point at another lake. -#}
     {%- do run_query("DROP TABLE IF EXISTS " ~ schema_name ~ "." ~ identifier) -%}
     {%- do run_query(
         "CREATE TABLE " ~ schema_name ~ "." ~ identifier
@@ -63,7 +63,28 @@
   {{ return(relation) }}
 {%- endmacro -%}
 
-{#- Once per dbt run/build on a new lake root: brand the Spark catalog with it. -#}
+{#-
+  Point the models under test at the active lake. `dbt test` runs no
+  materialization, so without this it would read whichever lake was built last.
+-#}
+{%- macro rebind_tested_models() -%}
+  {%- set models = [] -%}
+  {%- for node in graph.nodes.values() -%}
+    {%- if node.resource_type == 'test' and node.unique_id in selected_resources -%}
+      {%- for parent in node.depends_on.nodes -%}
+        {%- if parent.startswith('model.') and parent not in models -%}
+          {%- do models.append(parent) -%}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- for unique_id in models -%}
+    {%- set model = graph.nodes[unique_id] -%}
+    {%- do refresh_external_delta(model.schema, model.alias, lake_path(model.schema, model.alias)) -%}
+  {%- endfor -%}
+{%- endmacro -%}
+
+{#- Once per dbt invocation: brand the Spark catalog with the active temp lake root. -#}
 {%- macro prepare_lake_tables() -%}
   {%- do run_query("SET spark.sql.session.timeZone=UTC") -%}
   {%- set prepare_tables = var('prepare_tables', []) -%}
@@ -84,6 +105,8 @@
       {%- endfor -%}
       {%- do ensure_control_table() -%}
     {%- endif -%}
+  {%- elif execute and not catalog_managed -%}
+    {%- do rebind_tested_models() -%}
   {%- endif -%}
   {{ return('') }}
 {%- endmacro -%}

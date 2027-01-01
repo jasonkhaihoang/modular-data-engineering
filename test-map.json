@@ -62,7 +62,8 @@
     },
     "behavior-dbt-merge": {
       "tests": [
-        "tests/behavior/dbt/test_delta_cdf_merge.py"
+        "tests/behavior/dbt/test_delta_cdf_merge.py",
+        "tests/behavior/dbt/test_lake_switch.py"
       ],
       "extra_args": []
     },
@@ -874,6 +875,28 @@
       "targets": "all"
     },
     {
+      "id": "platform-batch",
+      "match": [
+        "src/data_platform/batch.py",
+        "src/data_platform/dbt_plan.py",
+        "src/data_platform/io/thrift_process.py"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_dbt_runner.py",
+          "tests/unit/test_io_boundaries.py"
+        ],
+        "behavior-dbt-shipping-silver": "default",
+        "behavior-dbt-shipping-gold": "default",
+        "behavior-dbt-finance-silver": "default",
+        "behavior-dbt-finance-gold": "default",
+        "behavior-dbt-merge": "default",
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
+      }
+    },
+    {
       "id": "platform-io",
       "match": [
         "src/data_platform/io/**"
@@ -895,22 +918,6 @@
           "tests/unit/test_auth.py",
           "tests/unit/test_serving_auth.py"
         ]
-      }
-    },
-    {
-      "id": "platform-batch",
-      "match": [
-        "src/data_platform/batch.py"
-      ],
-      "targets": {
-        "behavior-dbt-shipping-silver": "default",
-        "behavior-dbt-shipping-gold": "default",
-        "behavior-dbt-finance-silver": "default",
-        "behavior-dbt-finance-gold": "default",
-        "behavior-dbt-merge": "default",
-        "behavior-pipeline-e2e-shipping": "default",
-        "behavior-pipeline-e2e-finance": "default",
-        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
