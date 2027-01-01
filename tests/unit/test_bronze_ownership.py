@@ -19,7 +19,9 @@ REPO = Path(__file__).resolve().parents[2]
 def test_shipping_batch_ingest_rejects_cdc_owned_entities():
     assert set(BATCH_ENTITIES).isdisjoint(SHIPPING_CDC)
     with pytest.raises(ValueError, match="CDC-owned bronze"):
-        run_batch_ingest(object(), entities=["vessels"])
+        run_batch_ingest(
+            object(), entities=["vessels"], read_fn=lambda entity: pytest.fail("source was read")
+        )
 
 
 @pytest.mark.tc("TC-82")

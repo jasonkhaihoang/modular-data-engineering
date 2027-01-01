@@ -51,10 +51,6 @@ class DeltaStore:
     def _delta_exists(self, path: Path | str) -> bool:
         return delta_exists(self._spark, path)
 
-    @property
-    def spark(self) -> SparkSession:
-        return self._spark
-
     def _catalog_active(self) -> bool:
         return bool(
             self._catalog_url

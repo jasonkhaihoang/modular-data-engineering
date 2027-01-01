@@ -120,3 +120,20 @@ def test_delta_store_merge_registers_in_catalog(spark, tmp_path, monkeypatch):
     two = spark.createDataFrame([(1, "A"), (2, "b")], ["id", "v"])
     store.merge("silver_vessels", two, ["id"])
     assert registered == [("shipping_dev", "silver", "vessels")]
+
+
+@pytest.mark.tc("TC-20")
+def test_register_rejects_missing_table(spark, memory, tmp_path):
+    """Both adapters fail on a table that was never written, catalog or not."""
+    for store in (memory, DeltaStore(spark, AddressLayout("shipping", tmp_path))):
+        with pytest.raises(Exception, match="NOT_FOUND|not found|PATH_NOT_FOUND"):
+            store.register("bronze_missing")
+
+
+@pytest.mark.tc("TC-20")
+def test_register_without_catalog_keeps_table_unchanged(spark, memory, tmp_path):
+    df = spark.createDataFrame([(1, "SGSIN")], ["id", "locode"])
+    for store in (memory, DeltaStore(spark, AddressLayout("shipping", tmp_path))):
+        store.write("bronze_vessels", df)
+        store.register("bronze_vessels")
+        assert_df_equality(store.read("bronze_vessels"), df, ignore_row_order=True)

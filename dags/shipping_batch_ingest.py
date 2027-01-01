@@ -11,7 +11,7 @@ from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.spark import get_spark
 from shipping.binding import BINDING
-from shipping.pipeline import run_batch_ingest
+from shipping.pipeline import read_reference_entity, run_batch_ingest
 
 ENV = os.environ.get("ENV", "dev")
 CATALOG_URL = os.environ.get("UNITY_CATALOG_URL")
@@ -36,7 +36,7 @@ def task_batch_ingest():
             catalog_url=CATALOG_URL,
             catalog=CATALOG,
         )
-        run_batch_ingest(store)
+        run_batch_ingest(store, read_fn=lambda entity: read_reference_entity(spark, entity))
     finally:
         spark.stop()
 
