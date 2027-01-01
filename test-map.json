@@ -927,6 +927,9 @@
         "src/data_platform/watermark.py"
       ],
       "targets": {
+        "unit-contract": [
+          "tests/unit/test_watermark_selection.py"
+        ],
         "behavior-shell": [
           "tests/behavior/shell/test_watermark_ingest.py"
         ],

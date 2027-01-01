@@ -147,3 +147,63 @@ def test_batch_ingest_reads_landed_reference(store, spark, tmp_path, monkeypatch
     landed.write.parquet(str(tmp_path / "reference" / "cppi"))
     run_batch_ingest(store, read_fn=read)
     assert [row["locode"] for row in store.read("bronze_cppi").collect()] == ["SGSIN"]
+
+
+class CrashingStore:
+    """Real store whose process dies on the first operation on `table`."""
+
+    def __init__(self, store, table):
+        self._store, self._table = store, table
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def write(self, table, *args, **kwargs):
+        if table == self._table:
+            raise RuntimeError("crashed")
+        self._store.write(table, *args, **kwargs)
+
+    def merge(self, table, *args, **kwargs):
+        if table == self._table:
+            raise RuntimeError("crashed")
+        self._store.merge(table, *args, **kwargs)
+
+
+FIRST = [("SGSIN", 2024, 1, 95.0, "2024-01-01T00:00:00")]
+SECOND = [
+    *FIRST,
+    ("SGSIN", 2024, 2, 96.0, "2024-02-01T00:00:00"),
+    ("NLRTM", 2024, 3, 90.0, "2024-02-02T00:00:00"),
+    ("SGSIN", 2025, 4, 90.0, "not-a-timestamp"),
+]
+
+
+@pytest.mark.tc("TC-100")
+@pytest.mark.parametrize("crash_at", ["bronze_cppi_quarantine", watermark_table("cppi")])
+@pytest.mark.parametrize("loaded_before", [[], FIRST], ids=["first-run", "later-run"])
+def test_rerun_after_crash_loads_each_row_once(store, spark, crash_at, loaded_before):
+    """TC-100: a crash between the writes neither duplicates nor loses rows on rerun."""
+    if loaded_before:
+        _run(store, spark, loaded_before)
+    with pytest.raises(RuntimeError, match="crashed"):
+        _run(CrashingStore(store, crash_at), spark, SECOND)
+
+    _run(store, spark, SECOND)
+    ranks = sorted(r["rank"] for r in store.read("bronze_cppi").collect())
+    assert ranks == [1, 2, 3]
+    assert store.read("bronze_cppi_quarantine").count() == 1
+    assert str(_watermark(store)) == "2024-02-02 00:00:00"
+
+
+@pytest.mark.tc("TC-100")
+def test_rerun_does_not_quarantine_the_same_row_again(store, spark):
+    """TC-100: an unchanged reject is recorded once; a new reject is still recorded."""
+    _run(store, spark, SECOND)
+    _, again = _run(store, spark, SECOND)
+    assert again.count() == 0
+    assert store.read("bronze_cppi_quarantine").count() == 1
+
+    changed = [*SECOND, ("SGSIN", 2025, 5, None, "not-a-timestamp")]
+    _run(store, spark, changed)
+    _run(store, spark, changed)
+    assert store.read("bronze_cppi_quarantine").count() == 2
