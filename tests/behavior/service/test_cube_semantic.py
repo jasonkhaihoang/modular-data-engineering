@@ -81,6 +81,7 @@ def iceberg_spark(cube_client):
             alias="uc_iceberg_ship",
             warehouse="shipping_dev",
             catalog_url=CATALOG_URL,
+            token=os.environ.get("UC_TOKEN", ""),
         )
     )
     conf.update(
@@ -88,6 +89,7 @@ def iceberg_spark(cube_client):
             alias="uc_iceberg_fin",
             warehouse="finance_dev",
             catalog_url=CATALOG_URL,
+            token=os.environ.get("UC_TOKEN", ""),
         )
     )
     spark = get_spark(

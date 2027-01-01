@@ -221,7 +221,8 @@
       "id": "root-test-support",
       "match": [
         "tests/__init__.py",
-        "tests/conftest.py"
+        "tests/conftest.py",
+        "tests/synthetic.py"
       ],
       "targets": "all"
     },
@@ -674,15 +675,19 @@
       "id": "shipping-pipeline",
       "match": [
         "src/shipping/pipeline.py",
-        "src/shipping/__main__.py"
+        "src/shipping/__main__.py",
+        "src/shipping/reference.py"
       ],
       "targets": {
         "unit-contract": [
           "tests/unit/test_dag.py",
-          "tests/unit/test_domain_isolation.py"
+          "tests/unit/test_domain_isolation.py",
+          "tests/unit/test_io_boundaries.py",
+          "tests/unit/test_pipeline_entrypoints.py"
         ],
         "behavior-shell": [
-          "tests/behavior/shell/test_generate.py"
+          "tests/behavior/shell/test_generate.py",
+          "tests/behavior/shell/test_watermark_ingest.py"
         ],
         "behavior-pipeline-e2e-shipping": "default",
         "behavior-service-airflow-silo": "default"
@@ -697,7 +702,9 @@
       "targets": {
         "unit-contract": [
           "tests/unit/test_dag.py",
-          "tests/unit/test_domain_isolation.py"
+          "tests/unit/test_domain_isolation.py",
+          "tests/unit/test_io_boundaries.py",
+          "tests/unit/test_pipeline_entrypoints.py"
         ],
         "behavior-shell": [
           "tests/behavior/shell/test_finance_generate.py"
@@ -749,7 +756,9 @@
           "tests/unit/test_streaming_rt.py",
           "tests/unit/test_rt_sql.py",
           "tests/unit/test_kafka_cdc.py",
-          "tests/unit/test_streaming_health.py"
+          "tests/unit/test_streaming_health.py",
+          "tests/unit/test_streaming_jobs.py",
+          "tests/unit/test_io_boundaries.py"
         ],
         "behavior-streaming-ingest": [
           "tests/behavior/shell/test_streaming_ingest.py"
@@ -874,6 +883,18 @@
         "src/data_platform/io/spark.py"
       ],
       "targets": "all"
+    },
+    {
+      "id": "platform-batch-entrypoint",
+      "match": [
+        "src/data_platform/batch_main.py"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_pipeline_entrypoints.py",
+          "tests/unit/test_io_boundaries.py"
+        ]
+      }
     },
     {
       "id": "platform-batch",

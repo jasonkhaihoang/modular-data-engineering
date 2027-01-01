@@ -107,7 +107,7 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
     rows, control versions and dbt test pass/fail outcomes — never CLI stdout
     or log formatting.
 - **Pipeline (composed wiring):** per-domain pipeline behavior e2e on an explicit temp
-  lake root (`run_synthetic(spark, seed, scale, now, lake_root)`): `generate →
+  lake root (`tests.synthetic.run_synthetic(spark, domain, lake_root=...)`): `generate →
   bronze → dbt silver → dbt gold`; returns stage frames; `run_verify` tests read
   the same temp lake through `DeltaStore`; determinism checks assert equal frames
   and zero new files under `data/lake/`. The streaming behavior uses
@@ -149,8 +149,7 @@ Delta with an explicit `AddressLayout(domain, lake_root)` and no global path.
 - `MemoryStore` remains only as the explicit `TableStore` seam adapter coverage
   where TC-20/TC-31 require it (`tests/behavior/seam/test_store.py`). No
   `MemoryStore` in behavior/pipeline paths.
-- `run_synthetic` takes an explicit `lake_root`; when it creates its own temp root it
-  cleans it up. `run_verify` tests receive a `DeltaStore`/temp lake instead of
+- `run_synthetic` requires an explicit `lake_root`, which the caller cleans up. `run_verify` tests receive a `DeltaStore`/temp lake instead of
   reconstructing a `MemoryStore` from frames.
 
 ## Functional specs and verification coverage

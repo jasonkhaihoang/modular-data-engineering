@@ -89,10 +89,10 @@ flowchart LR
   formatting. dbt models are tested against tiny temp Delta fixtures; shared
   session fixtures in `tests/behavior/dbt/conftest.py` avoid multiplied dbt
   runs across the flat split files.
-- **FH-3 `run_synthetic(spark, seed, scale, now, lake_root) -> dict[str, DataFrame]`:**
+- **FH-3 `tests.synthetic.run_synthetic(spark, domain, *, lake_root, seed, scale, now) -> dict[str, DataFrame]`:**
   per domain — full generate/ingest → bronze → dbt silver → dbt gold against an
-  explicit temp Delta lake root. One call, returns every stage frame; temp lake
-  cleanup on exit when the harness owns it. Streaming behavior reads Delta CDF
+  explicit temp Delta lake root. One call, returns every stage frame; the caller
+  owns the lake root and its cleanup. Streaming behavior reads Delta CDF
   fixtures at fixed versions into temp Delta sinks; the real `stream_rt` job is
   tested against seeded temp Delta CDF tables and `DeltaRtSink`.
 - **FH-4 E2E assertions:** all gold frames non-empty; schemas line up across
@@ -113,7 +113,7 @@ flowchart LR
 
 ```python
 def test_pipeline_gold_sane(spark, tmp_path):
-    out = run_synthetic(spark, seed=7, lake_root=tmp_path / "lake")
+    out = run_synthetic(spark, "shipping", seed=7, lake_root=tmp_path / "lake")
     gold = out["gold_port_performance"]
     assert gold.count() > 0
     assert gold.filter("avg_dwell_hrs < 0").count() == 0

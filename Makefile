@@ -62,16 +62,16 @@ test-live:
 	$(PY) -m pytest -m live -q
 
 run-shipping:
-	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping --env $(ENV)
 
 run-finance:
-	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance --env $(ENV)
 
 demo-shipping:
-	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping.pipeline --demo --scale tiny --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=$(DOMAIN) ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m shipping --demo --scale tiny --env $(ENV)
 
 demo-finance:
-	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance.pipeline --demo --scale tiny --env $(ENV)
+	$(DEV_S3_ENV) DOMAIN=finance ENV=$(ENV) UNITY_CATALOG_URL=$(UNITY_CATALOG_URL) $(PY) -m finance --demo --scale tiny --env $(ENV)
 
 thriftserver:
 	$(DEV_S3_ENV) PYTHON_BIN=$(PY) THRIFT_BIND_HOST=$(THRIFT_BIND_HOST) scripts/start_thriftserver.sh

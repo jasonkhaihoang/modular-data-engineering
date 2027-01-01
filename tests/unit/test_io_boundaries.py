@@ -157,9 +157,8 @@ def _env_writes(tree: ast.Module) -> list[int]:
 
 
 def test_environment_is_not_read_at_import_or_mutated():
-    # iceberg.py still fixes its catalog at import. thriftserver.py is the main of its
-    # own process and must set PYSPARK_SUBMIT_ARGS before Spark starts.
-    read_exempt = {"data_platform/streaming/iceberg.py"}
+    # thriftserver.py is the main of its own process and must set PYSPARK_SUBMIT_ARGS
+    # before Spark starts.
     write_exempt = {"data_platform/io/thriftserver.py"}
     reads, writes = {}, {}
     for path in SRC.rglob("*.py"):
@@ -168,7 +167,7 @@ def test_environment_is_not_read_at_import_or_mutated():
             reads[name] = lines
         if lines := _env_writes(tree):
             writes[name] = lines
-    assert set(reads) == read_exempt, reads
+    assert reads == {}
     assert set(writes) == write_exempt, writes
 
 
@@ -180,3 +179,65 @@ def test_dbt_planning_is_pure():
         "tempfile",
         "pyspark",
     }
+
+
+ADAPTERS = {
+    "DeltaRtSink",
+    "DeltaStore",
+    "IcebergRtSink",
+    "MemoryStore",
+    "S3ObjectStore",
+    "ThriftServerProcess",
+    "get_spark",
+}
+ENTRYPOINTS = {
+    # Also the dbt shell: it owns the process-wide runner, see `_runner`.
+    "data_platform/batch.py",
+    "data_platform/batch_main.py",
+    "data_platform/streaming/cli.py",
+    "data_platform/streaming/health_cli.py",
+    "finance/generate/cli.py",
+    "shipping/generate/cli.py",
+}
+SHELLS = (
+    "data_platform/pipeline.py",
+    "data_platform/streaming/iceberg.py",
+    "data_platform/streaming/ingest.py",
+    "data_platform/streaming/jobs.py",
+    "data_platform/streaming/rt.py",
+    "data_platform/watermark.py",
+    "finance/pipeline.py",
+    "shipping/pipeline.py",
+)
+
+
+def _adapter_constructions(tree: ast.AST) -> list[tuple[int, str]]:
+    """Calls such as `DeltaStore(...)`, `delta_store.DeltaStore(...)`, `S3ObjectStore.from_env()`."""
+    return sorted(
+        (node.lineno, name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for name in ADAPTERS & set(ast.unparse(node.func).split("."))
+    )
+
+
+def test_only_entrypoints_construct_adapters():
+    found = {
+        str(path.relative_to(SRC)): calls
+        for path in SRC.rglob("*.py")
+        if (calls := _adapter_constructions(ast.parse(path.read_text())))
+    }
+    assert {name: calls for name, calls in found.items() if name not in ENTRYPOINTS} == {}
+    assert set(found) == ENTRYPOINTS, "remove entrypoints that no longer build adapters"
+
+
+@pytest.mark.parametrize(
+    "call", ["DeltaStore(spark, layout)", "delta_store.DeltaStore(s, l)", "S3ObjectStore.from_env()"]
+)
+def test_adapter_check_detects_construction(call):
+    assert _adapter_constructions(ast.parse(f"def shell():\n    return {call}\n"))
+
+
+@pytest.mark.parametrize("name", SHELLS)
+def test_shells_do_not_read_the_environment(name):
+    assert "os" not in _imports(SRC / name)

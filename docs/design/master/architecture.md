@@ -249,7 +249,7 @@ Domain-specific table names, views and product-to-layer mappings live in
 | quarantine | platform `quarantine.py` + dbt reject models | single reject schema (`reason_code, rejected_at, source_table`) | layer-specific logic |
 | io | platform `io/` (`TableStore` seam, UC, Trino, naming, storage root) | all Spark/Trino read/write behind logical names and configurable storage URIs | transforms |
 | semantic | domain-owned `semantic/<domain>/` Ossie → platform generator → shared Cube; dashboard configs per domain | canonical metric definitions, generation-time env resolution, domain-prefixed views, pushdown to Trino, no caching | domain business logic in platform generator, duplicated metric definitions |
-| orchestration | per-domain `pipeline.py` / dbt job + DAG | wire ingestion, dbt, streaming, verify tasks | business logic |
+| orchestration | per-domain `pipeline.py` (steps), `__main__.py` and DAG (entrypoints), shared `data_platform.batch_main` CLI, `streaming.cli` entrypoint over `streaming.jobs` | sequence ingestion, dbt, streaming, verify; entrypoints build Spark, stores and sinks and read the environment | business logic; adapter construction outside entrypoints (`tests/unit/test_io_boundaries.py`) |
 
 ## 7. Module map (repo layout)
 
