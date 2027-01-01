@@ -8,6 +8,7 @@ from data_platform.io import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.watermark import ingest_watermark, watermark_table
 from shipping.contracts.check import enforce_source
+from shipping.pipeline import read_reference_entity, run_batch_ingest
 
 
 @pytest.fixture()
@@ -129,3 +130,20 @@ def test_null_natural_key_quarantined(store, spark):
     assert bronze.count() == 0
     assert q.filter("reason_code = 'null_key'").count() == 1
     assert store.read("bronze_cppi_quarantine").count() == 1
+
+
+@pytest.mark.tc("TC-62")
+def test_batch_ingest_reads_landed_reference(store, spark, tmp_path, monkeypatch):
+    """TC-62: the production batch path ingests landed reference Parquet into bronze."""
+    monkeypatch.setenv("REFERENCE_ROOT", str(tmp_path / "reference"))
+
+    def read(entity):
+        return read_reference_entity(spark, entity)
+
+    with pytest.raises(FileNotFoundError, match="cppi"):
+        run_batch_ingest(store, read_fn=read)
+
+    landed = _rows(spark, [("SGSIN", 2024, 1, 95.0, "2024-01-01T00:00:00")])
+    landed.write.parquet(str(tmp_path / "reference" / "cppi"))
+    run_batch_ingest(store, read_fn=read)
+    assert [row["locode"] for row in store.read("bronze_cppi").collect()] == ["SGSIN"]

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from pyspark.sql import DataFrame
+from pyspark.sql import DataFrame, SparkSession
 
 from data_platform import batch
 from data_platform.domain_binding import select_batch_entities
@@ -43,14 +43,15 @@ def _reference_root() -> Path:
     return Path(os.environ.get("REFERENCE_ROOT", str(paths.REFERENCE)))
 
 
-def _read_reference_entity(store: TableStore, entity: str) -> DataFrame:
+def read_reference_entity(spark: SparkSession, entity: str) -> DataFrame:
+    """Read a landed reference source; entrypoints pass it to `run_batch_ingest`."""
     path = _reference_root() / entity
     if not path.exists():
         raise FileNotFoundError(
             f"reference source for {entity!r} not found at {path}; "
             "export/land the reference source or use the demo seed path"
         )
-    return readers.read_parquet(store.spark, path)
+    return readers.read_parquet(spark, path)
 
 
 def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
@@ -69,13 +70,10 @@ def seed_store(spark, store: TableStore, seed: int, scale: str) -> None:
 
 
 def _register_bronze(store: TableStore, entities: list[str] | tuple[str, ...]) -> None:
-    register = getattr(store, "register", None)
-    if register is None:
-        return
     for entity in entities:
         table = f"bronze_{entity}"
         if store.exists(table):
-            register(table)
+            store.register(table)
 
 
 def run_bronze(
@@ -115,23 +113,20 @@ def run_batch_ingest(
     store: TableStore,
     entities: list[str] | None = None,
     now: datetime | None = None,
-    read_fn=None,
+    *,
+    read_fn: Callable[[str], DataFrame],
 ) -> None:
     """Production-shaped batch reference/watermark ingestion.
 
+    `read_fn` reads one source entity by name; the entrypoint supplies it.
     CDC-owned source tables are rejected: CDC streaming is their only writer.
     """
     selected = select_batch_entities(BINDING, entities)
     for entity in selected:
-        reader = (
-            (lambda e=entity: read_fn(e))
-            if read_fn is not None
-            else (lambda e=entity: _read_reference_entity(store, e))
-        )
         ingest_watermark(
             store,
             entity,
-            reader,
+            lambda e=entity: read_fn(e),
             ENTITY_CONTRACTS[entity],
             enforce_source,
             key_columns=WATERMARK_KEYS[entity],
@@ -266,7 +261,11 @@ def _run_pipeline(
         catalog_url=catalog_url,
     )
     try:
-        ingest_fn = (lambda s: run_demo(spark, s, seed, scale)) if demo else run_batch_ingest
+        ingest_fn = (
+            (lambda s: run_demo(spark, s, seed, scale))
+            if demo
+            else (lambda s: run_batch_ingest(s, read_fn=lambda e: read_reference_entity(spark, e)))
+        )
         return run_batch_pipeline(
             store,
             ingest=ingest_fn,

@@ -70,7 +70,7 @@ entrypoint / test harness (wires concrete adapters)
 - **Locality**: what maintainers get from depth — change, bugs and verification concentrate in one place.
 - **ETL**: Extract (seam/adapter) + Transform (calculation) + Load (seam/adapter), wrapped in a shell (orchestrator).
 
-Seam definitions live in `data_platform/io/table_store.py`; adapters live in `data_platform/io/delta_store.py` and `data_platform/io/memory_store.py`; pure logical-table address resolution lives in `data_platform/io/layout.py`. Shells import seams; entrypoints and test harnesses wire adapters.
+Seam definitions live in `data_platform/io/table_store.py`; adapters live in `data_platform/io/delta_store.py` and `data_platform/io/memory_store.py`; pure logical-table address resolution lives in `data_platform/io/layout.py`. Shells import seams; entrypoints and test harnesses wire adapters. Shells call only what `TableStore` declares (`read`, `write`, `merge`, `exists`, `register`) and never reach an adapter's Spark session; source readers outside the seam are passed in as functions (`run_batch_ingest(store, read_fn=...)`). `tests/unit/test_io_boundaries.py` enforces this.
 
 ## 2. System view
 

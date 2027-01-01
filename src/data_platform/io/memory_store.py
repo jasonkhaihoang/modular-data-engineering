@@ -59,6 +59,11 @@ class MemoryStore:
         merged = self._cache(kept.unionByName(df, allowMissingColumns=True))
         merged.createOrReplaceTempView(view)
 
+    def register(self, table: str) -> None:
+        """No catalog to publish to; only check that the table exists."""
+        if not table.startswith("raw_"):
+            self.read(table)
+
     def drop_namespace(self) -> None:
         for df in self._persisted:
             df.unpersist()
