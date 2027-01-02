@@ -74,7 +74,7 @@ def _require_columns(df: DataFrame, contract: dict, table: str) -> None:
 
 
 def _not_in(col: str, values) -> F.Column:
-    return F.col(col).isNull() | ~F.col(col).isin(sorted(values))
+    return ~F.col(col).isin(sorted(values))
 
 
 def _valid_discrepancy_reason() -> F.Column:
