@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
       # Copied first: the action switches to the PR branch, which may lack the guide.
       - run: cp .github/ai-review.md "$RUNNER_TEMP/ai-review.md"
       - uses: anthropics/claude-code-action@v1

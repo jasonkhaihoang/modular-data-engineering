@@ -36,7 +36,7 @@ If you could not read the whole change, say that the review is incomplete and wh
 | Changes recommended | At least one problem, or a criterion is `not met` |
 | Could not review | The review is incomplete |
 
-The automatic workflow works out the verdict from the structured result. When replying to a comment, write it yourself in this layout:
+The automatic workflow works out the verdict from the structured result. When replying to a comment, write it yourself in this layout, with the verdict worded exactly as above:
 
 ```markdown
 ## AI review: <verdict>
