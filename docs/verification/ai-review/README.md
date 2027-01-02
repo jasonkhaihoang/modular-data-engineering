@@ -38,3 +38,20 @@ Evidence for issue #117, collected on 2027-01-02 from [the review of PR #118](ht
 - Requested reviews use the workflow on `main`, so AC-8 can only be confirmed in real use after merging.
 - Only the `unit-contract` test job ran for the reviewed commit. A later full CI run (9f66158) was read correctly too: 567 passed tests from every test job.
 - No review has yet run against a failed CI or a retried job; unit tests cover both.
+
+## One results file, and statuses checked against it
+
+Evidence for issue #119, collected on 2027-01-02 from PR #120 at commit 56914f3: [CI run](https://github.com/jasonkhaihoang/modular-data-engineering/actions/runs/53287350118) and [AI review](https://github.com/jasonkhaihoang/modular-data-engineering/pull/120#issuecomment-8305568113).
+
+| Check | Evidence | Result |
+|---|---|---|
+| AC-1, AC-2 | `ci-results` artifact and run page | 592 passed tests from every test job |
+| AC-3 | results comment on PR #120 | commit, state, counts and the collapsed full list; a later push replaces it |
+| AC-4 | `test_only_the_comment_job_can_write_and_it_runs_no_repository_code` | one job with write access, no checkout, cannot fail CI |
+| AC-5 | AI review | read the results file; log parsing removed |
+| AC-6, AC-7, AC-8 | `test_criterion_status_is_corrected_from_the_ci_results` (16 cases), `test_correction_names_the_test_and_its_outcome` | statuses and verdict corrected |
+
+**Limits of this evidence**
+
+- No status needed correcting in the real review; unit tests cover the corrections.
+- A review requested in a comment uses the workflow on `main`, so it reads the results file only after merging.

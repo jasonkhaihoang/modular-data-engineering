@@ -135,6 +135,12 @@ def test_criterion_status_is_corrected_from_the_ci_results(claimed, evidence, te
     ]
 
 
+def test_comment_lists_the_tests_behind_a_criterion():
+    criterion = CRITERION | {"evidence": "test", "tests": ["tests/a.py::test_ok"], "note": "Covered."}
+    comment = _render(_review(criteria=[criterion]), outcomes=OUTCOMES)
+    assert "| met | Covered. Tests: `tests/a.py::test_ok`. |" in comment
+
+
 def test_correction_names_the_test_and_its_outcome():
     names = ["tests/a.py::test_later", "tests/a.py::test_invented"]
     criterion = CRITERION | {"evidence": "test", "tests": names}

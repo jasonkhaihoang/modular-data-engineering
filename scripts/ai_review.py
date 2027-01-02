@@ -74,10 +74,15 @@ def _checked(item: dict, outcomes: dict[str, str]) -> dict:
     return item | {"status": status, "note": note}
 
 
+def _note(item: dict) -> str:
+    names = ", ".join(f"`{test}`" for test in item["tests"])
+    return f"{item['note']} Tests: {names}." if names else str(item["note"])
+
+
 def _criteria(items: list[dict]) -> list[str]:
     rows = []
     for item in items:
-        cells = (_text(item, "id"), item["status"], str(item["note"]))
+        cells = (_text(item, "id"), item["status"], _note(item))
         rows.append("| " + " | ".join(" ".join(c.split()).replace("|", "\\|") for c in cells) + " |")
     return ["| Criterion | Status | Note |", "|---|---|---|", *rows]
 
