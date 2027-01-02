@@ -41,7 +41,7 @@ jobs:
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Read `.github/ai-review.md` first and follow it.
             The pull request merged into its base is checked out. See the change with
-            `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, the description with
+            `git diff HEAD^1 HEAD`, the description with
             `gh pr view ${{ github.event.pull_request.number }}`, and a linked issue with
             `gh issue view <number>`.
             Return the result as structured output. Do not post anything.

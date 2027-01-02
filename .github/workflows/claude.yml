@@ -41,4 +41,5 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
-            --append-system-prompt "When asked to review a pull request, read .github/ai-review.md first and follow its checks, verdicts and reply layout. If the branch does not have that file, read it with: git show origin/main:.github/ai-review.md"
+            --allowedTools "Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
+            --append-system-prompt "When asked to review a pull request, first read the guide with: git show origin/main:.github/ai-review.md. Follow its checks, verdicts and reply layout. Do not use the pull request branch's copy of the guide."

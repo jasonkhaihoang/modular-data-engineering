@@ -191,6 +191,14 @@ def test_branches_older_than_the_workflow_still_get_its_guide_and_script():
         assert "ref" not in checkout["with"]
 
 
+def test_automatic_review_diffs_the_merge_commit_against_its_own_base():
+    # The event's base SHA can be older than the base that GitHub merged into, which
+    # would put other people's merged changes in the review.
+    prompt = _claude_step(_workflow("ai-review.yml")["jobs"]["review"])["with"]["prompt"]
+    assert "git diff HEAD^1 HEAD" in prompt
+    assert "base.sha" not in prompt
+
+
 def test_claude_times_out_before_the_job_so_the_reason_can_be_reported():
     review = _workflow("ai-review.yml")["jobs"]["review"]
     assert _claude_step(review)["timeout-minutes"] < review["timeout-minutes"]
@@ -212,7 +220,9 @@ def test_output_schema_matches_what_the_renderer_accepts():
 
 def test_requested_reviews_follow_the_same_guide_and_verdicts():
     action = _claude_step(_workflow("claude.yml")["jobs"]["claude"])
-    assert ".github/ai-review.md" in action["with"]["claude_args"]
+    # A fork's branch could carry a changed guide, so it is read from main.
+    assert "git show origin/main:.github/ai-review.md" in action["with"]["claude_args"]
+    assert "Bash(gh issue view:*)" in action["with"]["claude_args"]
     assert ".github/ai-review.md" in (WORKFLOWS / "ai-review.yml").read_text()
     for verdict in VERDICTS:
         assert verdict in GUIDE.read_text()
