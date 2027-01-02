@@ -117,6 +117,7 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
     containers — UC registration/three-part read, Trino reads/bounds, Silo
     streaming RT checkpoints/health/Trino read (`test_streaming_silo.py`),
     Kafka→bronze checkpoint restart on Silo (`test_streaming_silo_kafka.py`),
+    block and recovery of the real ingest container (`test_streaming_container.py`),
     Airflow runtime Silo/UC wiring (`test_airflow_silo.py`), Kafka/Apicurio
     topic/partition/Avro roundtrip, Schema Registry alignment, and
     Cube/Superset/Grafana semantic-stack integration contracts. Service tests
@@ -131,7 +132,8 @@ temporary Delta, or service boundaries that cheaper tests cannot exercise.
     Compose/Docker services or seeded tables are down. Run them explicitly with
     `pytest tests/behavior/service -m service` (`make test-service`) when
     services are up. CI matrices start `serving` (Silo/UC/Trino + seed),
-    `streaming` (Kafka/Apicurio), `silo-streaming` (Silo + Kafka/Apicurio),
+    `streaming` (Kafka/Apicurio), `silo-streaming` (Silo + Kafka/Apicurio; its container test builds the
+    streaming image itself),
     `airflow-silo` (Silo/UC + Airflow scheduler), `semantic`, or `all`.
 - **Live external (reserved, marker `live`):** opt-in checks against real
   third-party/production services we do not control; run with `pytest -m live`.
