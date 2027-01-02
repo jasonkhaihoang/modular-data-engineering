@@ -46,6 +46,83 @@ def test_enforce_source_quarantines_bad_locode(spark):
     assert q.filter("reason_code = 'invalid_locode'").count() == 1
 
 
+_EVENT = "event_id string, container_id string, voyage_id string, port string, event_type string, event_time string, teu int"
+_VOYAGE = "voyage_id string, vessel_id string, origin string, dest string, dep_planned string, dep_actual string, arr_planned string, arr_actual string"
+_TIMES = ("2024-01-01T00:00:00",) * 4
+
+
+@pytest.mark.parametrize(
+    ("source", "key", "schema", "rows", "reasons"),
+    [
+        (
+            "source_container_events",
+            "event_id",
+            _EVENT,
+            [
+                ("ok", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 2),
+                ("null_port", "C1", "Y1", None, "LOAD", "2024-01-01T00:00:00", 2),
+                ("bad_port", "C1", "Y1", "XXXXX", "LOAD", "2024-01-01T00:00:00", 2),
+                ("null_teu", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", None),
+                ("zero_teu", "C1", "Y1", "SGSIN", "LOAD", "2024-01-01T00:00:00", 0),
+                ("bad_both", "C1", "Y1", None, "LOAD", "2024-01-01T00:00:00", 0),
+                (None, "C1", "Y1", None, "LOAD", "2024-01-01T00:00:00", 0),
+            ],
+            {
+                "null_port": "invalid_locode",
+                "bad_port": "invalid_locode",
+                "null_teu": "bad_teu",
+                "zero_teu": "bad_teu",
+                "bad_both": "invalid_locode",
+                None: "null_key",
+            },
+        ),
+        (
+            "source_container_events",
+            "voyage_id",
+            _VOYAGE,
+            [
+                ("ok", "V1", "SGSIN", "NLRTM", *_TIMES),
+                ("null_origin", "V1", None, "NLRTM", *_TIMES),
+                ("null_dest", "V1", "SGSIN", None, *_TIMES),
+                ("bad_dest", "V1", "SGSIN", "XXXXX", *_TIMES),
+                (None, "V1", "SGSIN", "NLRTM", *_TIMES),
+            ],
+            {
+                "null_origin": "invalid_locode",
+                "null_dest": "invalid_locode",
+                "bad_dest": "invalid_locode",
+                None: "null_key",
+            },
+        ),
+        (
+            "source_container_events",
+            "vessel_id",
+            "vessel_id string, imo string, capacity_teu int",
+            [("ok", "I1", 10), ("null_teu", "I1", None), (None, "I1", 10)],
+            {"null_teu": "bad_teu", None: "null_key"},
+        ),
+        (
+            "source_cppi",
+            "locode",
+            "locode string, year int, rank int, updated_at string",
+            [
+                ("SGSIN", 2024, 1, "2024-01-01"),
+                ("XXXXX", 2024, 2, "2024-01-01"),
+                (None, 2024, 3, "2024-01-01"),
+            ],
+            {"XXXXX": "invalid_locode", None: "null_key"},
+        ),
+    ],
+)
+@pytest.mark.tc("TC-102")
+def test_every_shipping_row_is_valid_or_quarantined(spark, source, key, schema, rows, reasons):
+    valid, q = enforce_source(spark.createDataFrame(rows, schema), source)
+    assert [r[key] for r in valid.collect()] == [rows[0][0]]
+    assert sorted((str(r[key]), r["reason_code"]) for r in q.collect()) == sorted(
+        (str(k), v) for k, v in reasons.items()
+    )
+
+
 @pytest.mark.tc("TC-12")
 def test_enforce_source_missing_yaml_column_raises(spark):
     df = spark.createDataFrame(

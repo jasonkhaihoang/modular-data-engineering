@@ -28,6 +28,7 @@ One shell per layer, never per entity: `ingest(store, name, read_fn, contract)`.
 - **FR-2 Bronze ingest (batch shell):** `read → validate presence/schema → write` Delta + `_ingest_ts`, `_source_file`. No business logic in bronze.
 - **FR-17 Watermark ingestion (non-CDC reference sources):** sources without CDC (e.g. shipping CPPI CSV) carry an `updated_at` column and are ingested by a batch PySpark/Python job that appends only rows with `updated_at` newer than the persisted watermark into bronze append-only, then advances the watermark; reruns are idempotent; dbt SCD2 snapshots over the resulting snapshots still produce SCD2 dimensions (coarser than CDC).
 - Source contracts (ODCS YAML, FR-5) drive the gate without code changes.
+- **Every row is accounted for:** each input row ends up in exactly one of bronze or quarantine. Domain rules run in order and the first failed rule gives the reason code. A rule that cannot be decided because a value is missing rejects the row.
 
 ## 5. Acceptance
 

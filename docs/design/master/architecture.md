@@ -246,6 +246,7 @@ Domain-specific table names, views and product-to-layer mappings live in
 | silver/gold batch | per-domain dbt project | incremental CDF read → SQL transform → dbt tests/quarantine → MERGE on natural keys; SCD2 snapshots | Python row logic outside dbt |
 | streaming | per-domain Spark Structured Streaming jobs | Kafka → bronze append-only; CDF → selected `*_rt` silver/gold with `foreachBatch` MERGE | writing standard gold |
 | contracts | platform ODCS primitives + domain specs/rules; Avro + Schema Registry | source/product gates, YAML-driven enforcement, wire-schema compatibility | transforms, I/O |
+| contract gate | platform `contract_gate.py` (`ContractBreach`, `split_by_rules`) | split rows by a domain's ordered rules; the first failed rule gives the reason code, and a rule that evaluates to null rejects the row | domain rules, I/O |
 | quarantine | platform `quarantine.py` + dbt reject models | single reject schema (`reason_code, rejected_at, source_table`) | layer-specific logic |
 | io | platform `io/` (`TableStore` seam, UC, Trino, naming, storage root) | all Spark/Trino read/write behind logical names and configurable storage URIs | transforms |
 | semantic | domain-owned `semantic/<domain>/` Ossie → platform generator → shared Cube; dashboard configs per domain | canonical metric definitions, generation-time env resolution, domain-prefixed views, pushdown to Trino, no caching | domain business logic in platform generator, duplicated metric definitions |

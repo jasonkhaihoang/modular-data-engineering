@@ -83,6 +83,8 @@ def test_document_discrepancy_fact_contract_and_gate(spark):
         [("P4", datetime(2024, 2, 10), "INVOICE", "LATE_PRESENTATION", None)],
         [("P5", datetime(2024, 2, 10), "INVOICE", "OTHER", "UNKNOWN")],
         [("P6", datetime(2024, 2, 10), "PASSPORT", "NONE", None)],
+        [("P7", datetime(2024, 2, 10), None, "NONE", None)],
+        [("P8", datetime(2024, 2, 10), "INVOICE", None, None)],
     ):
         with pytest.raises(ContractBreach, match="invalid discrepancy"):
             assert_product(
@@ -187,6 +189,70 @@ def test_enforce_source_quarantines_bad_currency(spark):
         enforce_source(df.drop("amount"), "source_trade_finance")
     with pytest.raises(ValueError, match="unknown source contract"):
         enforce_source(df, "source_nope")
+
+
+_JAN, _FEB = "2024-01-01T00:00:00", "2024-02-01T00:00:00"
+
+
+@pytest.mark.parametrize(
+    ("key", "schema", "rows", "reasons"),
+    [
+        (
+            "applicant_id",
+            "applicant_id string, applicant_name string, country string, credit_rating string",
+            [("ok", "N", "US", "A"), ("rating", "N", "US", None), (None, "N", "US", None)],
+            {"rating": "invalid_rating", None: "null_key"},
+        ),
+        (
+            "lc_id",
+            "lc_id string, applicant_id string, currency string, amount double, issue_date string, expiry_date string",
+            [
+                ("ok", "A1", "USD", 1.0, _JAN, _FEB),
+                ("applicant", None, "USD", 1.0, _JAN, _FEB),
+                ("currency", "A1", None, 1.0, _JAN, _FEB),
+                ("amount", "A1", "USD", None, _JAN, _FEB),
+                ("expiry", "A1", "USD", 1.0, _JAN, None),
+                ("order", "A1", "USD", 1.0, _FEB, _JAN),
+                (None, "A1", "USD", 1.0, _JAN, _FEB),
+            ],
+            {
+                "applicant": "null_key",
+                "currency": "invalid_currency",
+                "amount": "bad_amount",
+                "expiry": "bad_timestamp",
+                "order": "expiry_before_issue",
+                None: "null_key",
+            },
+        ),
+        (
+            "presentation_id",
+            "presentation_id string, lc_id string, doc_type string, amount double, presented_date string, discrepancy_code string, discrepancy_reason string",
+            [
+                ("ok", "L1", "INVOICE", 1.0, _JAN, "NONE", None),
+                ("lc", None, "INVOICE", 1.0, _JAN, "NONE", None),
+                ("doc", "L1", None, 1.0, _JAN, "NONE", None),
+                ("code", "L1", "INVOICE", 1.0, _JAN, None, None),
+                ("reason", "L1", "INVOICE", 1.0, _JAN, "LATE_PRESENTATION", None),
+                ("date", "L1", "INVOICE", 1.0, None, "NONE", None),
+            ],
+            {
+                "lc": "null_key",
+                "doc": "invalid_doc_type",
+                "code": "invalid_discrepancy_code",
+                "reason": "invalid_discrepancy_reason",
+                "date": "bad_timestamp",
+            },
+        ),
+    ],
+)
+@pytest.mark.tc("TC-102")
+def test_every_finance_row_is_valid_or_quarantined(spark, key, schema, rows, reasons):
+    """TC-102: null and invalid values are quarantined with the first failed rule."""
+    valid, q = enforce_source(spark.createDataFrame(rows, schema), "source_trade_finance")
+    assert [r[key] for r in valid.collect()] == ["ok"]
+    assert sorted((str(r[key]), r["reason_code"]) for r in q.collect()) == sorted(
+        (str(k), v) for k, v in reasons.items()
+    )
 
 
 @pytest.mark.tc("TC-45")

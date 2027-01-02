@@ -6,6 +6,7 @@ import yaml
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
+from data_platform.contract_gate import ContractBreach, split_by_rules
 from finance.generate import (
     CREDIT_RATINGS,
     CURRENCIES,
@@ -13,10 +14,6 @@ from finance.generate import (
     DISCREPANCY_REASONS_BY_CODE,
     DOC_TYPES,
 )
-
-
-class ContractBreach(Exception):
-    pass
 
 
 KNOWN_SOURCES = ("source_trade_finance",)
@@ -133,19 +130,7 @@ def _enforce(df: DataFrame, table: str) -> tuple[DataFrame, DataFrame]:
                 < F.try_to_timestamp(F.col("issue_date")),
             )
         )
-    valid = df
-    rejects: list[DataFrame] = []
-    for reason, condition in rules:
-        condition = F.coalesce(condition, F.lit(False))
-        bad = valid.filter(condition).withColumn("reason_code", F.lit(reason))
-        rejects.append(bad)
-        valid = valid.filter(~condition)
-    quarantine = rejects[0]
-    for frame in rejects[1:]:
-        quarantine = quarantine.unionByName(frame, allowMissingColumns=True)
-    if not rejects:
-        quarantine = valid.limit(0).withColumn("reason_code", F.lit("rejected"))
-    return valid, quarantine
+    return split_by_rules(df, rules)
 
 
 def enforce_source(df: DataFrame, name: str) -> tuple[DataFrame, DataFrame]:
@@ -174,8 +159,8 @@ def assert_product(df: DataFrame, name: str) -> None:
         invalid = df.filter(
             F.col("presentation_id").isNull()
             | F.col("presented_date").isNull()
-            | ~F.col("doc_type").isin(sorted(DOC_TYPES))
-            | ~F.col("discrepancy_code").isin(sorted(DISCREPANCY_CODES))
+            | _not_in("doc_type", DOC_TYPES)
+            | _not_in("discrepancy_code", DISCREPANCY_CODES)
             | ~_valid_discrepancy_reason()
         ).count()
         if invalid:
