@@ -211,8 +211,12 @@ def test_output_schema_matches_what_the_renderer_accepts():
 
 
 def test_requested_reviews_follow_the_same_guide_and_verdicts():
-    action = _claude_step(_workflow("claude.yml")["jobs"]["claude"])
-    assert ".github/ai-review.md" in action["with"]["claude_args"]
+    job = _workflow("claude.yml")["jobs"]["claude"]
+    # Copied before the action switches to the PR branch, which may lack the guide.
+    copy = next(i for i, step in enumerate(job["steps"]) if "ai-review.md" in step.get("run", ""))
+    assert copy < job["steps"].index(_claude_step(job))
+    args = _claude_step(job)["with"]["claude_args"]
+    assert "--append-system-prompt-file ${{ runner.temp }}/ai-review.md" in args
     assert ".github/ai-review.md" in (WORKFLOWS / "ai-review.yml").read_text()
     for verdict in VERDICTS:
         assert verdict in GUIDE.read_text()

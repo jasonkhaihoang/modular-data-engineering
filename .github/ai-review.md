@@ -1,6 +1,6 @@
 # AI review guide
 
-Used by the automatic `AI review` workflow and by reviews requested in a comment.
+Follow this guide whenever you review a pull request, both in the automatic `AI review` workflow and when a comment asks for a review. It does not apply to other requests.
 
 ## Trust
 

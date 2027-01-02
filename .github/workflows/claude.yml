@@ -37,8 +37,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      # Copied first: the action switches to the PR branch, which may lack the guide.
+      - run: cp .github/ai-review.md "$RUNNER_TEMP/ai-review.md"
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
-            --append-system-prompt "When asked to review a pull request, read .github/ai-review.md first and follow its checks, verdicts and reply layout. If the branch does not have that file, read it with: git show origin/main:.github/ai-review.md"
+            --append-system-prompt-file ${{ runner.temp }}/ai-review.md
