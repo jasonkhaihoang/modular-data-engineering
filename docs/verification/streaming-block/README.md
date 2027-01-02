@@ -27,3 +27,18 @@ took 0s, exited exit=0
 12:18:47 running health=healthy restarts=0
 shipping_stream_ingest: {"checkpoint_root": "s3a://lake/shipping/_streaming/checkpoints", "domain": "shipping", "error": null, "heartbeat_at": "2027-01-02T05:18:40.936975+00:00", "job": "shipping_stream_ingest", "mode": "ingest", "queries": ["shipping.container_events.bronze", "shipping.vessels.bronze", "shipping.voyages.bronze"], "status": "running"}
 ```
+
+## Automated since issue #121
+
+`tests/behavior/service/test_streaming_container.py` (TC-105) now repeats this check with the real container, and adds a contract that breaks while the stream is running. CI runs it in the `behavior-service-silo-streaming` job.
+
+Local run on 2027-01-02: both tests passed in 2 minutes 34 seconds, with the Spark jars already downloaded. Two deliberate faults were caught:
+
+| Fault | Result |
+|---|---|
+| Service ignores SIGTERM while blocked | failed: exit code 137 instead of 0 |
+| Service exits instead of waiting | failed: 2 restarts instead of 0 |
+
+First [CI run](https://github.com/jasonkhaihoang/modular-data-engineering/actions/runs/53290540384) on PR #122: the image was built, the jars were downloaded and both tests passed; the whole job took 8 minutes 46 seconds.
+
+The test differs from production settings in three ways: the health check runs every 10 seconds instead of 30, batches start every 2 seconds instead of 5 minutes, and the Spark jars are kept in a volume.

@@ -351,6 +351,7 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   covers Trino-via-UC-Iceberg-REST count parity and bounds;
   `tests/behavior/service/test_streaming_silo.py` covers Silo RT transform checkpoints/health and Trino read;
   `tests/behavior/service/test_streaming_silo_kafka.py` covers Kafka→bronze checkpoint restart on Silo;
+  `tests/behavior/service/test_streaming_container.py` covers block and recovery of the real ingest container;
   `tests/behavior/service/test_airflow_silo.py` covers the Airflow runtime's Silo/UC wiring;
   `tests/behavior/service/test_kafka_cdc.py` covers topic partitions/Avro roundtrip;
   `tests/behavior/service/test_avro_registry.py` covers registered-schema alignment;

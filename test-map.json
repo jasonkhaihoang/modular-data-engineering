@@ -111,7 +111,8 @@
     },
     "behavior-service-silo-streaming": {
       "tests": [
-        "tests/behavior/service/test_streaming_silo_kafka.py"
+        "tests/behavior/service/test_streaming_silo_kafka.py",
+        "tests/behavior/service/test_streaming_container.py"
       ],
       "extra_args": [
         "-m",
@@ -535,7 +536,8 @@
     {
       "id": "behavior-service-silo-streaming-tests",
       "match": [
-        "tests/behavior/service/test_streaming_silo_kafka.py"
+        "tests/behavior/service/test_streaming_silo_kafka.py",
+        "tests/behavior/service/test_streaming_container.py"
       ],
       "targets": {
         "behavior-service-silo-streaming": [
@@ -802,7 +804,8 @@
           "tests/behavior/service/test_streaming_silo.py"
         ],
         "behavior-service-silo-streaming": [
-          "tests/behavior/service/test_streaming_silo_kafka.py"
+          "tests/behavior/service/test_streaming_silo_kafka.py",
+          "tests/behavior/service/test_streaming_container.py"
         ]
       }
     },

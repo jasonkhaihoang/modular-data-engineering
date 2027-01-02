@@ -63,7 +63,8 @@ role/endpoint and DNS/TLS hostname via the same env names.
 - Service-backed UC/Trino/streaming/Airflow tests: Silo (`make test-service` sets the Silo env;
   governance overlay adds OIDC/JWT/Iceberg REST). Streaming RT/health/Trino coverage is in
   `tests/behavior/service/test_streaming_silo.py`, Kafka→bronze checkpoint restart in
-  `test_streaming_silo_kafka.py`, and Airflow runtime wiring in `test_airflow_silo.py`.
+  `test_streaming_silo_kafka.py`, block and recovery of the real ingest container in
+  `test_streaming_container.py`, and Airflow runtime wiring in `test_airflow_silo.py`.
 - `make demo-shipping` / `make demo-finance` verify UC tables use `s3://lake` locations and
   Trino `SHOW TABLES FROM <domain>_dev.gold` / `SELECT count(*)` reads Silo-backed gold.
 - Production STS live verification remains pending until the operator supplies the production
