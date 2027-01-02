@@ -25,7 +25,10 @@ def service(tmp_path, monkeypatch):
     """Run a service command with Spark and the wait for an operator replaced."""
     monkeypatch.setenv("STREAMING_HEALTH_DIR", str(tmp_path / "health"))
     seen = SimpleNamespace(waited=False, spark_stopped=False, lake=tmp_path / "lake")
-    fake_spark = SimpleNamespace(stop=lambda: setattr(seen, "spark_stopped", True))
+    fake_spark = SimpleNamespace(
+        stop=lambda: setattr(seen, "spark_stopped", True),
+        streams=SimpleNamespace(awaitAnyTermination=lambda: None),
+    )
     monkeypatch.setattr(cli, "get_spark", lambda *a, **k: fake_spark)
     monkeypatch.setattr(cli, "wait_until_stopped", lambda: setattr(seen, "waited", True))
 
@@ -52,7 +55,7 @@ def test_missing_contract_blocks_ingest(service, tmp_path, monkeypatch):
 
 
 def test_failing_gate_blocks_ingest_before_any_stream_starts(service, tmp_path, monkeypatch):
-    def fail(*_args):
+    def fail(*_args, **_kwargs):
         raise jobs.ConfigurationError("contract gate for vessels: KeyError: port")
 
     monkeypatch.setattr(jobs, "check_gates", fail)
@@ -60,6 +63,19 @@ def test_failing_gate_blocks_ingest_before_any_stream_starts(service, tmp_path, 
     service.run("ingest", "--domain", "shipping")
     status = read_status("shipping_stream_ingest", tmp_path / "health")
     assert (service.waited, service.spark_stopped, status["status"]) == (True, True, "blocked")
+
+
+def test_gate_failure_in_a_running_stream_blocks_ingest(service, tmp_path, monkeypatch):
+    def start(*_args, mistakes, **_kwargs):
+        mistakes.append(jobs.ConfigurationError("contract gate for voyages: KeyError: port"))
+        return [SimpleNamespace(name="voyages", isActive=False, exception=lambda: "text only")]
+
+    monkeypatch.setattr(jobs, "check_gates", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(jobs, "start_ingest", start)
+    service.run("ingest", "--domain", "shipping")
+    status = read_status("shipping_stream_ingest", tmp_path / "health")
+    assert (service.waited, service.spark_stopped, status["status"]) == (True, True, "blocked")
+    assert "voyages: KeyError: port" in status["error"]
 
 
 def test_invalid_trigger_blocks_transform(service, tmp_path):

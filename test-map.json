@@ -26,7 +26,8 @@
     },
     "behavior-streaming-ingest": {
       "tests": [
-        "tests/behavior/shell/test_streaming_ingest.py"
+        "tests/behavior/shell/test_streaming_ingest.py",
+        "tests/behavior/shell/test_streaming_gate_failure.py"
       ],
       "extra_args": []
     },
@@ -334,7 +335,8 @@
     {
       "id": "behavior-streaming-ingest-tests",
       "match": [
-        "tests/behavior/shell/test_streaming_ingest.py"
+        "tests/behavior/shell/test_streaming_ingest.py",
+        "tests/behavior/shell/test_streaming_gate_failure.py"
       ],
       "targets": {
         "behavior-streaming-ingest": [
@@ -779,7 +781,8 @@
           "tests/unit/test_io_boundaries.py"
         ],
         "behavior-streaming-ingest": [
-          "tests/behavior/shell/test_streaming_ingest.py"
+          "tests/behavior/shell/test_streaming_ingest.py",
+          "tests/behavior/shell/test_streaming_gate_failure.py"
         ],
         "behavior-streaming-rt": [
           "tests/behavior/streaming/test_streaming_rt.py",
@@ -809,7 +812,8 @@
           "tests/contract/test_avro_contracts.py"
         ],
         "behavior-streaming-ingest": [
-          "tests/behavior/shell/test_streaming_ingest.py"
+          "tests/behavior/shell/test_streaming_ingest.py",
+          "tests/behavior/shell/test_streaming_gate_failure.py"
         ],
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-streaming": [
@@ -1009,7 +1013,8 @@
           "tests/behavior/shell/test_bronze.py"
         ],
         "behavior-streaming-ingest": [
-          "tests/behavior/shell/test_streaming_ingest.py"
+          "tests/behavior/shell/test_streaming_ingest.py",
+          "tests/behavior/shell/test_streaming_gate_failure.py"
         ],
         "behavior-pipeline-e2e-shipping": "default",
         "behavior-pipeline-e2e-streaming": "default"

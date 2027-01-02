@@ -388,7 +388,8 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
 - **Blocked streaming services:** `streaming.jobs.supervise` separates configuration
   mistakes (`ConfigurationError`: report `blocked`, wait for an operator) from outages and
   crashes (exit, Compose restarts). Compose cannot tell them apart by exit code under
-  `restart: unless-stopped`, so a blocked service stays up. Defends AC-36.
+  `restart: unless-stopped`, so a blocked service stays up. A gate error inside a micro-batch is recorded
+  by the ingest shell, because Spark only keeps its text. Defends AC-36, AC-37.
 - **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers trigger
   bounds, native Iceberg sink config, single-writer ownership and no UniForm
   lag; `tests/unit/test_rt_sql.py` covers RT product SQL logic on temp views;

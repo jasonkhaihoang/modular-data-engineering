@@ -39,6 +39,8 @@ SOURCE_FILE = "_source_file"
 CDC_OP = "_cdc_op"
 CDC_TS_MS = "_cdc_ts_ms"
 
+KAFKA_COLUMNS = "topic string, partition int, offset long, key binary, value binary"
+
 QUARANTINE_COLUMNS = [
     "topic",
     "partition",
@@ -250,28 +252,7 @@ def split_cdc_batch(
         "_cdc_ts_ms",
     )
     row_columns = [f.name for f in schema.fields]
-    try:
-        valid, rejected = gate(rows, contract_name)
-    except Exception as exc:  # ContractBreach: schema drift is a stream-level reject
-        breach = rows.select(
-            "topic",
-            "partition",
-            "offset",
-            "key",
-            "payload",
-            F.lit(f"contract_breach:{type(exc).__name__}").alias("reason_code"),
-        )
-        quarantine = poison_q.unionByName(_quarantine_rows(breach, source_table, stamp, "reason_code"))
-        empty = rows.limit(0).select(
-            *row_columns,
-            F.lit(None).cast("string").alias(CDC_OP),
-            F.lit(None).cast("long").alias(CDC_TS_MS),
-        )
-        empty = empty.withColumn(INGEST_TS, F.lit(stamp)).withColumn(
-            SOURCE_FILE, F.lit(source_table)
-        )
-        return empty, quarantine
-
+    valid, rejected = gate(rows, contract_name)
     valid = valid.withColumn(INGEST_TS, F.lit(stamp)).withColumn(
         SOURCE_FILE, F.lit(source_table)
     )
@@ -345,6 +326,10 @@ def run_bronze_micro_batch(
     )
     valid = valid.cache()
     quarantine = quarantine.cache()
+    # Evaluate both before writing either: if the gate's result cannot be computed, no part
+    # of the batch may be saved, or a replay after the fix would skip it as already written.
+    valid.count()
+    quarantine.count()
     write_bronze_batch(
         valid,
         quarantine,

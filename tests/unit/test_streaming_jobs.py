@@ -31,7 +31,7 @@ def _query(name="q", *, active=False, error=None):
     )
 
 
-def _run(start, heartbeat, *, available_now=True, wait=None, **kwargs):
+def _run(start, heartbeat, *, available_now=True, wait=None, mistakes=(), **kwargs):
     spark = SimpleNamespace(streams=SimpleNamespace(awaitAnyTermination=lambda: None))
     return jobs.supervise(
         heartbeat,
@@ -42,6 +42,7 @@ def _run(start, heartbeat, *, available_now=True, wait=None, **kwargs):
             checkpoint_root="cp",
             available_now=available_now,
             timeout=1.0,
+            mistakes=mistakes,
             **kwargs,
         ),
         available_now=available_now,
@@ -135,16 +136,35 @@ def _broken_gate(df, _name):
     [
         (["vessels"], _broken_gate, "vessels.*FileNotFoundError.*source_x.yaml"),
         (["vessels"], lambda df, _n: (df.select("nope"), df), "vessels.*nope"),
+        # passes on contract columns alone, but drops the CDC columns a batch carries
+        (["vessels"], lambda df, _n: (df.select("vessel_id"), df), "vessels.*_cdc_op"),
         (["vessels", "voyages"], _accept_all, "voyages.*no schema entry"),
     ],
 )
 def test_gate_check_reports_the_entity_and_the_mistake(spark, entities, gate, message):
     contract = jobs.SourceContract(name="source_x", content=CONTRACT, gate=gate)
     with pytest.raises(jobs.ConfigurationError, match=message):
-        jobs.check_gates(spark, contract, entities)
+        jobs.check_gates(spark, contract, entities, domain="shipping")
 
 
 @pytest.mark.tc("TC-103")
 def test_gate_check_passes_for_working_gates(spark):
     contract = jobs.SourceContract(name="source_x", content=CONTRACT, gate=_accept_all)
-    jobs.check_gates(spark, contract, ["vessels"])
+    jobs.check_gates(spark, contract, ["vessels"], domain="shipping")
+
+
+@pytest.mark.tc("TC-104")
+def test_service_is_not_reported_as_running_while_it_shuts_down_after_a_failure():
+    heartbeat = FakeHeartbeat()
+    mistake = jobs.ConfigurationError("gate")
+    with pytest.raises(jobs.ConfigurationError):
+        jobs.run_service(
+            SimpleNamespace(streams=SimpleNamespace(awaitAnyTermination=lambda: None)),
+            heartbeat,
+            lambda: [_query("a", error="boom")],
+            checkpoint_root="cp",
+            available_now=False,
+            timeout=1.0,
+            mistakes=[mistake],
+        )
+    assert [event[0] for event in heartbeat.events] == ["running", "stopping"]

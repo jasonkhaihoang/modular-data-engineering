@@ -172,6 +172,7 @@ def run_bronze_job(args) -> dict:
             spark,
             store,
             entities=[args.entity],
+            mistakes=[],
             checkpoint_root=checkpoint_root,
             **_ingest_options(args),
         )
@@ -256,13 +257,14 @@ def _ingest(args, heartbeat: health.Heartbeat) -> dict:
     with jobs.configuration():
         options = _ingest_options(args)
         entities = sorted(_bindings(args.domain)[1])
+    mistakes: list[jobs.ConfigurationError] = []
     spark = get_spark(
         f"mde-{heartbeat.job}",
         extra_packages=[KAFKA_SPARK_PACKAGE],
         extra_conf={**UTC_CONF, **GRACEFUL_STOP_CONF},
     )
     try:
-        jobs.check_gates(spark, options["contract"], entities)
+        jobs.check_gates(spark, options["contract"], entities, domain=args.domain)
         root = _lake_root(args)
         checkpoint_root = _checkpoint_root(args, args.domain, root)
         store = DeltaStore(spark, AddressLayout(args.domain, root))
@@ -270,11 +272,17 @@ def _ingest(args, heartbeat: health.Heartbeat) -> dict:
             spark,
             heartbeat,
             lambda: jobs.start_ingest(
-                spark, store, entities=entities, checkpoint_root=checkpoint_root, **options
+                spark,
+                store,
+                entities=entities,
+                mistakes=mistakes,
+                checkpoint_root=checkpoint_root,
+                **options,
             ),
             checkpoint_root=checkpoint_root,
             available_now=args.available_now,
             timeout=args.timeout,
+            mistakes=mistakes,
         )
     finally:
         spark.stop()
@@ -314,6 +322,7 @@ def _transform(args, heartbeat: health.Heartbeat) -> dict:
             checkpoint_root=checkpoint_root,
             available_now=args.available_now,
             timeout=args.timeout,
+            mistakes=(),
             report=lambda: {
                 "products": sorted(products),
                 "tables": tables,

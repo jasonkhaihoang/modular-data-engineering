@@ -14,7 +14,7 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
   # fix the contract, gate or setting, then:
   make stream-restart DOMAIN=shipping MODE=ingest
   ```
-  No data was written, so the service continues from its last checkpoint. Changes to command-line flags or environment variables need `make streaming-jobs-up` instead, because a restart keeps the old container settings. Invalid command-line arguments and missing storage settings are found before the service can report a status, so they still exit and restart.
+  The same happens when a contract gate fails while a stream is running. The failed batch was not written, so the service continues from its last checkpoint. Changes to command-line flags or environment variables need `make streaming-jobs-up` instead, because a restart keeps the old container settings. Invalid command-line arguments and missing storage settings are found before the service can report a status, so they still exit and restart.
 - Stalled-but-alive process: Grafana/health heartbeat goes stale; restart manually with:
   ```bash
   make stream-restart DOMAIN=shipping MODE=ingest
@@ -25,7 +25,7 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
 
 ## Health and checks
 
-- Streaming services write heartbeat/status JSON under `<LAKE_ROOT>/_ops/streaming/<job>.json` on the Silo lake root (or `STREAMING_HEALTH_DIR` when set), refreshed independently of micro-batches (`starting`, `running`, `blocked`, `stopped` or `failed`; only `running` is healthy); `make stream-status` prints them and container healthchecks run `python -m data_platform.streaming.health_cli --job <job> --max-age 120`.
+- Streaming services write heartbeat/status JSON under `<LAKE_ROOT>/_ops/streaming/<job>.json` on the Silo lake root (or `STREAMING_HEALTH_DIR` when set), refreshed independently of micro-batches (`starting`, `running`, `stopping`, `blocked`, `stopped` or `failed`; only `running` is healthy); `make stream-status` prints them and container healthchecks run `python -m data_platform.streaming.health_cli --job <job> --max-age 120`.
 - Grafana monitors streaming heartbeat/checkpoint/health via the minimal health surface; batch DAG status remains in Airflow.
 - Freshness/quarantine checks come from `run_verify` and streaming status; quarantine tables remain restricted at UC (not analyst-visible).
 
