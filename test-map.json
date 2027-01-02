@@ -1107,6 +1107,9 @@
         "dbt/shipping/profiles.yml"
       ],
       "targets": {
+        "unit-contract": [
+          "tests/unit/test_domain_rules.py"
+        ],
         "behavior-dbt-shipping-silver": [
           "tests/behavior/dbt/test_shipping_silver.py"
         ],
@@ -1120,6 +1123,9 @@
         "dbt/finance/tests/**"
       ],
       "targets": {
+        "unit-contract": [
+          "tests/unit/test_domain_rules.py"
+        ],
         "behavior-dbt-finance-gold": [
           "tests/behavior/dbt/test_finance_gold.py"
         ],
@@ -1135,6 +1141,9 @@
         "dbt/finance/profiles.yml"
       ],
       "targets": {
+        "unit-contract": [
+          "tests/unit/test_domain_rules.py"
+        ],
         "behavior-dbt-finance-silver": [
           "tests/behavior/dbt/test_finance_silver.py"
         ],
