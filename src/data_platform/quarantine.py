@@ -11,6 +11,7 @@ REJECT_COLUMNS = ["reason_code", "rejected_at", "source_table"]
 def quarantine_frame(
     rejected: DataFrame, source_table: str, now: datetime | None = None
 ) -> DataFrame:
+    """Add the reject columns to rejected rows."""
     missing = [c for c in REJECT_COLUMNS if c not in rejected.columns]
     out = rejected
     if "reason_code" in missing:
