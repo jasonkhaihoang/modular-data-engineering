@@ -384,6 +384,10 @@ internals, or Spark/Delta/UC/Trino/Kafka internals beyond ADR/TC requirements.
   micro-batch gate/quarantine/checkpoint replay for both wire framings;
   `tests/behavior/service/test_kafka_cdc.py` + `tests/behavior/service/test_avro_registry.py` cover
   live Kafka/Apicurio outcomes. Defends AC-21, AC-22.
+- **Blocked streaming services:** `streaming.jobs.supervise` separates configuration
+  mistakes (`ConfigurationError`: report `blocked`, wait for an operator) from outages and
+  crashes (exit, Compose restarts). Compose cannot tell them apart by exit code under
+  `restart: unless-stopped`, so a blocked service stays up. Defends AC-36.
 - **Near-real-time products:** `tests/unit/test_streaming_rt.py` covers trigger
   bounds, native Iceberg sink config, single-writer ownership and no UniForm
   lag; `tests/unit/test_rt_sql.py` covers RT product SQL logic on temp views;

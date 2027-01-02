@@ -5,7 +5,9 @@ The CLI entrypoint supplies Spark, the store, the sink and every location.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import logging
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,9 +18,26 @@ from data_platform.io.layout import AddressLayout
 from data_platform.io.object_store import ObjectStore
 from data_platform.io.table_store import TableStore
 from data_platform.streaming.health import Heartbeat
-from data_platform.streaming.ingest import stream_bronze
+from data_platform.streaming.ingest import spark_schema_from_contract, stream_bronze
 from data_platform.streaming.rt import RtProduct, stream_rt
 from data_platform.streaming.rt_sink import RtSink
+
+
+logger = logging.getLogger(__name__)
+
+
+class ConfigurationError(Exception):
+    """A mistake in contracts, gates or settings that needs a person to fix it."""
+
+
+@contextmanager
+def configuration(what: str = "") -> Iterator[None]:
+    """Report any failure inside the block as a configuration mistake."""
+    try:
+        yield
+    except Exception as exc:
+        prefix = f"{what}: " if what else ""
+        raise ConfigurationError(f"{prefix}{type(exc).__name__}: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -28,6 +47,15 @@ class SourceContract:
     name: str
     content: Mapping
     gate: Callable
+
+
+def check_gates(spark: SparkSession, contract: SourceContract, entities: Iterable[str]) -> None:
+    """Run each entity's gate on an empty table, so a mistake shows before any stream starts."""
+    for entity in entities:
+        with configuration(f"contract gate for {entity}"):
+            schema = spark_schema_from_contract(contract.content, entity)
+            valid, _rejected = contract.gate(spark.createDataFrame([], schema), contract.name)
+            valid.select(*schema.names)
 
 
 def bronze_checkpoint(root: str | Path, entity: str) -> str | Path:
@@ -122,18 +150,41 @@ def run_service(
     timeout: float,
     report: Callable[[], dict] = dict,
 ) -> dict:
-    """Start queries, keep the heartbeat truthful until they end, and return the report."""
+    """Start queries, report them as running until they end, and return the report."""
+    queries = start()
+    names = [query.name for query in queries]
+    heartbeat.update(status="running", queries=names, checkpoint_root=str(checkpoint_root))
+    if available_now:
+        for query in queries:
+            query.awaitTermination(timeout)
+    else:
+        _await_queries(spark, queries)
+    return {"queries": names, "checkpoint_root": str(checkpoint_root), **report()}
+
+
+def supervise(
+    heartbeat: Heartbeat,
+    run: Callable[[], dict],
+    *,
+    available_now: bool,
+    wait: Callable[[], None],
+) -> dict:
+    """Run a service and record how it ends.
+
+    A configuration mistake cannot fix itself, so a continuous service reports
+    `blocked` and waits for an operator: exiting would make Compose restart it in
+    a loop. Every other failure is raised, so the process exits and is restarted.
+    """
     try:
-        queries = start()
-        names = [query.name for query in queries]
-        heartbeat.update(queries=names, checkpoint_root=str(checkpoint_root))
-        if available_now:
-            for query in queries:
-                query.awaitTermination(timeout)
-        else:
-            _await_queries(spark, queries)
-        heartbeat.stop(status="stopped")
-        return {"queries": names, "checkpoint_root": str(checkpoint_root), **report()}
+        result = run()
     except Exception as exc:
-        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
+        if isinstance(exc, ConfigurationError) and not available_now:
+            logger.error("blocked by a configuration mistake, waiting for a restart", exc_info=True)
+            heartbeat.update(status="blocked", error=str(exc), queries=[])
+            wait()
+            return {"status": "blocked", "error": str(exc)}
+        error = str(exc) if isinstance(exc, ConfigurationError) else f"{type(exc).__name__}: {exc}"
+        heartbeat.stop(status="failed", error=error)
         raise
+    heartbeat.stop(status="stopped")
+    return result

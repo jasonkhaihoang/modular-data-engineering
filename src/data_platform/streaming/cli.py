@@ -21,6 +21,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
+import sys
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 
@@ -42,6 +45,7 @@ from data_platform.streaming.iceberg import (
 from data_platform.streaming.iceberg_rt_sink import IcebergRtSink
 from data_platform.streaming.ingest import BRONZE_TRIGGER
 from data_platform.streaming.jobs import SourceContract
+from data_platform.streaming.rt import validate_trigger_minutes
 
 UTC_CONF = {"spark.sql.session.timeZone": "UTC"}
 GRACEFUL_STOP_CONF = {"spark.sql.streaming.stopGracefullyOnShutdown": "true"}
@@ -224,53 +228,77 @@ def _service_job_name(domain: str, mode: str) -> str:
     return f"{domain}_stream_{mode}"
 
 
+def wait_until_stopped() -> None:
+    """Wait for SIGTERM (`docker stop`), which a container's main process ignores by default."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    while True:
+        signal.pause()
+
+
+def _run_service(args, mode: str, run: Callable[[health.Heartbeat], dict]) -> dict:
+    job = _service_job_name(args.domain, mode)
+    heartbeat = _heartbeat(args, job, mode)
+    result = jobs.supervise(
+        heartbeat,
+        lambda: run(heartbeat),
+        available_now=args.available_now,
+        wait=wait_until_stopped,
+    )
+    return {"job": job, "domain": args.domain, "mode": mode, **result}
+
+
 def run_ingest_service(args) -> dict:
     """Long-running `<domain>_stream_ingest` service: all domain CDC entities → bronze."""
-    job = _service_job_name(args.domain, "ingest")
-    options = _ingest_options(args)
+    return _run_service(args, "ingest", lambda heartbeat: _ingest(args, heartbeat))
+
+
+def _ingest(args, heartbeat: health.Heartbeat) -> dict:
+    with jobs.configuration():
+        options = _ingest_options(args)
+        entities = sorted(_bindings(args.domain)[1])
     spark = get_spark(
-        f"mde-{job}",
+        f"mde-{heartbeat.job}",
         extra_packages=[KAFKA_SPARK_PACKAGE],
         extra_conf={**UTC_CONF, **GRACEFUL_STOP_CONF},
     )
     try:
-        heartbeat = _heartbeat(args, job, "ingest")
+        jobs.check_gates(spark, options["contract"], entities)
         root = _lake_root(args)
         checkpoint_root = _checkpoint_root(args, args.domain, root)
         store = DeltaStore(spark, AddressLayout(args.domain, root))
-        result = jobs.run_service(
+        return jobs.run_service(
             spark,
             heartbeat,
             lambda: jobs.start_ingest(
-                spark,
-                store,
-                entities=sorted(_bindings(args.domain)[1]),
-                checkpoint_root=checkpoint_root,
-                **options,
+                spark, store, entities=entities, checkpoint_root=checkpoint_root, **options
             ),
             checkpoint_root=checkpoint_root,
             available_now=args.available_now,
             timeout=args.timeout,
         )
-        return {"job": job, "domain": args.domain, "mode": "ingest", **result}
     finally:
         spark.stop()
 
 
 def run_transform_service(args) -> dict:
     """Long-running `<domain>_stream_transform` service: all domain CDF → *_rt products."""
-    products = _bindings(args.domain)[4]
-    job = _service_job_name(args.domain, "transform")
-    warehouse = _warehouse(args)
-    spark = _iceberg_spark(args, f"mde-{job}", warehouse, GRACEFUL_STOP_CONF)
+    return _run_service(args, "transform", lambda heartbeat: _transform(args, heartbeat))
+
+
+def _transform(args, heartbeat: health.Heartbeat) -> dict:
+    with jobs.configuration():
+        products = _bindings(args.domain)[4]
+        warehouse = _warehouse(args)
+        if args.trigger_minutes is not None:
+            validate_trigger_minutes(args.trigger_minutes)
+    spark = _iceberg_spark(args, f"mde-{heartbeat.job}", warehouse, GRACEFUL_STOP_CONF)
     try:
-        heartbeat = _heartbeat(args, job, "transform")
         root = _lake_root(args)
         checkpoint_root = _checkpoint_root(args, args.domain, root)
         object_store = _object_store_for(checkpoint_root)
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
         tables = {name: sink.table_name(products[name]) for name in sorted(products)}
-        result = jobs.run_service(
+        return jobs.run_service(
             spark,
             heartbeat,
             lambda: jobs.start_transform(
@@ -292,7 +320,6 @@ def run_transform_service(args) -> dict:
                 "rows": {name: spark.table(table).count() for name, table in tables.items()},
             },
         )
-        return {"job": job, "domain": args.domain, "mode": "transform", **result}
     finally:
         spark.stop()
 

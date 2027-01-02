@@ -57,11 +57,32 @@ def test_heartbeat_updates_independently(tmp_path):
     heartbeat.update(checkpoint_lag=3, active_queries=2)
     heartbeat.stop(status="stopped")
     final = read_status("finance_stream_transform", tmp_path)
-    assert first["status"] == "running"
+    assert first["status"] == "starting"
     assert final["status"] == "stopped"
     assert final["checkpoint_lag"] == 3
     assert final["active_queries"] == 2
     assert final["heartbeat_at"] >= first["heartbeat_at"]
+
+
+@pytest.mark.tc("TC-103")
+def test_blocked_status_keeps_its_error_while_the_heartbeat_continues(tmp_path, monkeypatch):
+    monkeypatch.setenv("STREAMING_HEALTH_DIR", str(tmp_path))
+    job = "shipping_stream_ingest"
+    heartbeat = Heartbeat(job, domain="shipping", mode="ingest", interval=0.01, root=tmp_path)
+    heartbeat.start()
+    try:
+        assert health_main(["--job", job]) == 1  # not healthy until the checks pass
+        heartbeat.update(status="running", queries=["q"])
+        assert health_main(["--job", job]) == 0
+        heartbeat.update(status="blocked", error="KeyError: teu", queries=[])
+        first = read_status(job, tmp_path)
+        while read_status(job, tmp_path)["heartbeat_at"] == first["heartbeat_at"]:
+            threading.Event().wait(0.01)
+        later = read_status(job, tmp_path)
+        assert (later["status"], later["error"]) == ("blocked", "KeyError: teu")
+        assert health_main(["--job", job]) == 1
+    finally:
+        heartbeat.stop()
 
 
 @pytest.mark.tc("TC-83", "TC-94")
@@ -203,9 +224,10 @@ def test_object_store_follows_checkpoint_location(command, monkeypatch, tmp_path
         seen.append(directory)
         raise Reached
 
+    heartbeat = Namespace(job=command, stop=lambda **_fields: None)
     monkeypatch.setattr(cli, "_object_store_for", record)
     monkeypatch.setattr(cli, "get_spark", lambda *a, **k: Namespace(stop=lambda: None))
-    monkeypatch.setattr(cli.health, "Heartbeat", lambda *a, **k: Namespace(start=lambda: None))
+    monkeypatch.setattr(cli.health, "Heartbeat", lambda *a, **k: Namespace(start=lambda: heartbeat))
     monkeypatch.setattr(cli.health, "health_dir", lambda: seen.append("health") or tmp_path)
     flag = "--checkpoint" if command == "rt" else "--checkpoint-root"
     argv = [command, "--domain", "shipping", "--lake-root", str(tmp_path), flag, "s3a://lake/cp"]

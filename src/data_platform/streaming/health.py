@@ -129,6 +129,9 @@ def status_is_fresh(
 class Heartbeat:
     """Background heartbeat independent of micro-batch completion.
 
+    The status is `starting` until the service reports `running`; only `running`
+    is healthy.
+
     Status writes are best effort: a failed write is logged and retried on the
     next interval, and never stops the stream or hides its error. Writes are
     serialized so a late heartbeat cannot replace the final status.
@@ -151,13 +154,13 @@ class Heartbeat:
         self.root = root
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._state: dict = {"mode": mode}
+        self._state: dict = {"mode": mode, "status": "starting"}
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._store = store
 
     def start(self) -> "Heartbeat":
-        self._write(status="running")
+        self._write()
         self._thread = threading.Thread(target=self._run, name=f"heartbeat-{self.job}", daemon=True)
         self._thread.start()
         return self
@@ -165,19 +168,21 @@ class Heartbeat:
     def update(self, **fields) -> None:
         with self._lock:
             self._state.update(fields)
-        self._write(status=self._state.get("status", "running"))
+        self._write()
 
     def stop(self, *, status: str = "stopped", error: str | None = None) -> None:
         self._stop.set()
-        self._write(status=status, error=error, final=True)
+        with self._lock:
+            self._state.update(status=status, error=error)
+        self._write(final=True)
         if self._thread is not None:
             self._thread.join(timeout=2)
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
-            self._write(status=self._state.get("status", "running"))
+            self._write()
 
-    def _write(self, *, status: str, error: str | None = None, final: bool = False) -> None:
+    def _write(self, *, final: bool = False) -> None:
         with self._write_lock:
             if self._stop.is_set() and not final:
                 return
@@ -186,9 +191,7 @@ class Heartbeat:
             try:
                 write_status(
                     self.job,
-                    status=status,
                     domain=self.domain,
-                    error=error,
                     root=self.root,
                     store=self._store,
                     **state,
