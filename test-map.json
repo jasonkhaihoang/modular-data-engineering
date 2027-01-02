@@ -768,7 +768,8 @@
         ],
         "behavior-streaming-rt": [
           "tests/behavior/streaming/test_streaming_rt.py",
-          "tests/behavior/streaming/test_streaming_rt_job.py"
+          "tests/behavior/streaming/test_streaming_rt_job.py",
+          "tests/behavior/streaming/test_gate_failure.py"
         ],
         "behavior-pipeline-e2e-streaming": "default",
         "behavior-service-streaming": [

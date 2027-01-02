@@ -14,7 +14,7 @@ Minimal M5 operations baseline. Full lineage, alert routing, backup/DR and maint
   # fix the contract, gate or setting, then:
   make stream-restart DOMAIN=shipping MODE=ingest
   ```
-  No data was written, so the service continues from its last checkpoint. Changes to command-line flags or environment variables need `make streaming-jobs-up` instead, because a restart keeps the old container settings. Invalid command-line arguments and missing storage settings are found before the service can report a status, so they still exit and restart.
+  The same happens when a contract gate fails while a stream is running. The failed batch was not written, so the service continues from its last checkpoint. Changes to command-line flags or environment variables need `make streaming-jobs-up` instead, because a restart keeps the old container settings. Invalid command-line arguments and missing storage settings are found before the service can report a status, so they still exit and restart.
 - Stalled-but-alive process: Grafana/health heartbeat goes stale; restart manually with:
   ```bash
   make stream-restart DOMAIN=shipping MODE=ingest

@@ -6,7 +6,7 @@ The CLI entrypoint supplies Spark, the store, the sink and every location.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,6 +61,20 @@ def check_gates(spark: SparkSession, contract: SourceContract, entities: Iterabl
             valid.select(*schema.names)
 
 
+def _recording_gate(gate: Callable, entity: str, mistakes: list[ConfigurationError]) -> Callable:
+    """Keep the error a gate raises: Spark reports a failed micro-batch only as text."""
+
+    def recorded(rows, contract_name):
+        try:
+            with configuration(f"contract gate for {entity}"):
+                return gate(rows, contract_name)
+        except ConfigurationError as exc:
+            mistakes.append(exc)
+            raise
+
+    return recorded
+
+
 def bronze_checkpoint(root: str | Path, entity: str) -> str | Path:
     return storage.join_path(root, f"{entity}-bronze")
 
@@ -76,13 +90,14 @@ def start_ingest(
     domain: str,
     entities: Iterable[str],
     contract: SourceContract,
+    mistakes: list[ConfigurationError],
     checkpoint_root: str | Path,
     bootstrap: str,
     trigger: str,
     available_now: bool,
     starting_offsets: str,
 ) -> list:
-    """Start one Kafka CDC → bronze query per entity."""
+    """Start one Kafka CDC → bronze query per entity; gate failures are added to `mistakes`."""
     return [
         stream_bronze(
             spark,
@@ -91,7 +106,7 @@ def start_ingest(
             entity=entity,
             contract=contract.content,
             contract_name=contract.name,
-            gate=contract.gate,
+            gate=_recording_gate(contract.gate, entity, mistakes),
             checkpoint_dir=bronze_checkpoint(checkpoint_root, entity),
             bootstrap=bootstrap,
             trigger=trigger,
@@ -152,16 +167,25 @@ def run_service(
     available_now: bool,
     timeout: float,
     report: Callable[[], dict] = dict,
+    mistakes: Sequence[ConfigurationError] = (),
 ) -> dict:
-    """Start queries, report them as running until they end, and return the report."""
+    """Start queries, report them as running until they end, and return the report.
+
+    If a query fails after something was added to `mistakes`, raise that mistake.
+    """
     queries = start()
     names = [query.name for query in queries]
     heartbeat.update(status="running", queries=names, checkpoint_root=str(checkpoint_root))
-    if available_now:
-        for query in queries:
-            query.awaitTermination(timeout)
-    else:
-        _await_queries(spark, queries)
+    try:
+        if available_now:
+            for query in queries:
+                query.awaitTermination(timeout)
+        else:
+            _await_queries(spark, queries)
+    except Exception as exc:
+        if mistakes:
+            raise mistakes[0] from exc
+        raise
     return {"queries": names, "checkpoint_root": str(checkpoint_root), **report()}
 
 

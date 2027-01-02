@@ -172,6 +172,7 @@ def run_bronze_job(args) -> dict:
             spark,
             store,
             entities=[args.entity],
+            mistakes=[],
             checkpoint_root=checkpoint_root,
             **_ingest_options(args),
         )
@@ -256,6 +257,7 @@ def _ingest(args, heartbeat: health.Heartbeat) -> dict:
     with jobs.configuration():
         options = _ingest_options(args)
         entities = sorted(_bindings(args.domain)[1])
+    mistakes: list[jobs.ConfigurationError] = []
     spark = get_spark(
         f"mde-{heartbeat.job}",
         extra_packages=[KAFKA_SPARK_PACKAGE],
@@ -270,11 +272,17 @@ def _ingest(args, heartbeat: health.Heartbeat) -> dict:
             spark,
             heartbeat,
             lambda: jobs.start_ingest(
-                spark, store, entities=entities, checkpoint_root=checkpoint_root, **options
+                spark,
+                store,
+                entities=entities,
+                mistakes=mistakes,
+                checkpoint_root=checkpoint_root,
+                **options,
             ),
             checkpoint_root=checkpoint_root,
             available_now=args.available_now,
             timeout=args.timeout,
+            mistakes=mistakes,
         )
     finally:
         spark.stop()

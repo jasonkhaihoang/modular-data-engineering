@@ -250,28 +250,7 @@ def split_cdc_batch(
         "_cdc_ts_ms",
     )
     row_columns = [f.name for f in schema.fields]
-    try:
-        valid, rejected = gate(rows, contract_name)
-    except Exception as exc:  # ContractBreach: schema drift is a stream-level reject
-        breach = rows.select(
-            "topic",
-            "partition",
-            "offset",
-            "key",
-            "payload",
-            F.lit(f"contract_breach:{type(exc).__name__}").alias("reason_code"),
-        )
-        quarantine = poison_q.unionByName(_quarantine_rows(breach, source_table, stamp, "reason_code"))
-        empty = rows.limit(0).select(
-            *row_columns,
-            F.lit(None).cast("string").alias(CDC_OP),
-            F.lit(None).cast("long").alias(CDC_TS_MS),
-        )
-        empty = empty.withColumn(INGEST_TS, F.lit(stamp)).withColumn(
-            SOURCE_FILE, F.lit(source_table)
-        )
-        return empty, quarantine
-
+    valid, rejected = gate(rows, contract_name)
     valid = valid.withColumn(INGEST_TS, F.lit(stamp)).withColumn(
         SOURCE_FILE, F.lit(source_table)
     )
