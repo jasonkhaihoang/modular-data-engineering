@@ -27,12 +27,16 @@ FINDING = {
 }
 
 
-def _render(raw: str) -> str:
+def _module():
     spec = importlib.util.spec_from_file_location("ai_review", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.render_review(raw)
+    return module
+
+
+def _render(raw: str) -> str:
+    return _module().render_review(raw)
 
 
 def _review(**overrides: object) -> str:
@@ -42,6 +46,7 @@ def _review(**overrides: object) -> str:
         "summary": "Adds a rule.",
         "problems": [],
         "improvements": [],
+        "linked_issues": [],
         "criteria": [],
     }
     return json.dumps(review | overrides)
@@ -116,6 +121,12 @@ def test_comment_cannot_notify_people_and_fits_the_github_limit():
     comment = _render(_review(summary="@someone " + "x" * 90_000))
     assert "@someone" not in comment
     assert len(comment) <= 65_000
+    assert "This review was cut" in comment
+
+
+def test_linked_issue_without_criteria_is_stated_not_hidden():
+    comment = _render(_review(linked_issues=[7]))
+    assert "No acceptance criteria reported for #7." in comment
 
 
 def test_command_renders_the_review_from_the_environment():
@@ -145,6 +156,10 @@ def _workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text())
 
 
+def _claude_step(job: dict) -> dict:
+    return next(s for s in job["steps"] if "claude-code-action" in s.get("uses", ""))
+
+
 def test_workflow_runs_for_ready_same_repo_prs_only():
     workflow = _workflow("ai-review.yml")
     # YAML 1.1 reads the bare key `on` as True.
@@ -160,30 +175,43 @@ def test_claude_job_is_read_only_and_only_the_comment_job_can_write_to_the_pr():
     assert set(review["permissions"].values()) == {"read"}
     assert comment["permissions"] == {"contents": "read", "pull-requests": "write"}
     assert review["timeout-minutes"] and comment["timeout-minutes"]
-    action = next(s for s in review["steps"] if "claude-code-action" in s.get("uses", ""))
+    action = _claude_step(review)
     # Without an explicit token the action uses the Claude App token, which can push.
     assert action["with"]["github_token"] == "${{ github.token }}"
+    # The action's default mode may approve tools that are not on the allowed list.
+    assert "--permission-mode default" in action["with"]["claude_args"]
+    assert '--disallowedTools "Edit,Write,NotebookEdit"' in action["with"]["claude_args"]
     assert not any("claude-code-action" in s.get("uses", "") for s in comment["steps"])
+
+
+def test_branches_older_than_the_workflow_still_get_its_guide_and_script():
+    # The default ref is the PR merged into its base; the head alone may lack both files.
+    for job in _workflow("ai-review.yml")["jobs"].values():
+        checkout = next(s for s in job["steps"] if "checkout" in s.get("uses", ""))
+        assert "ref" not in checkout["with"]
+
+
+def test_claude_times_out_before_the_job_so_the_reason_can_be_reported():
+    review = _workflow("ai-review.yml")["jobs"]["review"]
+    assert _claude_step(review)["timeout-minutes"] < review["timeout-minutes"]
 
 
 def test_output_schema_matches_what_the_renderer_accepts():
     review = _workflow("ai-review.yml")["jobs"]["review"]
-    action = next(s for s in review["steps"] if "claude-code-action" in s.get("uses", ""))
+    action = _claude_step(review)
     match = re.search(r"--json-schema '(.+?)'", action["with"]["claude_args"], re.S)
     assert match is not None
     schema = json.loads(match.group(1))
     assert set(schema["required"]) == set(json.loads(_review()))
-    assert set(schema["properties"]["problems"]["items"]["required"]) == set(FINDING)
-    assert schema["properties"]["criteria"]["items"]["properties"]["status"]["enum"] == [
-        "met",
-        "not met",
-        "not verifiable",
-    ]
+    module = _module()
+    for field in ("problems", "improvements"):
+        assert schema["properties"][field]["items"]["required"] == list(module.FINDING_FIELDS)
+    statuses = schema["properties"]["criteria"]["items"]["properties"]["status"]["enum"]
+    assert statuses == list(module.CRITERION_STATUSES) == ["met", "not met", "not verifiable"]
 
 
 def test_requested_reviews_follow_the_same_guide_and_verdicts():
-    steps = _workflow("claude.yml")["jobs"]["claude"]["steps"]
-    action = next(s for s in steps if "claude-code-action" in s.get("uses", ""))
+    action = _claude_step(_workflow("claude.yml")["jobs"]["claude"])
     assert ".github/ai-review.md" in action["with"]["claude_args"]
     assert ".github/ai-review.md" in (WORKFLOWS / "ai-review.yml").read_text()
     for verdict in VERDICTS:

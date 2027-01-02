@@ -54,6 +54,7 @@ def _criteria(items: list[dict]) -> list[str]:
 
 def _compose(review: dict) -> str:
     problems, criteria = review["problems"], review["criteria"]
+    linked_issues = review["linked_issues"]
     if review["completed"] is not True:
         verdict = "Could not review"
         intro = str(review["incomplete_reason"]).strip() or NO_OUTPUT
@@ -70,6 +71,9 @@ def _compose(review: dict) -> str:
     ]
     if criteria:
         parts += ["### Linked issue criteria", "\n".join(_criteria(criteria))]
+    elif linked_issues:
+        issues = ", ".join(f"#{number}" for number in linked_issues)
+        parts += ["### Linked issue criteria", f"No acceptance criteria reported for {issues}."]
     return "\n\n".join(part for part in parts if part)
 
 
@@ -84,6 +88,8 @@ def render_review(raw: str, error: str = "") -> str:
     # A zero-width space stops names in the review from notifying people.
     body = body.replace("@", "@\u200b")
     footer = "\n\n_Advisory only: this verdict does not approve or block the pull request._"
+    if len(body) + len(footer) > MAX_COMMENT:
+        footer = "\n\n**This review was cut because it is too long for one comment.**" + footer
     return body[: MAX_COMMENT - len(footer)] + footer
 
 
