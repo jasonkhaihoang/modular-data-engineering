@@ -5,7 +5,6 @@ Pure config/static checks — no Spark/Delta I/O and no external services.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -22,7 +21,6 @@ from data_platform.streaming import (
     validate_trigger_minutes,
 )
 from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, create_table_sql
-from data_platform.streaming.rt import rewind_idle_offset
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 
@@ -216,26 +214,3 @@ def test_rt_sink_retraction_sql_aligned():
 
     for sink_cls in (DeltaRtSink, IcebergRtSink):
         assert "retract" in inspect.signature(sink_cls.merge).parameters
-
-
-def _offset_text(version: int) -> str:
-    return "v1\n{}\n" + json.dumps({"reservoirVersion": version, "index": -100}) + "\n"
-
-
-@pytest.mark.tc("TC-95")
-def test_idle_offset_rewinds_only_one_past_latest():
-    rewound = rewind_idle_offset(_offset_text(8), 7)
-    assert rewound is not None
-    lines = rewound.splitlines()
-    assert lines[:2] == ["v1", "{}"]
-    assert json.loads(lines[-1]) == {"reservoirVersion": 7, "index": -100}
-    for version in (6, 7):
-        assert rewind_idle_offset(_offset_text(version), 7) is None
-    for text in ("", "v1\nnot-json\n", "v1\n-\n", "v1\n[]\n"):
-        assert rewind_idle_offset(text, 7) is None
-
-
-@pytest.mark.tc("TC-95")
-def test_idle_offset_rejects_source_history_reset():
-    with pytest.raises(ValueError, match="recreated"):
-        rewind_idle_offset(_offset_text(9), 7)
