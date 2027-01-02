@@ -192,14 +192,15 @@ def test_broken_contract_blocks_the_container_until_it_is_fixed(container):
 
 @pytest.mark.tc("TC-105")
 def test_contract_broken_while_running_loses_and_duplicates_nothing(container, spark):
-    before, during, after = (f"E-{when}-{uuid.uuid4().hex}" for when in ("before", "during", "after"))
+    names = ("before", "during", "after", "last")
+    before, during, after, last = (f"E-{name}-{uuid.uuid4().hex}" for name in names)
 
     def counts(table: str) -> dict[str, int]:
         path = f"{container.lake}/shipping/bronze/{table}"
         if not object_store().has_entries(f"{path}/_delta_log"):
             return {}
         rows = spark.read.format("delta").load(path)
-        rows = rows.filter(rows["event_id"].isin(before, during, after))
+        rows = rows.filter(rows["event_id"].isin(before, during, after, last))
         return {row["event_id"]: row["count"] for row in rows.groupBy("event_id").count().collect()}
 
     container.start()
@@ -218,8 +219,9 @@ def test_contract_broken_while_running_loses_and_duplicates_nothing(container, s
     container.fix_contract()
     _send(after)
     container.restart()
-    expected = {before: 1, during: 1, after: 1}
     container.wait_until(lambda: len(counts("container_events")) == 3, "recovered")
     container.wait_for(status="running", health="healthy")
-    assert counts("container_events") == expected
+    _send(last)  # a later batch, so a repeat of the recovered one would show
+    container.wait_until(lambda: last in counts("container_events"), "past the recovery")
+    assert counts("container_events") == {before: 1, during: 1, after: 1, last: 1}
     assert counts("container_events_quarantine") == {}
