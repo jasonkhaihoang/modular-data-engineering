@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+import yaml
 
 from data_platform.streaming import cli
 from data_platform.streaming.cli import build_parser
@@ -143,6 +144,9 @@ def test_streaming_service_commands_and_compose_topology():
     ):
         assert f"  {service}:" in compose
         assert f"hostname: {service}" in compose
+        # Spark rejects host names with underscores, so the driver needs its own.
+        environment = yaml.safe_load(compose)["services"][service]["environment"]
+        assert environment["SPARK_LOCAL_HOSTNAME"] == "localhost"
     assert compose.count('profiles: ["streaming"]') >= 4
     assert compose.count("restart: unless-stopped") >= 4
     assert "replicas:" not in compose
