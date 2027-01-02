@@ -1,0 +1,84 @@
+name: AI review
+
+# Advisory review with a verdict. Later pushes do not re-run it: ask for another
+# review by mentioning Claude in a comment (claude.yml).
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  review:
+    # Forks get no secrets, so their pull requests are skipped.
+    if: |
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      review: ${{ steps.claude.outputs.structured_output }}
+      error: ${{ steps.error.outputs.message }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: anthropics/claude-code-action@v1
+        id: claude
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The job's read-only token. The default Claude App token can push.
+          github_token: ${{ github.token }}
+          prompt: |
+            Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+            Read `.github/ai-review.md` first and follow it.
+            The pull request merged into its base is checked out. See the change with
+            `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, the description with
+            `gh pr view ${{ github.event.pull_request.number }}`, and a linked issue with
+            `gh issue view <number>`.
+            Return the result as structured output. Do not post anything.
+          claude_args: |
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
+            --disallowedTools "Edit,Write,NotebookEdit"
+            --permission-mode default
+            --json-schema '{"type":"object","additionalProperties":false,"required":["completed","incomplete_reason","summary","problems","improvements","linked_issues","criteria"],"properties":{"completed":{"type":"boolean","description":"False if any part of the change could not be reviewed"},"incomplete_reason":{"type":"string"},"summary":{"type":"string","description":"Two or three sentences"},"problems":{"type":"array","description":"Should be fixed before merging, most serious first","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"improvements":{"type":"array","description":"Optional","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"linked_issues":{"type":"array","description":"Numbers of the issues this pull request links","items":{"type":"integer"}},"criteria":{"type":"array","description":"One entry per acceptance criterion of a linked issue","items":{"type":"object","required":["id","status","note"],"properties":{"id":{"type":"string"},"status":{"type":"string","enum":["met","not met","not verifiable"]},"note":{"type":"string"}}}}}}'
+      - name: Keep the error Claude reported
+        id: error
+        if: failure()
+        run: |
+          file="$RUNNER_TEMP/claude-execution-output.json"
+          message=""
+          [ ! -f "$file" ] || message=$(jq -r '[.[] | select(.type == "result" and .is_error) | .result // empty] | last // empty' "$file" | tr '\n' ' ' | cut -c1-300)
+          echo "message=${message:-No error was recorded. Claude may have failed to start or passed the 15-minute limit.}" >> "$GITHUB_OUTPUT"
+
+  comment:
+    needs: review
+    # Also runs when the review fails, so the pull request shows "Could not review".
+    if: ${{ always() && needs.review.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_JSON: ${{ needs.review.outputs.review }}
+          REVIEW_ERROR: ${{ needs.review.outputs.error }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          python3 scripts/ai_review.py > "$RUNNER_TEMP/review.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
+          cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
