@@ -48,7 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.issue.number || github.event.pull_request.number }}
-        run: python3 scripts/ci_results.py --pr "$PR" --out "$RUNNER_TEMP/ai-review/ci-results.md"
+        run: python3 scripts/ci_results.py --pr "$PR" --out "$RUNNER_TEMP/ai-review"
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

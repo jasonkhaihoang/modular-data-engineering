@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Run the selected pytest targets for one CI job from TEST_TARGETS JSON."""
+"""Run the selected pytest targets for one CI job from TEST_TARGETS JSON.
+
+Saves the outcome of each test in `test-results/`, or in TEST_RESULTS_DIR.
+"""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,7 +44,12 @@ def main(argv: list[str] | None = None) -> int:
     ]
     print("Running:", " ".join(command), flush=True)
     plugins = os.pathsep.join(filter(None, [str(REPO / "scripts"), os.environ.get("PYTHONPATH")]))
-    return subprocess.call(command, cwd=REPO, env=os.environ | {"PYTHONPATH": plugins})
+    folder = Path(os.environ.get("TEST_RESULTS_DIR") or REPO / "test-results")
+    folder.mkdir(parents=True, exist_ok=True)
+    results = folder / (re.sub(r"\W+", "_", job) + ".json")
+    results.unlink(missing_ok=True)  # from an earlier attempt
+    environment = {"PYTHONPATH": plugins, "CI_TEST_RESULTS": str(results)}
+    return subprocess.call(command, cwd=REPO, env=os.environ | environment)
 
 
 if __name__ == "__main__":

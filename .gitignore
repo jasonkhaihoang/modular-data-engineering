@@ -6,6 +6,7 @@ build/
 .venv/
 .commandcode/taste/
 .pytest_cache/
+/test-results/
 spark-warehouse/
 derby.log
 metastore_db/

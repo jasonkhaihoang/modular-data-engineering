@@ -41,7 +41,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ai-review"
           python3 scripts/ci_results.py --pr "$PR" --commit "$COMMIT" --wait-minutes 45 \
-            --out "$RUNNER_TEMP/ai-review/ci-results.md"
+            --out "$RUNNER_TEMP/ai-review"
+      # Saved before Claude starts: the comment job checks Claude's answer against it.
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: review-evidence
+          path: ${{ runner.temp }}/ai-review/tests.json
+          overwrite: true
       - uses: anthropics/claude-code-action@v1
         id: claude
         timeout-minutes: 15
@@ -65,7 +72,7 @@ jobs:
             --add-dir ${{ runner.temp }}/ai-review
             --disallowedTools "Edit,Write,NotebookEdit"
             --permission-mode default
-            --json-schema '{"type":"object","additionalProperties":false,"required":["completed","incomplete_reason","summary","problems","improvements","linked_issues","criteria"],"properties":{"completed":{"type":"boolean","description":"False if any part of the change could not be reviewed"},"incomplete_reason":{"type":"string"},"summary":{"type":"string","description":"Two or three sentences"},"problems":{"type":"array","description":"Should be fixed before merging, most serious first","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"improvements":{"type":"array","description":"Optional","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"linked_issues":{"type":"array","description":"Numbers of the issues this pull request links","items":{"type":"integer"}},"criteria":{"type":"array","description":"One entry per acceptance criterion of a linked issue","items":{"type":"object","required":["id","status","note"],"properties":{"id":{"type":"string"},"status":{"type":"string","enum":["met","not met","not verifiable"]},"note":{"type":"string"}}}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["completed","incomplete_reason","summary","problems","improvements","linked_issues","criteria"],"properties":{"completed":{"type":"boolean","description":"False if any part of the change could not be reviewed"},"incomplete_reason":{"type":"string"},"summary":{"type":"string","description":"Two or three sentences"},"problems":{"type":"array","description":"Should be fixed before merging, most serious first","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"improvements":{"type":"array","description":"Optional","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"linked_issues":{"type":"array","description":"Numbers of the issues this pull request links","items":{"type":"integer"}},"criteria":{"type":"array","description":"One entry per acceptance criterion of a linked issue","items":{"type":"object","required":["id","status","evidence","tests","note"],"properties":{"id":{"type":"string"},"evidence":{"type":"string","enum":["test","code","manual"],"description":"What the status rests on"},"tests":{"type":"array","description":"Full names of the tests it rests on, copied from the CI results","items":{"type":"string"}},"status":{"type":"string","enum":["met","not met","not verifiable"]},"note":{"type":"string"}}}}}}'
       - name: Keep the error Claude reported
         id: error
         if: failure()
@@ -88,8 +95,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: review-evidence
+          path: ${{ runner.temp }}/evidence
       - name: Post the verdict
         env:
+          CI_TESTS: ${{ runner.temp }}/evidence/tests.json
           GH_TOKEN: ${{ github.token }}
           REVIEW_JSON: ${{ needs.review.outputs.review }}
           REVIEW_ERROR: ${{ needs.review.outputs.error }}
