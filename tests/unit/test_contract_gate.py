@@ -3,7 +3,9 @@
 import pytest
 from pyspark.sql import functions as F
 
-from data_platform.contract_gate import split_by_rules
+from data_platform.contract_gate import ContractBreach, split_by_rules
+from finance.contracts import check as finance_check
+from shipping.contracts import check as shipping_check
 
 
 @pytest.mark.tc("TC-102")
@@ -21,3 +23,8 @@ def test_each_row_is_valid_or_rejected_once_with_its_first_failed_rule(spark):
         "low": "bad_amount",
         None: "null_key",
     }
+
+
+@pytest.mark.tc("TC-102")
+def test_domains_share_one_breach_type():
+    assert finance_check.ContractBreach is shipping_check.ContractBreach is ContractBreach

@@ -78,6 +78,7 @@ def _enforce_events(df: DataFrame) -> tuple[DataFrame, DataFrame]:
 
 
 def _bad_locode(column: str) -> Column:
+    """Null for a missing code, which `split_by_rules` rejects; not for a plain filter."""
     return ~F.col(column).isin(sorted(LOCODE_SET))
 
 

@@ -967,17 +967,20 @@
       "targets": {
         "unit-contract": [
           "tests/unit/test_contract_gate.py",
+          "tests/unit/test_domain_isolation.py",
           "tests/contract/test_contracts.py",
           "tests/contract/test_finance_contracts.py"
         ],
         "behavior-shell": [
-          "tests/behavior/shell/test_bronze.py"
+          "tests/behavior/shell/test_bronze.py",
+          "tests/behavior/shell/test_watermark_ingest.py"
         ],
         "behavior-streaming-ingest": [
           "tests/behavior/shell/test_streaming_ingest.py"
         ],
         "behavior-pipeline-e2e-shipping": "default",
-        "behavior-pipeline-e2e-finance": "default"
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
       }
     },
     {
