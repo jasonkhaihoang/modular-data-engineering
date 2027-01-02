@@ -2,8 +2,23 @@
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
+
+from finance import rules
+
+
+def _valid_discrepancy_fields() -> Column:
+    code = F.col("discrepancy_code")
+    valid = (
+        F.col("presentation_id").isNotNull()
+        & F.col("presented_date").isNotNull()
+        & F.col("doc_type").isin(*rules.DOC_TYPES)
+        & code.isin(*rules.DISCREPANCY_CODES)
+        & ((code == rules.NO_DISCREPANCY_CODE) == F.col("discrepancy_reason").isNull())
+    )
+    # A null type or code makes `valid` null, which a filter would skip over.
+    return F.coalesce(valid, F.lit(False))
 
 
 def summarize_gold(
@@ -16,7 +31,7 @@ def summarize_gold(
         .groupBy("month", "doc_type")
         .agg(
             F.count("*").alias("presentation_count"),
-            F.sum(F.when(F.col("discrepancy_code") != "NONE", 1).otherwise(0)).alias(
+            F.sum(F.when(F.col("discrepancy_code") != rules.NO_DISCREPANCY_CODE, 1).otherwise(0)).alias(
                 "discrepancy_count"
             ),
         )
@@ -29,14 +44,7 @@ def summarize_gold(
         "100.0 * discrepancy_count / presentation_count < 0 "
         "OR 100.0 * discrepancy_count / presentation_count > 100"
     ).count()
-    invalid_fields = discrepancies.filter(
-        "presentation_id IS NULL OR presented_date IS NULL "
-        "OR doc_type NOT IN ('INVOICE', 'BILL_OF_LADING', 'INSURANCE', 'PACKING_LIST') "
-        "OR discrepancy_code NOT IN "
-        "('NONE', 'LATE_PRESENTATION', 'AMOUNT_MISMATCH', 'MISSING_DOCUMENT') "
-        "OR (discrepancy_code = 'NONE' AND discrepancy_reason IS NOT NULL) "
-        "OR (discrepancy_code <> 'NONE' AND discrepancy_reason IS NULL)"
-    ).count()
+    invalid_fields = discrepancies.filter(~_valid_discrepancy_fields()).count()
     return {
         "lc_exposure_rows": exposure.count(),
         "portfolio_summary_rows": portfolio_summary.count(),

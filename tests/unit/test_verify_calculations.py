@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
+from finance import rules as finance_rules
 from finance.verify import summarize_gold as summarize_finance_gold
 from shipping.verify import summarize_gold as summarize_shipping_gold
 
@@ -88,3 +91,55 @@ def test_finance_verify_calculation_ok_and_failures(spark):
     assert bad["amounts_ok"] is False
     assert bad["utilization_ok"] is False
     assert bad["discrepancy_fields_ok"] is False
+
+
+def _finance_fields_ok(spark, *rows) -> bool:
+    money = "issued_amount double, drawn_amount double, utilization_pct double"
+    exposure = "total_issued double, total_drawn double, utilization_pct double"
+    discrepancies = spark.createDataFrame(
+        list(rows),
+        "presentation_id string, presented_date timestamp, doc_type string, "
+        "discrepancy_code string, discrepancy_reason string",
+    )
+    return summarize_finance_gold(
+        spark.createDataFrame([], exposure), spark.createDataFrame([], money), discrepancies
+    )["discrepancy_fields_ok"]
+
+
+@pytest.mark.tc("TC-53")
+def test_finance_verify_accepts_every_value_in_the_rules(spark):
+    """A document type or code added to `finance.rules` must not need a second edit in verify."""
+    day = datetime(2024, 1, 10)
+    rows = [
+        (f"P-{doc_type}-{code}-{reason}", day, doc_type, code, reason)
+        for doc_type in finance_rules.DOC_TYPES
+        for code in finance_rules.DISCREPANCY_CODES
+        for reason in finance_rules.DISCREPANCY_REASONS_BY_CODE[code] or (None,)
+    ]
+    assert _finance_fields_ok(spark, *rows)
+
+
+@pytest.mark.tc("TC-53")
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"presentation_id": None},
+        {"presented_date": None},
+        {"doc_type": None},
+        {"doc_type": "BAD_TYPE"},
+        {"discrepancy_code": None},
+        {"discrepancy_code": "BAD_CODE"},
+        {"discrepancy_reason": None},
+        {"discrepancy_code": "NONE"},
+    ],
+    ids=lambda change: "-".join(f"{key}={value}" for key, value in change.items()),
+)
+def test_finance_verify_rejects_each_invalid_field(spark, change):
+    valid = {
+        "presentation_id": "P1",
+        "presented_date": datetime(2024, 1, 10),
+        "doc_type": "INVOICE",
+        "discrepancy_code": "AMOUNT_MISMATCH",
+        "discrepancy_reason": "UNKNOWN",
+    }
+    assert not _finance_fields_ok(spark, tuple({**valid, **change}.values()))
