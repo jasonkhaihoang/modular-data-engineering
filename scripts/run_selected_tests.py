@@ -35,9 +35,12 @@ def main(argv: list[str] | None = None) -> int:
         *tests,
         *extra_args,
         "-q",
+        "-p",
+        "pytest_ci_results",
     ]
     print("Running:", " ".join(command), flush=True)
-    return subprocess.call(command, cwd=REPO)
+    plugins = os.pathsep.join(filter(None, [str(REPO / "scripts"), os.environ.get("PYTHONPATH")]))
+    return subprocess.call(command, cwd=REPO, env=os.environ | {"PYTHONPATH": plugins})
 
 
 if __name__ == "__main__":

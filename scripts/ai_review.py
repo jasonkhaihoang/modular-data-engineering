@@ -52,12 +52,14 @@ def _criteria(items: list[dict]) -> list[str]:
     return ["| Criterion | Status | Note |", "|---|---|---|", *rows]
 
 
-def _compose(review: dict) -> str:
+def _compose(review: dict, ci_state: str) -> str:
     problems, criteria = review["problems"], review["criteria"]
     linked_issues = review["linked_issues"]
     if review["completed"] is not True:
         verdict = "Could not review"
         intro = str(review["incomplete_reason"]).strip() or NO_OUTPUT
+    elif ci_state == "failed":
+        verdict, intro = "Changes recommended", "CI failed for this commit."
     elif problems or any(item["status"] == "not met" for item in criteria):
         verdict, intro = "Changes recommended", ""
     else:
@@ -77,21 +79,23 @@ def _compose(review: dict) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def render_review(raw: str, error: str = "") -> str:
+def render_review(raw: str, error: str = "", commit: str = "", ci_state: str = "") -> str:
     """Return the Markdown comment for one review result, or for the error that prevented it."""
     try:
-        body = _compose(json.loads(raw))
+        body = _compose(json.loads(raw), ci_state)
     except (ValueError, KeyError, TypeError, AttributeError):
         body = f"## AI review: Could not review\n\n{NO_OUTPUT}"
         if error.strip():
             body += f"\n\nClaude reported: {error.strip()}"
     # A zero-width space stops names in the review from notifying people.
     body = body.replace("@", "@\u200b")
-    footer = "\n\n_Advisory only: this verdict does not approve or block the pull request._"
+    reviewed = f"Reviewed commit {commit[:7]}. CI: {ci_state or 'unknown'}. " if commit else ""
+    footer = f"\n\n_{reviewed}Advisory only: this verdict does not approve or block the pull request._"
     if len(body) + len(footer) > MAX_COMMENT:
         footer = "\n\n**This review was cut because it is too long for one comment.**" + footer
     return body[: MAX_COMMENT - len(footer)] + footer
 
 
 if __name__ == "__main__":
-    print(render_review(os.environ.get("REVIEW_JSON", ""), os.environ.get("REVIEW_ERROR", "")))
+    names = ("REVIEW_JSON", "REVIEW_ERROR", "REVIEW_COMMIT", "CI_STATE")
+    print(render_review(*(os.environ.get(name, "") for name in names)))

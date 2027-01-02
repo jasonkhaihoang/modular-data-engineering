@@ -38,9 +38,20 @@ jobs:
         with:
           fetch-depth: 0
       # Copied first: the action switches to the PR branch, which may lack the guide.
-      - run: cp .github/ai-review.md "$RUNNER_TEMP/ai-review.md"
+      - run: |
+          cp .github/ai-review.md "$RUNNER_TEMP/ai-review.md"
+          mkdir -p "$RUNNER_TEMP/ai-review"
+          printf '\nThe CI results are in `%s`.\n' "$RUNNER_TEMP/ai-review/ci-results.md" >> "$RUNNER_TEMP/ai-review.md"
+      - name: Collect CI test results
+        if: github.event.issue.pull_request || github.event.pull_request
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: python3 scripts/ci_results.py --pr "$PR" --out "$RUNNER_TEMP/ai-review/ci-results.md"
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
+            --add-dir ${{ runner.temp }}/ai-review
             --append-system-prompt-file ${{ runner.temp }}/ai-review.md
