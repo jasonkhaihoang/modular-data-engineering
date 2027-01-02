@@ -975,6 +975,30 @@
       }
     },
     {
+      "id": "platform-contract-gate",
+      "match": [
+        "src/data_platform/contract_gate.py"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_contract_gate.py",
+          "tests/unit/test_domain_isolation.py",
+          "tests/contract/test_contracts.py",
+          "tests/contract/test_finance_contracts.py"
+        ],
+        "behavior-shell": [
+          "tests/behavior/shell/test_bronze.py",
+          "tests/behavior/shell/test_watermark_ingest.py"
+        ],
+        "behavior-streaming-ingest": [
+          "tests/behavior/shell/test_streaming_ingest.py"
+        ],
+        "behavior-pipeline-e2e-shipping": "default",
+        "behavior-pipeline-e2e-finance": "default",
+        "behavior-pipeline-e2e-streaming": "default"
+      }
+    },
+    {
       "id": "platform-quarantine",
       "match": [
         "src/data_platform/quarantine.py"

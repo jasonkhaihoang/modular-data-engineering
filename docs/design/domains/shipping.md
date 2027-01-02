@@ -89,7 +89,7 @@ _Avoid_: container path, trace
 ## 3. Business logic and rules
 
 - **Validity rules:** port references must be in the 15-port LOCODE universe; TEU and vessel capacity must be positive; voyage arrival must not precede departure; timestamps must be parseable; natural keys are required and unique.
-- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `bad_timestamp` (unparseable time), `invalid_locode` (port outside the universe), `bad_teu` (null or non-positive TEU/capacity), `arr_before_dep` (arrival before departure). Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
+- **Business exceptions (quarantine reason codes):** `null_key` (missing identity), `duplicate` (repeated natural key), `bad_timestamp` (unparseable time), `invalid_locode` (port missing or outside the universe), `bad_teu` (null or non-positive TEU/capacity), `arr_before_dep` (arrival before departure). Exceptional rows are quarantined with a reason, never silently dropped; processing continues.
 - **Business agreements (contracts):** source agreements pin the accepted shapes for shipping operations (`vessels`, `voyages`, `container_events`) and the CPPI reference (`cppi`); product agreements guarantee the three gold products to consumers — required columns plus non-negative threshold guarantees.
 - **Domain boundary:** shipping owns vessel, voyage, container and port semantics, including the 15-port universe. Finance does not reuse shipping entities; only the shared platform practice is common.
 
