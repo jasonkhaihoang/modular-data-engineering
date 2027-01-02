@@ -195,6 +195,7 @@
         "scripts/select_tests.py",
         "scripts/run_selected_tests.py",
         "scripts/pytest_ci_results.py",
+        "scripts/combine_test_results.py",
         "tests/unit/test_test_map.py"
       ],
       "targets": {

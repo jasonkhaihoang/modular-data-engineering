@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write the CI results of a pull request's commit to a file for the AI review.
 
-Waits for CI to finish, up to a limit, then lists every job and every test result
-that CI printed (`scripts/pytest_ci_results.py`). Never fails the review: if the
-results cannot be read, the file says so.
+Waits for CI to finish, up to a limit, then lists every job and every test in the
+results file that CI saved (`scripts/combine_test_results.py`). Never fails the
+review: if the results cannot be read, the report says so.
 """
 
 from __future__ import annotations
@@ -11,16 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 POLL_SECONDS = 30
 START_GRACE_MINUTES = 5  # CI that has not started by then is not coming.
-TIMESTAMP = re.compile(r"^\S+Z ")
-COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STATES = {
     "success": "passed",
     "failure": "failed",
@@ -33,18 +31,16 @@ class GitHub:
     """The `gh` command line, for one repository."""
 
     def __init__(self, repository: str):
-        self._base = f"repos/{repository}"
+        self._repository = repository
 
-    def _api(self, path: str, *flags: str) -> str:
-        result = subprocess.run(
-            ["gh", "api", f"{self._base}/{path}", *flags],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    def _gh(self, *arguments: str) -> str:
+        result = subprocess.run(["gh", *arguments], capture_output=True, text=True, check=False)
         if result.returncode:
-            raise OSError(result.stderr.strip() or f"gh api failed for {path}")
+            raise OSError(result.stderr.strip() or f"gh failed: {' '.join(arguments)}")
         return result.stdout
+
+    def _api(self, path: str) -> str:
+        return self._gh("api", f"repos/{self._repository}/{path}")
 
     def head(self, pull_request: str) -> str:
         return json.loads(self._api(f"pulls/{pull_request}"))["head"]["sha"]
@@ -56,35 +52,11 @@ class GitHub:
     def jobs(self, run_id: int) -> list[dict]:
         return json.loads(self._api(f"actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
 
-    def log(self, job_id: int) -> str:
-        # Newer `gh` versions refuse the colour codes in CI logs without this flag; older ones
-        # do not know the flag.
-        path, flag = f"actions/jobs/{job_id}/logs", "--allow-escape-sequences"
-        try:
-            return self._api(path)
-        except OSError as exc:
-            if flag not in str(exc):
-                raise
-            return self._api(path, flag)
-
-
-def parse_results(log: str) -> list[str]:
-    """Return `<outcome> <test>` for each test in the job's last attempt."""
-    results: list[str] = []
-    for line in log.splitlines():
-        text = TIMESTAMP.sub("", COLOUR.sub("", line))
-        if text == "CI_TEST_START":
-            results = []
-        elif text.startswith("CI_TEST "):
-            results.append(text.removeprefix("CI_TEST "))
-    return results
-
-
-def _job_results(github, job_id: int) -> list[str]:
-    try:
-        return parse_results(github.log(job_id)) or ["(no test results printed)"]
-    except OSError as exc:
-        return [f"(log could not be read: {exc})"]
+    def tests(self, run_id: int) -> dict[str, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            source = ("--repo", self._repository, "--name", "ci-results", "--dir", folder)
+            self._gh("run", "download", str(run_id), *source)
+            return json.loads((Path(folder) / "tests.json").read_text())
 
 
 def _wait(github, commit: str, wait_minutes: float, sleep: Callable, now: Callable) -> dict | None:
@@ -111,8 +83,9 @@ def collect(
     wait_minutes: float,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.monotonic,
-) -> tuple[str, str]:
-    """Return how CI ended for a commit, and the report for the reviewer."""
+) -> tuple[str, dict[str, str], str]:
+    """Return how CI ended for a commit, the outcome of each test, and a report of both."""
+    tests: dict[str, str] = {}
     lines: list[str] = []
     try:
         run = _wait(github, commit, wait_minutes, sleep, now)
@@ -123,13 +96,18 @@ def collect(
         else:
             state = STATES.get(run["conclusion"], run["conclusion"])
         for job in github.jobs(run["id"]) if run else []:
-            lines += ["", f"## {job['name']}: {job['conclusion'] or job['status']}"]
-            if job["status"] == "completed" and job["conclusion"] != "skipped":
-                lines += _job_results(github, job["id"])
+            lines.append(f"- {job['name']}: {job['conclusion'] or job['status']}")
+        if run and run["status"] == "completed":
+            try:
+                tests = github.tests(run["id"])
+                lines += ["", "## Tests", "", *(f"{o} {test}" for test, o in tests.items())]
+            except (OSError, ValueError) as exc:
+                lines += ["", f"The test results could not be read: {exc}"]
     except (OSError, ValueError, KeyError) as exc:
         state = "could not be read"
         lines += ["", f"Reading the results failed: {exc}"]
-    return state, "\n".join([f"# CI results for commit {commit}", "", f"CI {state}.", *lines, ""])
+    head = [f"# CI results for commit {commit}", "", f"CI {state}.", "", "## Jobs", ""]
+    return state, tests, "\n".join([*head, *lines, ""])
 
 
 def main() -> None:
@@ -137,13 +115,14 @@ def main() -> None:
     parser.add_argument("--pr", required=True)
     parser.add_argument("--commit", help="defaults to the pull request's latest commit")
     parser.add_argument("--wait-minutes", type=float, default=0)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True, help="folder for the results")
     args = parser.parse_args()
     github = GitHub(os.environ["GITHUB_REPOSITORY"])
     commit = args.commit or github.head(args.pr)
-    state, report = collect(github, commit, wait_minutes=args.wait_minutes)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report)
+    state, tests, report = collect(github, commit, wait_minutes=args.wait_minutes)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "ci-results.md").write_text(report)
+    (args.out / "tests.json").write_text(json.dumps(tests))
     print(f"CI {state} for {commit}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a") as file:

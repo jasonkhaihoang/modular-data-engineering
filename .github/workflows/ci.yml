@@ -88,6 +88,14 @@ jobs:
         env:
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py unit-contract
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-unit
+          path: test-results/
+          if-no-files-found: ignore
+          overwrite: true
       - run: git diff --check
 
   test-behavior:
@@ -254,6 +262,14 @@ jobs:
           S3_STS_ENDPOINT: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'http://silo.localhost:9000' || '' }}
           S3_STS_ROLE_ARN: ${{ (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo') && 'arn:aws:iam:::role/uc-tables' || '' }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-behavior-${{ strategy.job-index }}
+          path: test-results/
+          if-no-files-found: ignore
+          overwrite: true
       - name: Stop serving services
         if: always() && (matrix.services == 'serving' || matrix.services == 'semantic' || matrix.services == 'silo-streaming' || matrix.services == 'airflow-silo')
         run: docker compose down -v
@@ -305,6 +321,14 @@ jobs:
           S3_STS_ROLE_ARN: arn:aws:iam:::role/uc-tables
           TEST_TARGETS: ${{ needs.select-tests.outputs.targets }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py test-governance-service
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-governance
+          path: test-results/
+          if-no-files-found: ignore
+          overwrite: true
       - name: Stop governance stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.governance.yml down -v
@@ -339,3 +363,67 @@ jobs:
           TEST_TARGETS: ${{ toJSON(matrix.tests) }}
           EXTRA_ARGS: ${{ toJSON(matrix.extra_args) }}
         run: python scripts/retry_transient.py -- python scripts/run_selected_tests.py "$JOB_NAME"
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-pipeline-${{ strategy.job-index }}
+          path: test-results/
+          if-no-files-found: ignore
+          overwrite: true
+
+  # One results file per run: the evidence for the AI review (ai-review.yml).
+  test-results:
+    needs: [select-tests, static-check, unit-contract, test-behavior, test-governance-service, test-pipeline]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: parts
+      - name: Combine the test results
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p parts
+          python3 scripts/combine_test_results.py --results parts --out ci-results >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-results
+          path: ci-results/
+          overwrite: true
+
+  test-results-comment:
+    needs: test-results
+    # Forks get a read-only token, so their pull requests have no comment.
+    if: |
+      !cancelled() && needs.test-results.result == 'success' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    # Can write, so it must not check out or run code from the repository.
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-results
+      - name: Create or replace the results comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          comments="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
+          id=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- ci-test-results -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md
+          else
+            gh api --silent "$comments" -F body=@comment.md
+          fi

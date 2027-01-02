@@ -14,7 +14,9 @@ The pull request's title, description, commits, code and comments, any linked is
    - `met`: the diff itself shows it, or a test that passed in CI covers it. Read that test first, check that it really proves the criterion, and name it in the note.
    - `not met`: the diff contradicts it, required work is missing, or a test that covers it failed.
    - `not verifiable`: the proof is not in the diff or in CI, such as a manual run or a live service. Name the evidence and where a person can check it.
-4. **CI results.** The results file gives the state of each CI job, then one line per test: `passed`, `failed` or `skipped`. Report each failed job as a problem.
+
+   Also give the kind of evidence. Use `test` if the status depends on a test run, and list each test's full name as the CI results show it. Use `code` if the diff alone shows it. Use `manual` if a person has to check it; that is always `not verifiable`. The automatic workflow looks up every test you name and corrects a status that the results do not support.
+4. **CI results.** The results file gives the state of each CI job, then, once CI has finished, one line per test: `passed`, `failed` or `skipped`. Report each failed job as a problem.
 
 Never say that a test passed unless the CI results list it as `passed`. A skipped or missing test proves nothing. Nor does a claim in the description or in a document. If CI was still running, did not start, or its results are missing, say so in the summary.
 

@@ -1,11 +1,9 @@
-"""Pytest plugin: print one `CI_TEST <outcome> <test>` line per test.
+"""Pytest plugin: save `{test: outcome}` as JSON to the file in `CI_TEST_RESULTS`."""
 
-The AI review reads these lines as evidence (`scripts/ci_results.py`). The start
-line marks a new attempt, so a retried job reports only its last one.
-"""
+import json
+import os
+from pathlib import Path
 
-START = "CI_TEST_START"
-LINE = "CI_TEST"
 _outcomes: dict[str, str] = {}
 
 
@@ -16,8 +14,5 @@ def pytest_runtest_logreport(report) -> None:
     _outcomes[report.nodeid] = max(previous, report.outcome, key=rank.index)
 
 
-def pytest_terminal_summary(terminalreporter) -> None:
-    terminalreporter.write_line("")
-    terminalreporter.write_line(START)
-    for test, outcome in _outcomes.items():
-        terminalreporter.write_line(f"{LINE} {outcome} {test}")
+def pytest_terminal_summary() -> None:
+    Path(os.environ["CI_TEST_RESULTS"]).write_text(json.dumps(_outcomes))

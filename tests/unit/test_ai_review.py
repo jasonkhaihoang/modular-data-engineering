@@ -26,6 +26,17 @@ FINDING = {
     "suggestion": "Coalesce the condition to true.",
 }
 
+CRITERION = {"id": "#7 AC-1", "status": "met", "evidence": "code", "tests": [], "note": ""}
+OUTCOMES = {
+    "tests/a.py::test_ok": "passed",
+    "tests/a.py::test_bad": "failed",
+    "tests/a.py::test_later": "skipped",
+    "tests/a.py::test_all[1]": "passed",
+    "tests/a.py::test_all[2]": "passed",
+    "tests/a.py::test_some[1]": "passed",
+    "tests/a.py::test_some[2]": "failed",
+}
+
 
 def _module():
     spec = importlib.util.spec_from_file_location("ai_review", SCRIPT)
@@ -35,7 +46,7 @@ def _module():
     return module
 
 
-def _render(raw: str, **context: str) -> str:
+def _render(raw: str, **context) -> str:
     return _module().render_review(raw, **context)
 
 
@@ -86,10 +97,51 @@ def test_problem_recommends_changes_with_location_reason_and_suggestion():
     ],
 )
 def test_linked_issue_criteria_are_listed_and_an_unmet_one_recommends_changes(status, verdict):
-    criterion = {"id": "#7 AC-1", "status": status, "note": "See | the diff"}
+    criterion = CRITERION | {"status": status, "note": "See | the diff"}
     comment = _render(_review(criteria=[criterion]))
     assert _verdicts(comment) == [verdict]
     assert f"| #7 AC-1 | {status} | See \\| the diff |" in comment
+
+
+@pytest.mark.parametrize(
+    ("claimed", "evidence", "tests", "status"),
+    [
+        ("met", "test", ["test_ok"], "met"),
+        ("met", "test", ["test_all"], "met"),
+        ("met", "test", ["test_all[2]"], "met"),
+        ("met", "test", ["test_some"], "not met"),
+        ("met", "test", ["test_ok", "test_bad"], "not met"),
+        ("met", "test", ["test_ok", "test_later"], "not verifiable"),
+        ("met", "test", ["test_invented"], "not verifiable"),
+        ("met", "test", ["test_o"], "not verifiable"),
+        ("met", "test", [], "not verifiable"),
+        ("met", "code", [], "met"),
+        ("met", "code", ["test_bad"], "not met"),
+        ("met", "manual", ["test_ok"], "not verifiable"),
+        ("not met", "manual", [], "not verifiable"),
+        ("not met", "test", ["test_ok"], "not met"),
+        ("not verifiable", "test", ["test_ok"], "not verifiable"),
+        ("not verifiable", "test", ["test_bad"], "not met"),
+    ],
+)
+def test_criterion_status_is_corrected_from_the_ci_results(claimed, evidence, tests, status):
+    names = [f"tests/a.py::{name}" for name in tests]
+    criterion = CRITERION | {"status": claimed, "evidence": evidence, "tests": names}
+    comment = _render(_review(criteria=[criterion]), outcomes=OUTCOMES)
+    assert f"| #7 AC-1 | {status} |" in comment
+    assert ("Corrected from" in comment) is (claimed != status)
+    assert _verdicts(comment) == [
+        "Changes recommended" if status == "not met" else "Ready to merge"
+    ]
+
+
+def test_correction_names_the_test_and_its_outcome():
+    names = ["tests/a.py::test_later", "tests/a.py::test_invented"]
+    criterion = CRITERION | {"evidence": "test", "tests": names}
+    comment = _render(_review(criteria=[criterion]), outcomes=OUTCOMES)
+    assert 'Corrected from "met"' in comment
+    assert "tests/a.py::test_later: skipped" in comment
+    assert "tests/a.py::test_invented: not in the CI results" in comment
 
 
 def test_incomplete_review_reports_its_reason_even_with_findings():
@@ -110,7 +162,8 @@ def test_incomplete_review_reports_its_reason_even_with_findings():
         "{}",
         _review(problems=[{"title": "no location"}]),
         _review(problems=[FINDING | {"suggestion": " "}]),
-        _review(criteria=[{"id": "AC-1", "status": "probably", "note": ""}]),
+        _review(criteria=[CRITERION | {"status": "probably"}]),
+        _review(criteria=[CRITERION | {"evidence": "a feeling"}]),
     ],
 )
 def test_missing_or_malformed_output_could_not_review(raw):
@@ -150,6 +203,25 @@ def test_command_reports_why_claude_failed_when_there_is_no_review():
     )
     assert _verdicts(result.stdout) == ["Could not review"]
     assert "Usage limit reached" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("content", "status"),
+    [(json.dumps(OUTCOMES), "met"), ("not json", "not verifiable"), (None, "not verifiable")],
+)
+def test_command_checks_named_tests_against_the_results_file(tmp_path, content, status):
+    file = tmp_path / "tests.json"
+    if content is not None:
+        file.write_text(content)
+    criterion = CRITERION | {"evidence": "test", "tests": ["tests/a.py::test_ok"]}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        env=os.environ | {"REVIEW_JSON": _review(criteria=[criterion]), "CI_TESTS": str(file)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert f"| #7 AC-1 | {status} |" in result.stdout
 
 
 def _workflow(name: str) -> dict:
@@ -233,7 +305,10 @@ def test_output_schema_matches_what_the_renderer_accepts():
     module = _module()
     for field in ("problems", "improvements"):
         assert schema["properties"][field]["items"]["required"] == list(module.FINDING_FIELDS)
-    statuses = schema["properties"]["criteria"]["items"]["properties"]["status"]["enum"]
+    criterion = schema["properties"]["criteria"]["items"]
+    assert set(criterion["required"]) == set(CRITERION)
+    assert criterion["properties"]["evidence"]["enum"] == list(module.EVIDENCE)
+    statuses = criterion["properties"]["status"]["enum"]
     assert statuses == list(module.CRITERION_STATUSES) == ["met", "not met", "not verifiable"]
 
 

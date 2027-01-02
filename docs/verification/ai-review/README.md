@@ -36,5 +36,5 @@ Evidence for issue #117, collected on 2027-01-02 from [the review of PR #118](ht
 **Limits of this evidence**
 
 - Requested reviews use the workflow on `main`, so AC-8 can only be confirmed in real use after merging.
-- Only the `unit-contract` test job ran on this PR. The behavior, pipeline and governance jobs use the same test runner but were skipped.
+- Only the `unit-contract` test job ran for the reviewed commit. A later full CI run (9f66158) was read correctly too: 567 passed tests from every test job.
 - No review has yet run against a failed CI or a retried job; unit tests cover both.
