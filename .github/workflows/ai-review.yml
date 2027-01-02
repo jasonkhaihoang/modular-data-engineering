@@ -15,19 +15,33 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 70
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
     outputs:
       review: ${{ steps.claude.outputs.structured_output }}
       error: ${{ steps.error.outputs.message }}
+      ci_state: ${{ steps.ci.outputs.state }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Claude starts only after this, so waiting uses none of the Claude plan.
+      - name: Wait for CI and collect its test results
+        id: ci
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai-review"
+          python3 scripts/ci_results.py --pr "$PR" --commit "$COMMIT" --wait-minutes 45 \
+            --out "$RUNNER_TEMP/ai-review/ci-results.md"
       - uses: anthropics/claude-code-action@v1
         id: claude
         timeout-minutes: 15
@@ -44,9 +58,11 @@ jobs:
             `git diff ${{ github.event.pull_request.base.sha }}...HEAD`, the description with
             `gh pr view ${{ github.event.pull_request.number }}`, and a linked issue with
             `gh issue view <number>`.
+            The CI results are in `${{ runner.temp }}/ai-review/ci-results.md`.
             Return the result as structured output. Do not post anything.
           claude_args: |
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
+            --add-dir ${{ runner.temp }}/ai-review
             --disallowedTools "Edit,Write,NotebookEdit"
             --permission-mode default
             --json-schema '{"type":"object","additionalProperties":false,"required":["completed","incomplete_reason","summary","problems","improvements","linked_issues","criteria"],"properties":{"completed":{"type":"boolean","description":"False if any part of the change could not be reviewed"},"incomplete_reason":{"type":"string"},"summary":{"type":"string","description":"Two or three sentences"},"problems":{"type":"array","description":"Should be fixed before merging, most serious first","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"improvements":{"type":"array","description":"Optional","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"linked_issues":{"type":"array","description":"Numbers of the issues this pull request links","items":{"type":"integer"}},"criteria":{"type":"array","description":"One entry per acceptance criterion of a linked issue","items":{"type":"object","required":["id","status","note"],"properties":{"id":{"type":"string"},"status":{"type":"string","enum":["met","not met","not verifiable"]},"note":{"type":"string"}}}}}}'
@@ -77,6 +93,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REVIEW_JSON: ${{ needs.review.outputs.review }}
           REVIEW_ERROR: ${{ needs.review.outputs.error }}
+          REVIEW_COMMIT: ${{ github.event.pull_request.head.sha }}
+          CI_STATE: ${{ needs.review.outputs.ci_state }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           python3 scripts/ai_review.py > "$RUNNER_TEMP/review.md"

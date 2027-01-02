@@ -193,11 +193,13 @@
         "test-map.json",
         "scripts/select_tests.py",
         "scripts/run_selected_tests.py",
+        "scripts/pytest_ci_results.py",
         "tests/unit/test_test_map.py"
       ],
       "targets": {
         "unit-contract": [
-          "tests/unit/test_test_map.py"
+          "tests/unit/test_test_map.py",
+          "tests/unit/test_ci_results.py"
         ]
       }
     },
@@ -208,11 +210,14 @@
         ".github/workflows/claude.yml",
         ".github/ai-review.md",
         "scripts/ai_review.py",
-        "tests/unit/test_ai_review.py"
+        "scripts/ci_results.py",
+        "tests/unit/test_ai_review.py",
+        "tests/unit/test_ci_results.py"
       ],
       "targets": {
         "unit-contract": [
-          "tests/unit/test_ai_review.py"
+          "tests/unit/test_ai_review.py",
+          "tests/unit/test_ci_results.py"
         ]
       }
     },

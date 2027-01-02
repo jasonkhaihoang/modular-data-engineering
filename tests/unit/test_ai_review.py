@@ -35,8 +35,8 @@ def _module():
     return module
 
 
-def _render(raw: str) -> str:
-    return _module().render_review(raw)
+def _render(raw: str, **context: str) -> str:
+    return _module().render_review(raw, **context)
 
 
 def _review(**overrides: object) -> str:
@@ -154,6 +154,33 @@ def test_command_reports_why_claude_failed_when_there_is_no_review():
 
 def _workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text())
+
+
+def test_comment_names_the_reviewed_commit_and_how_ci_ended():
+    comment = _render(_review(), commit="abc1234def5678", ci_state="passed")
+    assert _verdicts(comment) == ["Ready to merge"]
+    assert "Reviewed commit abc1234. CI: passed." in comment
+
+
+def test_failed_ci_recommends_changes_even_if_the_review_lists_no_problem():
+    comment = _render(_review(), commit="abc1234def5678", ci_state="failed")
+    assert _verdicts(comment) == ["Changes recommended"]
+    assert "CI failed for this commit." in comment
+
+
+def test_both_review_paths_give_claude_the_ci_results():
+    review = _workflow("ai-review.yml")["jobs"]["review"]
+    mention = _workflow("claude.yml")["jobs"]["claude"]
+    for job, waits in ((review, True), (mention, False)):
+        steps = job["steps"]
+        collect = next(s for s in steps if "scripts/ci_results.py" in s.get("run", ""))
+        assert steps.index(collect) < steps.index(_claude_step(job))
+        assert collect["continue-on-error"] is True
+        assert ("--wait-minutes" in collect["run"]) is waits
+        assert job["permissions"]["actions"] == "read"
+        assert "--add-dir ${{ runner.temp }}/ai-review" in _claude_step(job)["with"]["claude_args"]
+    wait = int(re.search(r"--wait-minutes (\d+)", str(review["steps"])).group(1))
+    assert wait + _claude_step(review)["timeout-minutes"] < review["timeout-minutes"]
 
 
 def _claude_step(job: dict) -> dict:
