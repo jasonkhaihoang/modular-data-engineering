@@ -17,3 +17,24 @@ Evidence for issue #108, collected on 2027-01-02. PRs #113 and #114 were opened 
 
 - The requested review ran with the job's own token on the test branch. With its usual app token the action refuses to run a changed `claude.yml` until the change is on `main`, so that exact setup can only be confirmed after merging.
 - No pull request from a real fork was opened.
+
+## CI results as evidence
+
+Evidence for issue #117, collected on 2027-01-02 from [the review of PR #118](https://github.com/jasonkhaihoang/modular-data-engineering/pull/118#issuecomment-8301993250) at commit 054b1cb.
+
+| Check | Evidence | Result |
+|---|---|---|
+| AC-1 | `unit-contract` job log | 69 tests listed by outcome and full name |
+| AC-2, AC-7 | step times of the review run | waited 33 seconds for CI, then started Claude |
+| AC-3 | review comment | criteria marked "met" name the tests that passed |
+| AC-4 | `test_failed_ci_recommends_changes_even_if_the_review_lists_no_problem`, `test_failed_job_is_named` | a failed or timed-out CI gives "Changes recommended" |
+| AC-5 | review comment | AC-3, AC-5 and AC-10 stayed "not verifiable" and named what to check |
+| AC-6 | review comment footer | "Reviewed commit 054b1cb. CI: passed." |
+| AC-8 | `test_both_review_paths_give_claude_the_ci_results`, `test_no_wait_reports_what_is_there_now` | tests only, see limits |
+| AC-9 | first review of PR #118, at b13df4b | logs could not be read; the review still ran and said so |
+
+**Limits of this evidence**
+
+- Requested reviews use the workflow on `main`, so AC-8 can only be confirmed in real use after merging.
+- Only the `unit-contract` test job ran on this PR. The behavior, pipeline and governance jobs use the same test runner but were skipped.
+- No review has yet run against a failed CI or a retried job; unit tests cover both.
