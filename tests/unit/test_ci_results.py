@@ -61,7 +61,7 @@ LOG = """\
 2027-01-02T04:00:00.0000000Z CI_TEST failed tests/a.py::test_flaky
 2027-01-02T04:00:01.0000000Z noise CI_TEST passed tests/a.py::test_fake
 2027-01-02T04:00:02.0000000Z CI_TEST_START
-2027-01-02T04:00:02.0000000Z CI_TEST passed tests/a.py::test_flaky
+2027-01-02T04:00:02.0000000Z \x1b[32mCI_TEST passed tests/a.py::test_flaky\x1b[0m
 2027-01-02T04:00:02.0000000Z CI_TEST skipped tests/a.py::test_live[a b]
 """
 
@@ -96,7 +96,6 @@ def _collect(github, *, wait_minutes=10):
 
 RUNNING = {"id": 1, "status": "in_progress", "conclusion": None}
 PASSED = {"id": 1, "status": "completed", "conclusion": "success"}
-FAILED = {"id": 1, "status": "completed", "conclusion": "failure"}
 JOB = {"id": 5, "name": "unit-contract", "status": "completed", "conclusion": "success"}
 
 
@@ -110,9 +109,11 @@ def test_waits_for_ci_then_lists_each_test_from_its_last_attempt():
     assert "test_fake" not in report
 
 
-def test_failed_job_is_named():
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out", "startup_failure"])
+def test_failed_job_is_named(conclusion):
     job = JOB | {"conclusion": "failure"}
-    state, report = _collect(_GitHub([[FAILED]], [job]))
+    run = PASSED | {"conclusion": conclusion}
+    state, report = _collect(_GitHub([[run]], [job]))
     assert state == "failed"
     assert "unit-contract: failure" in report
 
@@ -138,6 +139,36 @@ def test_unreadable_results_are_reported_not_raised():
     state, report = _collect(Broken([[PASSED]]))
     assert state == "could not be read"
     assert "HTTP 502" in report
+
+
+def test_one_unreadable_log_keeps_the_other_results():
+    class Partial(_GitHub):
+        def log(self, job_id):
+            if job_id == 6:
+                raise OSError("HTTP 410")
+            return super().log(job_id)
+
+    jobs = [JOB, JOB | {"id": 6, "name": "test-pipeline"}]
+    state, report = _collect(Partial([[PASSED]], jobs))
+    assert state == "passed"
+    assert "passed tests/a.py::test_flaky" in report
+    assert "(log could not be read: HTTP 410)" in report
+
+
+@pytest.mark.parametrize("refuses_colour", [True, False])
+def test_log_is_read_by_gh_versions_with_and_without_the_colour_check(monkeypatch, refuses_colour):
+    flag = "--allow-escape-sequences"
+
+    def run(command, **_kwargs):
+        if refuses_colour and flag not in command:
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr=f"use {flag}")
+        if not refuses_colour and flag in command:
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="unknown flag")
+        return subprocess.CompletedProcess(command, 0, stdout="the log", stderr="")
+
+    module = _load("ci_results")
+    monkeypatch.setattr(module.subprocess, "run", run)
+    assert module.GitHub("o/r").log(5) == "the log"
 
 
 def test_brief_api_error_while_waiting_does_not_end_the_wait():

@@ -20,7 +20,13 @@ from pathlib import Path
 POLL_SECONDS = 30
 START_GRACE_MINUTES = 5  # CI that has not started by then is not coming.
 TIMESTAMP = re.compile(r"^\S+Z ")
-STATES = {"success": "passed", "failure": "failed"}
+COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+STATES = {
+    "success": "passed",
+    "failure": "failed",
+    "timed_out": "failed",
+    "startup_failure": "failed",
+}
 
 
 class GitHub:
@@ -29,9 +35,12 @@ class GitHub:
     def __init__(self, repository: str):
         self._base = f"repos/{repository}"
 
-    def _api(self, path: str) -> str:
+    def _api(self, path: str, *flags: str) -> str:
         result = subprocess.run(
-            ["gh", "api", f"{self._base}/{path}"], capture_output=True, text=True, check=False
+            ["gh", "api", f"{self._base}/{path}", *flags],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if result.returncode:
             raise OSError(result.stderr.strip() or f"gh api failed for {path}")
@@ -48,19 +57,34 @@ class GitHub:
         return json.loads(self._api(f"actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
 
     def log(self, job_id: int) -> str:
-        return self._api(f"actions/jobs/{job_id}/logs")
+        # Newer `gh` versions refuse the colour codes in CI logs without this flag; older ones
+        # do not know the flag.
+        path, flag = f"actions/jobs/{job_id}/logs", "--allow-escape-sequences"
+        try:
+            return self._api(path)
+        except OSError as exc:
+            if flag not in str(exc):
+                raise
+            return self._api(path, flag)
 
 
 def parse_results(log: str) -> list[str]:
     """Return `<outcome> <test>` for each test in the job's last attempt."""
     results: list[str] = []
     for line in log.splitlines():
-        text = TIMESTAMP.sub("", line)
+        text = TIMESTAMP.sub("", COLOUR.sub("", line))
         if text == "CI_TEST_START":
             results = []
         elif text.startswith("CI_TEST "):
             results.append(text.removeprefix("CI_TEST "))
     return results
+
+
+def _job_results(github, job_id: int) -> list[str]:
+    try:
+        return parse_results(github.log(job_id)) or ["(no test results printed)"]
+    except OSError as exc:
+        return [f"(log could not be read: {exc})"]
 
 
 def _wait(github, commit: str, wait_minutes: float, sleep: Callable, now: Callable) -> dict | None:
@@ -101,7 +125,7 @@ def collect(
         for job in github.jobs(run["id"]) if run else []:
             lines += ["", f"## {job['name']}: {job['conclusion'] or job['status']}"]
             if job["status"] == "completed" and job["conclusion"] != "skipped":
-                lines += parse_results(github.log(job["id"])) or ["(no test results printed)"]
+                lines += _job_results(github, job["id"])
     except (OSError, ValueError, KeyError) as exc:
         state = "could not be read"
         lines += ["", f"Reading the results failed: {exc}"]
