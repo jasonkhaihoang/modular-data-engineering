@@ -25,10 +25,10 @@ One shell per layer, never per entity: `ingest(store, name, read_fn, contract)`.
 
 ## 4. Requirements
 
+- Rows that break a contract are quarantined. An error raised by the gate itself is not: it stops the run (streaming: see `streaming` FR-23).
 - **FR-2 Bronze ingest (batch shell):** `read → validate presence/schema → write` Delta + `_ingest_ts`, `_source_file`. No business logic in bronze.
 - **FR-17 Watermark ingestion (non-CDC reference sources):** sources without CDC (e.g. shipping CPPI CSV) carry an `updated_at` column and are ingested by a batch PySpark/Python job that appends only rows with `updated_at` newer than the persisted watermark into bronze append-only, then advances the watermark; reruns are idempotent; dbt SCD2 snapshots over the resulting snapshots still produce SCD2 dimensions (coarser than CDC).
 - Source contracts (ODCS YAML, FR-5) drive the gate without code changes.
-- Rows that break a contract are quarantined. An error raised by the gate itself is not: it stops the run (streaming: see `streaming` FR-23).
 
 ## 5. Acceptance
 
