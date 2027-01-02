@@ -39,6 +39,8 @@ SOURCE_FILE = "_source_file"
 CDC_OP = "_cdc_op"
 CDC_TS_MS = "_cdc_ts_ms"
 
+KAFKA_COLUMNS = "topic string, partition int, offset long, key binary, value binary"
+
 QUARANTINE_COLUMNS = [
     "topic",
     "partition",
@@ -324,6 +326,10 @@ def run_bronze_micro_batch(
     )
     valid = valid.cache()
     quarantine = quarantine.cache()
+    # Evaluate both before writing either: if the gate's result cannot be computed, no part
+    # of the batch may be saved, or a replay after the fix would skip it as already written.
+    valid.count()
+    quarantine.count()
     write_bronze_batch(
         valid,
         quarantine,

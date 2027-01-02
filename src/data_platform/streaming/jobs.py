@@ -18,7 +18,7 @@ from data_platform.io.layout import AddressLayout
 from data_platform.io.object_store import ObjectStore
 from data_platform.io.table_store import TableStore
 from data_platform.streaming.health import Heartbeat
-from data_platform.streaming.ingest import spark_schema_from_contract, stream_bronze
+from data_platform.streaming.ingest import KAFKA_COLUMNS, split_cdc_batch, stream_bronze
 from data_platform.streaming.rt import RtProduct, stream_rt
 from data_platform.streaming.rt_sink import RtSink
 
@@ -49,16 +49,21 @@ class SourceContract:
     gate: Callable
 
 
-def check_gates(spark: SparkSession, contract: SourceContract, entities: Iterable[str]) -> None:
-    """Run each entity's gate on an empty table, so a mistake shows before any stream starts."""
+def check_gates(
+    spark: SparkSession, contract: SourceContract, entities: Iterable[str], *, domain: str
+) -> None:
+    """Split an empty batch per entity, so a mistake shows before any stream starts."""
+    empty = spark.createDataFrame([], KAFKA_COLUMNS)  # a Spark failure here is not a mistake
     for entity in entities:
-        label = f"contract gate for {entity}"
-        with configuration(label):
-            schema = spark_schema_from_contract(contract.content, entity)
-        empty = spark.createDataFrame([], schema)  # a Spark failure here is not a mistake
-        with configuration(label):
-            valid, _rejected = contract.gate(empty, contract.name)
-            valid.select(*schema.names)
+        with configuration(f"contract gate for {entity}"):
+            split_cdc_batch(
+                empty,
+                contract=contract.content,
+                domain=domain,
+                entity=entity,
+                contract_name=contract.name,
+                gate=contract.gate,
+            )
 
 
 def _recording_gate(gate: Callable, entity: str, mistakes: list[ConfigurationError]) -> Callable:
@@ -166,8 +171,8 @@ def run_service(
     checkpoint_root: str | Path,
     available_now: bool,
     timeout: float,
+    mistakes: Sequence[ConfigurationError],
     report: Callable[[], dict] = dict,
-    mistakes: Sequence[ConfigurationError] = (),
 ) -> dict:
     """Start queries, report them as running until they end, and return the report.
 
@@ -183,6 +188,7 @@ def run_service(
         else:
             _await_queries(spark, queries)
     except Exception as exc:
+        heartbeat.update(status="stopping", queries=[])
         if mistakes:
             raise mistakes[0] from exc
         raise

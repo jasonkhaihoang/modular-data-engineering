@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from pyspark.sql import functions as F
+
 from data_platform.cdc.producer import CdcProducer
 from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
@@ -107,6 +109,12 @@ def service(spark, tmp_path):
     )
 
 
+def _gate_failing_on_rejects(rows, name):
+    """Good rows evaluate; the error appears only when Spark evaluates the rejects."""
+    valid, rejected = enforce_source(rows, name)
+    return valid, rejected.withColumn("reason_code", F.raise_error(F.lit("bad rule")))
+
+
 def _broken_gate(_rows, _name):
     raise KeyError("no rule for port")
 
@@ -125,6 +133,14 @@ def test_gate_failure_blocks_and_the_batch_is_processed_once_after_the_fix(servi
         assert service.run(enforce_source, available_now=True)["status"] == "stopped"
     assert service.ids("bronze_container_events") == ["E1"]
     assert service.ids("bronze_container_events_quarantine") == ["invalid_locode"]
+
+
+@pytest.mark.tc("TC-104")
+def test_gate_error_during_evaluation_writes_no_part_of_the_batch(service):
+    with pytest.raises(Exception, match="bad rule"):
+        service.run(_gate_failing_on_rejects, available_now=True)
+    assert service.ids("bronze_container_events") == []
+    assert service.ids("bronze_container_events_quarantine") == []
 
 
 @pytest.mark.tc("TC-104")
