@@ -73,12 +73,14 @@ def _compose(review: dict) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def render_review(raw: str) -> str:
-    """Return the Markdown comment for one review result."""
+def render_review(raw: str, error: str = "") -> str:
+    """Return the Markdown comment for one review result, or for the error that prevented it."""
     try:
         body = _compose(json.loads(raw))
     except (ValueError, KeyError, TypeError, AttributeError):
         body = f"## AI review: Could not review\n\n{NO_OUTPUT}"
+        if error.strip():
+            body += f"\n\nClaude reported: {error.strip()}"
     # A zero-width space stops names in the review from notifying people.
     body = body.replace("@", "@\u200b")
     footer = "\n\n_Advisory only: this verdict does not approve or block the pull request._"
@@ -86,4 +88,4 @@ def render_review(raw: str) -> str:
 
 
 if __name__ == "__main__":
-    print(render_review(os.environ.get("REVIEW_JSON", "")))
+    print(render_review(os.environ.get("REVIEW_JSON", ""), os.environ.get("REVIEW_ERROR", "")))

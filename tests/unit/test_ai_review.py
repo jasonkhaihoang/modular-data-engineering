@@ -129,6 +129,18 @@ def test_command_renders_the_review_from_the_environment():
     assert _verdicts(result.stdout) == ["Ready to merge"]
 
 
+def test_command_reports_why_claude_failed_when_there_is_no_review():
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        env=os.environ | {"REVIEW_JSON": "", "REVIEW_ERROR": "Usage limit reached"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert _verdicts(result.stdout) == ["Could not review"]
+    assert "Usage limit reached" in result.stdout
+
+
 def _workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text())
 

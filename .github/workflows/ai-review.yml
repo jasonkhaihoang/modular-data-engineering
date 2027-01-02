@@ -22,6 +22,7 @@ jobs:
       pull-requests: read
     outputs:
       review: ${{ steps.claude.outputs.structured_output }}
+      error: ${{ steps.error.outputs.message }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +48,14 @@ jobs:
           claude_args: |
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["completed","incomplete_reason","summary","problems","improvements","criteria"],"properties":{"completed":{"type":"boolean","description":"False if any part of the change could not be reviewed"},"incomplete_reason":{"type":"string"},"summary":{"type":"string","description":"Two or three sentences"},"problems":{"type":"array","description":"Should be fixed before merging, most serious first","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"improvements":{"type":"array","description":"Optional","items":{"type":"object","required":["location","title","reason","suggestion"],"properties":{"location":{"type":"string","description":"path:line"},"title":{"type":"string"},"reason":{"type":"string"},"suggestion":{"type":"string"}}}},"criteria":{"type":"array","description":"One entry per acceptance criterion of a linked issue","items":{"type":"object","required":["id","status","note"],"properties":{"id":{"type":"string"},"status":{"type":"string","enum":["met","not met","not verifiable"]},"note":{"type":"string"}}}}}}'
+      - name: Keep the error Claude reported
+        id: error
+        if: failure()
+        run: |
+          file="$RUNNER_TEMP/claude-execution-output.json"
+          [ -f "$file" ] || exit 0
+          message=$(jq -r '[.[] | select(.type == "result" and .is_error) | .result // empty] | last // empty' "$file" | tr '\n' ' ' | cut -c1-300)
+          echo "message=$message" >> "$GITHUB_OUTPUT"
 
   comment:
     needs: review
@@ -66,6 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEW_JSON: ${{ needs.review.outputs.review }}
+          REVIEW_ERROR: ${{ needs.review.outputs.error }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           python3 scripts/ai_review.py > "$RUNNER_TEMP/review.md"
