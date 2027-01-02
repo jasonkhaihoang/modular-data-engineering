@@ -52,9 +52,12 @@ class SourceContract:
 def check_gates(spark: SparkSession, contract: SourceContract, entities: Iterable[str]) -> None:
     """Run each entity's gate on an empty table, so a mistake shows before any stream starts."""
     for entity in entities:
-        with configuration(f"contract gate for {entity}"):
+        label = f"contract gate for {entity}"
+        with configuration(label):
             schema = spark_schema_from_contract(contract.content, entity)
-            valid, _rejected = contract.gate(spark.createDataFrame([], schema), contract.name)
+        empty = spark.createDataFrame([], schema)  # a Spark failure here is not a mistake
+        with configuration(label):
+            valid, _rejected = contract.gate(empty, contract.name)
             valid.select(*schema.names)
 
 
@@ -177,14 +180,16 @@ def supervise(
     """
     try:
         result = run()
+    except ConfigurationError as exc:
+        if available_now:
+            heartbeat.stop(status="failed", error=str(exc))
+            raise
+        logger.error("blocked by a configuration mistake, waiting for a restart", exc_info=True)
+        heartbeat.update(status="blocked", error=str(exc), queries=[])
+        wait()
+        return {"status": "blocked", "error": str(exc)}
     except Exception as exc:
-        if isinstance(exc, ConfigurationError) and not available_now:
-            logger.error("blocked by a configuration mistake, waiting for a restart", exc_info=True)
-            heartbeat.update(status="blocked", error=str(exc), queries=[])
-            wait()
-            return {"status": "blocked", "error": str(exc)}
-        error = str(exc) if isinstance(exc, ConfigurationError) else f"{type(exc).__name__}: {exc}"
-        heartbeat.stop(status="failed", error=error)
+        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
         raise
     heartbeat.stop(status="stopped")
     return result
