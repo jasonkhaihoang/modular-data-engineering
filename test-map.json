@@ -203,6 +203,21 @@
       }
     },
     {
+      "id": "ai-review",
+      "match": [
+        ".github/workflows/ai-review.yml",
+        ".github/workflows/claude.yml",
+        ".github/ai-review.md",
+        "scripts/ai_review.py",
+        "tests/unit/test_ai_review.py"
+      ],
+      "targets": {
+        "unit-contract": [
+          "tests/unit/test_ai_review.py"
+        ]
+      }
+    },
+    {
       "id": "ci-and-build-config",
       "match": [
         ".github/workflows/ci.yml",
