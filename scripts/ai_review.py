@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Turn Claude's structured review into the pull request comment.
+
+The `AI review` workflow passes the review as JSON in `REVIEW_JSON`. The verdict
+is worked out here, so each comment has exactly one and it always agrees with
+the findings. Output that is missing or malformed becomes "Could not review".
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+MAX_COMMENT = 65_000  # GitHub rejects comments over 65,536 characters.
+FINDING_FIELDS = ("location", "title", "reason", "suggestion")
+CRITERION_STATUSES = ("met", "not met", "not verifiable")
+NO_OUTPUT = "The review did not return a usable result. Check the workflow run for details."
+
+
+def _text(item: dict, field: str) -> str:
+    value = item[field]
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be non-empty text")
+    return value.strip()
+
+
+def _findings(items: list[dict], empty: str) -> list[str]:
+    if not items:
+        return [empty]
+    lines = []
+    for number, item in enumerate(items, 1):
+        location, title, reason, suggestion = (_text(item, f) for f in FINDING_FIELDS)
+        lines += [
+            f"{number}. **{title}** (`{location}`)",
+            f"   - **Why it matters:** {_indent(reason)}",
+            f"   - **Suggestion:** {_indent(suggestion)}",
+        ]
+    return lines
+
+
+def _indent(text: str) -> str:
+    return text.replace("\n", "\n     ")
+
+
+def _criteria(items: list[dict]) -> list[str]:
+    rows = []
+    for item in items:
+        if item["status"] not in CRITERION_STATUSES:
+            raise ValueError(f"unknown criterion status: {item['status']}")
+        cells = (_text(item, "id"), item["status"], str(item["note"]))
+        rows.append("| " + " | ".join(" ".join(c.split()).replace("|", "\\|") for c in cells) + " |")
+    return ["| Criterion | Status | Note |", "|---|---|---|", *rows]
+
+
+def _compose(review: dict) -> str:
+    problems, criteria = review["problems"], review["criteria"]
+    if review["completed"] is not True:
+        verdict = "Could not review"
+        intro = str(review["incomplete_reason"]).strip() or NO_OUTPUT
+    elif problems or any(item["status"] == "not met" for item in criteria):
+        verdict, intro = "Changes recommended", ""
+    else:
+        verdict, intro = "Ready to merge", ""
+
+    parts = [f"## AI review: {verdict}", intro, str(review["summary"]).strip()]
+    parts += ["### Problems to fix", "\n".join(_findings(problems, "No problems found."))]
+    parts += [
+        "### Suggested improvements",
+        "\n".join(_findings(review["improvements"], "No improvements suggested.")),
+    ]
+    if criteria:
+        parts += ["### Linked issue criteria", "\n".join(_criteria(criteria))]
+    return "\n\n".join(part for part in parts if part)
+
+
+def render_review(raw: str) -> str:
+    """Return the Markdown comment for one review result."""
+    try:
+        body = _compose(json.loads(raw))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        body = f"## AI review: Could not review\n\n{NO_OUTPUT}"
+    # A zero-width space stops names in the review from notifying people.
+    body = body.replace("@", "@\u200b")
+    footer = "\n\n_Advisory only: this verdict does not approve or block the pull request._"
+    return body[: MAX_COMMENT - len(footer)] + footer
+
+
+if __name__ == "__main__":
+    print(render_review(os.environ.get("REVIEW_JSON", "")))
