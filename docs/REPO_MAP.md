@@ -33,7 +33,7 @@ cdc/ dags/ conf/ trino/   OLTP DDL and Debezium config, Airflow DAGs, runtime an
 - `.venv/bin/python -m pytest tests/unit tests/contract -q` — fast suite.
 - `make test` — default suite; `make test-service` — service-backed suite.
 - `make platform-up` — start the local Compose platform; `make platform-down` — stop it.
-- Full targets: `Makefile`; CI: `.github/workflows/ci.yml`.
+- Full targets: `Makefile`; CI: `.github/workflows/ci.yml`; AI review: `.github/workflows/ai-review.yml`.
 
 ## Local services
 
