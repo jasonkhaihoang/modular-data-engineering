@@ -758,6 +758,8 @@
           "tests/unit/test_kafka_cdc.py",
           "tests/unit/test_streaming_health.py",
           "tests/unit/test_streaming_jobs.py",
+          "tests/unit/test_streaming_checkpoint.py",
+          "tests/unit/test_streaming_boundaries.py",
           "tests/unit/test_io_boundaries.py"
         ],
         "behavior-streaming-ingest": [

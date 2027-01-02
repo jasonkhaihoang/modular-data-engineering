@@ -9,6 +9,29 @@ REPO = Path(__file__).resolve().parents[2]
 STREAMING = REPO / "src" / "data_platform" / "streaming"
 
 
+FILE_CALLS = {
+    "glob",
+    "iterdir",
+    "mkdir",
+    "open",
+    "read_bytes",
+    "read_text",
+    "rename",
+    "unlink",
+    "write_bytes",
+    "write_text",
+}
+
+
+def _file_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    return sorted(
+        (node.lineno, name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (name := ast.unparse(node.func).rsplit(".", 1)[-1]) in FILE_CALLS
+    )
+
+
 def _classes(path: Path) -> set[str]:
     tree = ast.parse(path.read_text())
     return {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
@@ -35,3 +58,11 @@ def test_streaming_ingest_routes_bronze_writes_through_table_store():
     assert "writers.write_delta" not in source
     assert "paths.LAKE_ROOT" not in source
     assert "store.write(" in source
+
+
+def test_streaming_shells_leave_file_handling_to_their_modules():
+    """Checkpoint files belong to `checkpoint.py` and heartbeat files to `health.py`."""
+    found = {
+        path.name for path in STREAMING.glob("*.py") if _file_calls(ast.parse(path.read_text()))
+    }
+    assert found == {"checkpoint.py", "health.py"}

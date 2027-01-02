@@ -17,6 +17,7 @@ from delta.tables import DeltaTable
 from data_platform.io import writers
 from data_platform.io.layout import AddressLayout
 from data_platform.streaming import DeltaRtSink, stream_rt
+from data_platform.streaming.checkpoint import StreamCheckpoint
 from finance.streaming import PRODUCTS as FINANCE_PRODUCTS
 from shipping.streaming import PRODUCTS as SHIPPING_PRODUCTS
 
@@ -219,3 +220,25 @@ def test_stream_rt_job_finance_checkpoint_restart_and_replay(spark, tmp_path):
     replayed = _finance_queue(spark, sink)
     assert replayed == queue
     assert _sink_table(spark, sink, FINANCE_PRODUCT).count() == 2
+
+
+@pytest.mark.tc("TC-101")
+def test_stream_restarts_from_a_replaced_local_offset(spark, tmp_path):
+    """TC-101: Spark keeps checksums next to local offsets and still accepts a replaced one."""
+    lake = tmp_path / "lake"
+    layout = AddressLayout("finance", lake)
+    source = lake / "finance" / "silver" / "presentations"
+    sink, location = DeltaRtSink(tmp_path / "sink"), tmp_path / "checkpoint"
+    _write_versions(spark, source, PRES_COLS, [FINANCE_PRES_V0])
+    _run_available_now(spark, FINANCE_PRODUCT, layout, sink, location)
+    assert (location / "offsets" / ".0.crc").exists()
+
+    checkpoint = StreamCheckpoint(location)
+    name, text = checkpoint.latest_offset()
+    reformatted = text.replace('"sourceVersion":', '"sourceVersion": ')
+    assert reformatted != text
+    checkpoint.replace_offset(name, reformatted)
+
+    _merge_presentations(spark, source, FINANCE_PRES_V1)
+    _run_available_now(spark, FINANCE_PRODUCT, layout, sink, location)
+    assert set(_finance_queue(spark, sink)) == {"P1", "P6"}
