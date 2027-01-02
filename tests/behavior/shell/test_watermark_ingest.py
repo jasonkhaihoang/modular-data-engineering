@@ -8,7 +8,8 @@ from data_platform.io import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.watermark import ingest_watermark, watermark_table
 from shipping.contracts.check import enforce_source
-from shipping.pipeline import read_reference_entity, run_batch_ingest
+from shipping.pipeline import run_batch_ingest
+from shipping.reference import read_reference_entity
 
 
 @pytest.fixture()

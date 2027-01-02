@@ -7,13 +7,9 @@ Trino reads the same tables through the same UC Iceberg REST catalog.
 
 from __future__ import annotations
 
-import os
-
 ICEBERG_SPARK_PACKAGE = "org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0"
 DEFAULT_CATALOG = "uc_iceberg"
-DEFAULT_REST_URI = os.environ.get(
-    "UC_ICEBERG_REST_URI", "http://localhost:8082/api/2.1/unity-catalog/iceberg"
-)
+DEFAULT_REST_URI = "http://localhost:8082/api/2.1/unity-catalog/iceberg"
 
 
 def rest_uri(catalog_url: str | None = None, rest_uri_value: str | None = None) -> str:
@@ -21,7 +17,7 @@ def rest_uri(catalog_url: str | None = None, rest_uri_value: str | None = None) 
         return rest_uri_value
     if catalog_url:
         return catalog_url.rstrip("/") + "/api/2.1/unity-catalog/iceberg"
-    return os.environ.get("UC_ICEBERG_REST_URI", DEFAULT_REST_URI)
+    return DEFAULT_REST_URI
 
 
 def catalog_conf(
@@ -29,7 +25,7 @@ def catalog_conf(
     alias: str = DEFAULT_CATALOG,
     rest_uri_value: str | None = None,
     warehouse: str,
-    token: str | None = None,
+    token: str = "",
     catalog_url: str | None = None,
 ) -> dict[str, str]:
     """Spark catalog config for a native Iceberg REST catalog pointed at UC."""
@@ -42,10 +38,9 @@ def catalog_conf(
         f"{prefix}.warehouse": warehouse,
     }
     # UC Iceberg REST accepts the bearer token (empty locally); Entra OIDC tokens
-    # are supplied via UC_TOKEN when a real tenant is configured (ADR 0009).
-    bearer = token if token is not None else os.environ.get("UC_TOKEN", "")
-    if bearer:
-        conf[f"{prefix}.token"] = bearer
+    # are supplied by the entrypoint when a real tenant is configured (ADR 0009).
+    if token:
+        conf[f"{prefix}.token"] = token
     return conf
 
 

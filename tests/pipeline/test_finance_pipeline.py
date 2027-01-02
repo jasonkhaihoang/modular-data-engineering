@@ -6,7 +6,7 @@ import pytest
 from datetime import datetime, timezone
 
 from data_platform.io import paths
-from finance.pipeline import run_synthetic
+from tests.synthetic import run_synthetic
 
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
@@ -80,13 +80,13 @@ def test_pipeline_deterministic(spark, tmp_path):
     one = {
         k: _comparable(v)
         for k, v in run_synthetic(
-            spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run1"
+            spark, "finance", seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run1"
         ).items()
     }
     two = {
         k: _comparable(v)
         for k, v in run_synthetic(
-            spark, seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run2"
+            spark, "finance", seed=7, scale="tiny", now=FIXED_NOW, lake_root=tmp_path / "run2"
         ).items()
     }
     assert one.keys() == two.keys()

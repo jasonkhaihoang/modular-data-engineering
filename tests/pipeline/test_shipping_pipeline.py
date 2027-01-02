@@ -4,7 +4,7 @@ import pytest
 from datetime import datetime, timezone
 
 from data_platform.io import paths
-from shipping.pipeline import run_synthetic
+from tests.synthetic import run_synthetic
 
 FIXED_NOW = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
@@ -46,11 +46,11 @@ def test_pipeline_deterministic(spark, tmp_path):
     kwargs = {"seed": 7, "scale": "tiny", "now": FIXED_NOW}
     one = {
         k: _comparable(v)
-        for k, v in run_synthetic(spark, lake_root=tmp_path / "run1", **kwargs).items()
+        for k, v in run_synthetic(spark, "shipping", lake_root=tmp_path / "run1", **kwargs).items()
     }
     two = {
         k: _comparable(v)
-        for k, v in run_synthetic(spark, lake_root=tmp_path / "run2", **kwargs).items()
+        for k, v in run_synthetic(spark, "shipping", lake_root=tmp_path / "run2", **kwargs).items()
     }
     assert one.keys() == two.keys()
     for k in one:

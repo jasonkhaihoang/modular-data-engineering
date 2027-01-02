@@ -1,4 +1,6 @@
-"""Streaming job CLI: CDC Kafka → bronze, and Delta CDF → native Iceberg RT products.
+"""Streaming entrypoint: wire Spark, stores and sinks for the jobs in `streaming.jobs`.
+
+CDC Kafka → bronze, and Delta CDF → native Iceberg RT products.
 
 Examples::
 
@@ -22,17 +24,27 @@ import os
 from importlib import import_module
 from pathlib import Path
 
+from data_platform.auth import UC_TOKEN
 from data_platform.domain_binding import available_domains, load_binding
 from data_platform.io import paths, storage
-from data_platform.io.delta_store import DeltaStore, delta_exists
+from data_platform.io.delta_store import DeltaStore
 from data_platform.io.layout import AddressLayout
 from data_platform.io.object_store import ObjectStore, S3ObjectStore
 from data_platform.io.spark import KAFKA_SPARK_PACKAGE, get_spark
-from data_platform.streaming import health
-from data_platform.streaming.iceberg import ICEBERG_SPARK_PACKAGE, catalog_conf
+from data_platform.io.table_store import TableStore
+from data_platform.streaming import health, jobs
+from data_platform.streaming.iceberg import (
+    DEFAULT_REST_URI,
+    ICEBERG_SPARK_PACKAGE,
+    catalog_conf,
+    rest_uri,
+)
 from data_platform.streaming.iceberg_rt_sink import IcebergRtSink
-from data_platform.streaming.ingest import BRONZE_TRIGGER, stream_bronze
-from data_platform.streaming.rt import stream_rt
+from data_platform.streaming.ingest import BRONZE_TRIGGER
+from data_platform.streaming.jobs import SourceContract
+
+UTC_CONF = {"spark.sql.session.timeZone": "UTC"}
+GRACEFUL_STOP_CONF = {"spark.sql.streaming.stopGracefullyOnShutdown": "true"}
 
 
 def _bindings(domain: str):
@@ -73,96 +85,123 @@ def _checkpoint_root(args, domain: str, root: str | Path) -> str | Path:
     return _default_checkpoint_root(domain, root)
 
 
+def _default_checkpoint_root(domain: str, lake_root: str | Path) -> str | Path:
+    return storage.join_path(lake_root, domain, "_streaming", "checkpoints")
+
+
+def _source_contract(domain: str) -> SourceContract:
+    name, _topics, gate, load_contract, _products = _bindings(domain)
+    return SourceContract(name=name, content=load_contract(name), gate=gate)
+
+
+def _ingest_options(args) -> dict:
+    return {
+        "domain": args.domain,
+        "contract": _source_contract(args.domain),
+        "bootstrap": args.bootstrap,
+        "trigger": args.trigger,
+        "available_now": args.available_now,
+        "starting_offsets": args.starting_offsets,
+    }
+
+
+def _transform_options(args) -> dict:
+    return {
+        "available_now": args.available_now,
+        "starting_version": args.starting_version,
+        "trigger_minutes": args.trigger_minutes,
+    }
+
+
+def _warehouse(args) -> str:
+    env = os.environ.get("ENV", "dev")
+    return args.warehouse or load_binding(args.domain).catalog_name(env)
+
+
+def _iceberg_spark(args, app_name: str, warehouse: str, extra_conf: dict[str, str]):
+    conf = catalog_conf(
+        alias=args.catalog,
+        rest_uri_value=args.rest_uri,
+        warehouse=warehouse,
+        token=os.environ.get(UC_TOKEN, ""),
+        catalog_url=args.catalog_url,
+    )
+    return get_spark(
+        app_name,
+        catalog_url=args.catalog_url,
+        catalog=warehouse,
+        extra_packages=[ICEBERG_SPARK_PACKAGE],
+        # Same UTC session timezone as dbt / the Thrift Server so RT month grains
+        # match the batch gold products.
+        extra_conf={**conf, **UTC_CONF, **extra_conf},
+    )
+
+
+def _heartbeat(args, job: str, mode: str) -> health.Heartbeat:
+    return health.Heartbeat(
+        job,
+        domain=args.domain,
+        mode=mode,
+        interval=args.heartbeat_interval,
+        store=_object_store_for(health.health_dir()),
+    ).start()
+
+
+def _rows(store: TableStore, table: str) -> int:
+    return store.read(table).count() if store.exists(table) else 0
+
+
 def run_bronze_job(args) -> dict:
-    contract_name, topics, gate, load_contract, _products = _bindings(args.domain)
+    topics = _bindings(args.domain)[1]
     if args.entity not in topics:
         raise ValueError(f"unknown CDC entity {args.entity!r}; choose from {sorted(topics)}")
     root = _lake_root(args)
-    layout = AddressLayout(args.domain, root)
-    checkpoint = storage.join_path(
-        _checkpoint_root(args, args.domain, root), f"{args.entity}-bronze"
-    )
+    checkpoint_root = _checkpoint_root(args, args.domain, root)
     spark = get_spark(
         f"mde-streaming-bronze-{args.domain}-{args.entity}",
         extra_packages=[KAFKA_SPARK_PACKAGE],
-        extra_conf={"spark.sql.session.timeZone": "UTC"},
+        extra_conf=UTC_CONF,
     )
     try:
-        store = DeltaStore(spark, layout)
-        query = stream_bronze(
+        store = DeltaStore(spark, AddressLayout(args.domain, root))
+        [query] = jobs.start_ingest(
             spark,
-            store=store,
-            domain=args.domain,
-            entity=args.entity,
-            contract=load_contract(contract_name),
-            contract_name=contract_name,
-            gate=gate,
-            checkpoint_dir=checkpoint,
-            bootstrap=args.bootstrap,
-            trigger=args.trigger,
-            available_now=args.available_now,
-            starting_offsets=args.starting_offsets,
+            store,
+            entities=[args.entity],
+            checkpoint_root=checkpoint_root,
+            **_ingest_options(args),
         )
         query.awaitTermination(args.timeout)
-        bronze = layout.layer_path("bronze", args.entity)
-        quarantine = layout.layer_path("bronze", f"{args.entity}_quarantine")
-        result = {
+        return {
             "domain": args.domain,
             "entity": args.entity,
             "topic": topics[args.entity].name,
-            "checkpoint": str(checkpoint),
-            "bronze_rows": spark.read.format("delta").load(str(bronze)).count()
-            if delta_exists(spark, bronze)
-            else 0,
-            "quarantine_rows": spark.read.format("delta").load(str(quarantine)).count()
-            if delta_exists(spark, quarantine)
-            else 0,
+            "checkpoint": str(jobs.bronze_checkpoint(checkpoint_root, args.entity)),
+            "bronze_rows": _rows(store, f"bronze_{args.entity}"),
+            "quarantine_rows": _rows(store, f"bronze_{args.entity}_quarantine"),
         }
-        return result
     finally:
         spark.stop()
 
 
 def run_rt_job(args) -> dict:
-    _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
-    product = _resolve_product(products, args.product)
-    warehouse = args.warehouse or load_binding(args.domain).catalog_name(
-        os.environ.get("ENV", "dev")
-    )
+    product = _resolve_product(_bindings(args.domain)[4], args.product)
+    warehouse = _warehouse(args)
     root = _lake_root(args)
-    layout = AddressLayout(args.domain, root)
     checkpoint_root = _checkpoint_root(args, args.domain, root)
     object_store = _object_store_for(checkpoint_root)
-    conf = catalog_conf(
-        alias=args.catalog,
-        rest_uri_value=args.rest_uri,
-        warehouse=warehouse,
-        catalog_url=args.catalog_url,
-    )
-    # Same UTC session timezone as dbt / the Thrift Server so RT month grains
-    # match the batch gold products.
-    conf["spark.sql.session.timeZone"] = "UTC"
-    spark = get_spark(
-        f"mde-streaming-rt-{args.domain}-{product.entity}",
-        catalog_url=args.catalog_url,
-        catalog=warehouse,
-        extra_packages=[ICEBERG_SPARK_PACKAGE],
-        extra_conf=conf,
-    )
+    spark = _iceberg_spark(args, f"mde-streaming-rt-{args.domain}-{product.entity}", warehouse, {})
     try:
         sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
-        checkpoint = storage.join_path(checkpoint_root, f"{product.entity}-rt")
-        query = stream_rt(
+        [query] = jobs.start_transform(
             spark,
-            product,
-            sink=sink,
-            checkpoint_dir=checkpoint,
-            available_now=args.available_now,
-            starting_version=args.starting_version,
-            trigger_minutes=args.trigger_minutes,
-            source_catalog=args.source_catalog or (warehouse if args.catalog_url else None),
-            layout=layout,
+            sink,
+            products=[product],
+            layout=AddressLayout(args.domain, root),
+            checkpoint_root=checkpoint_root,
             object_store=object_store,
+            source_catalog=args.source_catalog or (warehouse if args.catalog_url else None),
+            **_transform_options(args),
         )
         query.awaitTermination(args.timeout)
         table = sink.table_name(product)
@@ -171,10 +210,10 @@ def run_rt_job(args) -> dict:
             "product": product.name,
             "table": table,
             "catalog_type": "iceberg-rest",
-            "rest_uri": conf[f"spark.sql.catalog.{args.catalog}.uri"],
+            "rest_uri": rest_uri(args.catalog_url, args.rest_uri),
             "warehouse": warehouse,
             "trigger": product.trigger_spec,
-            "checkpoint": str(checkpoint),
+            "checkpoint": str(jobs.rt_checkpoint(checkpoint_root, product)),
             "rows": spark.table(table).count(),
         }
     finally:
@@ -185,161 +224,75 @@ def _service_job_name(domain: str, mode: str) -> str:
     return f"{domain}_stream_{mode}"
 
 
-def _default_checkpoint_root(domain: str, lake_root: str | Path) -> str | Path:
-    return storage.join_path(lake_root, domain, "_streaming", "checkpoints")
-
-
-def _await_service_queries(spark, queries) -> None:
-    spark.streams.awaitAnyTermination()
-    failed = [q.name for q in queries if q.isActive is False and q.exception() is not None]
-    if failed:
-        raise RuntimeError(f"streaming queries failed: {failed}")
-    stopped = [q.name for q in queries if not q.isActive]
-    if stopped:
-        raise RuntimeError(f"streaming queries stopped unexpectedly: {stopped}")
-
-
 def run_ingest_service(args) -> dict:
     """Long-running `<domain>_stream_ingest` service: all domain CDC entities → bronze."""
-    contract_name, topics, gate, load_contract, _products = _bindings(args.domain)
     job = _service_job_name(args.domain, "ingest")
+    options = _ingest_options(args)
     spark = get_spark(
         f"mde-{job}",
         extra_packages=[KAFKA_SPARK_PACKAGE],
-        extra_conf={
-            "spark.sql.session.timeZone": "UTC",
-            "spark.sql.streaming.stopGracefullyOnShutdown": "true",
-        },
+        extra_conf={**UTC_CONF, **GRACEFUL_STOP_CONF},
     )
-    heartbeat = health.Heartbeat(
-        job,
-        domain=args.domain,
-        mode="ingest",
-        interval=args.heartbeat_interval,
-        store=_object_store_for(health.health_dir()),
-    ).start()
-    root = _lake_root(args)
-    checkpoint_root = _checkpoint_root(args, args.domain, root)
-    queries = []
     try:
+        heartbeat = _heartbeat(args, job, "ingest")
+        root = _lake_root(args)
+        checkpoint_root = _checkpoint_root(args, args.domain, root)
         store = DeltaStore(spark, AddressLayout(args.domain, root))
-        for entity in sorted(topics):
-            checkpoint = storage.join_path(checkpoint_root, f"{entity}-bronze")
-            queries.append(
-                stream_bronze(
-                    spark,
-                    store=store,
-                    domain=args.domain,
-                    entity=entity,
-                    contract=load_contract(contract_name),
-                    contract_name=contract_name,
-                    gate=gate,
-                    checkpoint_dir=checkpoint,
-                    bootstrap=args.bootstrap,
-                    trigger=args.trigger,
-                    available_now=args.available_now,
-                    starting_offsets=args.starting_offsets,
-                )
-            )
-        names = [query.name for query in queries]
-        heartbeat.update(queries=names, checkpoint_root=str(checkpoint_root))
-        if args.available_now:
-            for query in queries:
-                query.awaitTermination(args.timeout)
-        else:
-            _await_service_queries(spark, queries)
-        heartbeat.stop(status="stopped")
-        return {
-            "job": job,
-            "domain": args.domain,
-            "mode": "ingest",
-            "queries": names,
-            "checkpoint_root": str(checkpoint_root),
-        }
-    except Exception as exc:
-        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
-        raise
+        result = jobs.run_service(
+            spark,
+            heartbeat,
+            lambda: jobs.start_ingest(
+                spark,
+                store,
+                entities=sorted(_bindings(args.domain)[1]),
+                checkpoint_root=checkpoint_root,
+                **options,
+            ),
+            checkpoint_root=checkpoint_root,
+            available_now=args.available_now,
+            timeout=args.timeout,
+        )
+        return {"job": job, "domain": args.domain, "mode": "ingest", **result}
     finally:
         spark.stop()
 
 
 def run_transform_service(args) -> dict:
     """Long-running `<domain>_stream_transform` service: all domain CDF → *_rt products."""
-    _source_contract, _topics, _gate, _load, products = _bindings(args.domain)
+    products = _bindings(args.domain)[4]
     job = _service_job_name(args.domain, "transform")
-    warehouse = args.warehouse or load_binding(args.domain).catalog_name(
-        os.environ.get("ENV", "dev")
-    )
-    conf = catalog_conf(
-        alias=args.catalog,
-        rest_uri_value=args.rest_uri,
-        warehouse=warehouse,
-        catalog_url=args.catalog_url,
-    )
-    conf["spark.sql.session.timeZone"] = "UTC"
-    conf["spark.sql.streaming.stopGracefullyOnShutdown"] = "true"
-    spark = get_spark(
-        f"mde-{job}",
-        catalog_url=args.catalog_url,
-        catalog=warehouse,
-        extra_packages=[ICEBERG_SPARK_PACKAGE],
-        extra_conf=conf,
-    )
-    heartbeat = health.Heartbeat(
-        job,
-        domain=args.domain,
-        mode="transform",
-        interval=args.heartbeat_interval,
-        store=_object_store_for(health.health_dir()),
-    ).start()
-    root = _lake_root(args)
-    checkpoint_root = _checkpoint_root(args, args.domain, root)
-    object_store = _object_store_for(checkpoint_root)
-    layout = AddressLayout(args.domain, root)
-    sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
-    queries = []
+    warehouse = _warehouse(args)
+    spark = _iceberg_spark(args, f"mde-{job}", warehouse, GRACEFUL_STOP_CONF)
     try:
-        for name in sorted(products):
-            product = products[name]
-            checkpoint = storage.join_path(checkpoint_root, f"{product.entity}-rt")
-            queries.append(
-                stream_rt(
-                    spark,
-                    product,
-                    sink=sink,
-                    checkpoint_dir=checkpoint,
-                    available_now=args.available_now,
-                    starting_version=args.starting_version,
-                    trigger_minutes=args.trigger_minutes,
-                    source_catalog=args.source_catalog or warehouse,
-                    layout=layout,
-                    object_store=object_store,
-                )
-            )
-        names = [query.name for query in queries]
-        heartbeat.update(queries=names, checkpoint_root=str(checkpoint_root))
-        if args.available_now:
-            for query in queries:
-                query.awaitTermination(args.timeout)
-        else:
-            _await_service_queries(spark, queries)
-        heartbeat.stop(status="stopped")
-        tables = {
-            name: sink.table_name(products[name]) for name in sorted(products)
-        }
-        return {
-            "job": job,
-            "domain": args.domain,
-            "mode": "transform",
-            "queries": names,
-            "checkpoint_root": str(checkpoint_root),
-            "products": sorted(products),
-            "tables": tables,
-            "rows": {name: spark.table(table).count() for name, table in tables.items()},
-        }
-    except Exception as exc:
-        heartbeat.stop(status="failed", error=f"{type(exc).__name__}: {exc}")
-        raise
+        heartbeat = _heartbeat(args, job, "transform")
+        root = _lake_root(args)
+        checkpoint_root = _checkpoint_root(args, args.domain, root)
+        object_store = _object_store_for(checkpoint_root)
+        sink = IcebergRtSink(catalog=args.catalog, namespace="gold")
+        tables = {name: sink.table_name(products[name]) for name in sorted(products)}
+        result = jobs.run_service(
+            spark,
+            heartbeat,
+            lambda: jobs.start_transform(
+                spark,
+                sink,
+                products=[products[name] for name in sorted(products)],
+                layout=AddressLayout(args.domain, root),
+                checkpoint_root=checkpoint_root,
+                object_store=object_store,
+                source_catalog=args.source_catalog or warehouse,
+                **_transform_options(args),
+            ),
+            checkpoint_root=checkpoint_root,
+            available_now=args.available_now,
+            timeout=args.timeout,
+            report=lambda: {
+                "products": sorted(products),
+                "tables": tables,
+                "rows": {name: spark.table(table).count() for name, table in tables.items()},
+            },
+        )
+        return {"job": job, "domain": args.domain, "mode": "transform", **result}
     finally:
         spark.stop()
 
@@ -368,10 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--catalog", default="uc_iceberg")
     rt.add_argument(
         "--rest-uri",
-        default=os.environ.get(
-            "UC_ICEBERG_REST_URI",
-            "http://localhost:8082/api/2.1/unity-catalog/iceberg",
-        ),
+        default=os.environ.get("UC_ICEBERG_REST_URI", DEFAULT_REST_URI),
     )
     rt.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     rt.add_argument("--warehouse", default=None)
@@ -405,10 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     transform.add_argument("--catalog", default="uc_iceberg")
     transform.add_argument(
         "--rest-uri",
-        default=os.environ.get(
-            "UC_ICEBERG_REST_URI",
-            "http://localhost:8082/api/2.1/unity-catalog/iceberg",
-        ),
+        default=os.environ.get("UC_ICEBERG_REST_URI", DEFAULT_REST_URI),
     )
     transform.add_argument("--catalog-url", default=os.environ.get("UNITY_CATALOG_URL"))
     transform.add_argument("--warehouse", default=None)

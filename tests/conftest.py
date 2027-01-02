@@ -5,6 +5,7 @@ from pyspark.sql import SparkSession
 
 from data_platform.auth import EntraOidcConfig
 from data_platform.io.spark import get_spark
+from tests.synthetic import run_synthetic
 
 
 @pytest.fixture(scope="session")
@@ -33,9 +34,7 @@ def shipping_pipeline_lake(tmp_path_factory):
 @pytest.fixture(scope="session")
 def pipeline_out(spark, shipping_pipeline_lake):
     """One default behavior run on a temp Delta lake shared by e2e and verify tests."""
-    from shipping.pipeline import run_synthetic
-
-    return run_synthetic(spark, seed=7, scale="tiny", lake_root=shipping_pipeline_lake)
+    return run_synthetic(spark, "shipping", lake_root=shipping_pipeline_lake)
 
 
 @pytest.fixture(scope="session")
@@ -47,6 +46,4 @@ def finance_pipeline_lake(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def finance_pipeline_out(spark, finance_pipeline_lake):
-    from finance.pipeline import run_synthetic
-
-    return run_synthetic(spark, seed=7, scale="tiny", lake_root=finance_pipeline_lake)
+    return run_synthetic(spark, "finance", lake_root=finance_pipeline_lake)
